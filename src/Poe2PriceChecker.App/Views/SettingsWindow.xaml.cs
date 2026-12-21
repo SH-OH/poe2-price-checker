@@ -1,0 +1,134 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using Poe2PriceChecker.App.Native;
+using Poe2PriceChecker.Core;
+using Poe2PriceChecker.Core.Trade;
+
+namespace Poe2PriceChecker.App.Views;
+
+/// <summary>서버, 리그, 단축키 등을 고르는 창.</summary>
+public partial class SettingsWindow : Window
+{
+    private readonly AppSettings settings;
+
+    public SettingsWindow(AppSettings current)
+    {
+        InitializeComponent();
+        settings = current.Clone();
+
+        Select(ServerCombo, settings.Server.ToString());
+        LeagueCombo.Text = settings.League ?? string.Empty;
+        foreach (var preset in Hotkey.Presets)
+        {
+            HotkeyCombo.Items.Add(preset);
+        }
+
+        if (!HotkeyCombo.Items.Contains(settings.Hotkey))
+        {
+            HotkeyCombo.Items.Add(settings.Hotkey);
+        }
+
+        HotkeyCombo.SelectedItem = settings.Hotkey;
+        Select(StatusCombo, settings.ListingStatus);
+        StatPercentBox.Text = settings.StatMinPercent.ToString(CultureInfo.InvariantCulture);
+        ContactBox.Text = settings.Contact ?? string.Empty;
+        OnlyGameCheck.IsChecked = settings.OnlyWhenGameFocused;
+
+        Loaded += async (_, _) =>
+        {
+            if (string.IsNullOrEmpty(settings.League))
+            {
+                await LoadLeaguesAsync();
+            }
+        };
+    }
+
+    /// <summary>저장을 누르면 채워진다.</summary>
+    public AppSettings? Result { get; private set; }
+
+    private GameServer SelectedServer =>
+        Enum.TryParse<GameServer>((ServerCombo.SelectedItem as ComboBoxItem)?.Tag as string, out var server) ? server : GameServer.Kakao;
+
+    private async void OnLoadLeaguesClick(object sender, RoutedEventArgs e) => await LoadLeaguesAsync();
+
+    private void OnServerChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsLoaded)
+        {
+            // 서버마다 리그 이름이 다를 수 있어 목록을 새로 받는다.
+            LeagueCombo.Items.Clear();
+            _ = LoadLeaguesAsync();
+        }
+    }
+
+    private async Task LoadLeaguesAsync()
+    {
+        MessageText.Text = "리그 목록을 불러오는 중...";
+        try
+        {
+            using var api = new TradeApiClient(ServerInfo.For(SelectedServer), App.UserAgent(ContactBox.Text));
+            var leagues = await api.GetLeaguesAsync();
+            var previous = LeagueCombo.Text;
+            LeagueCombo.Items.Clear();
+            foreach (var league in leagues)
+            {
+                LeagueCombo.Items.Add(league.Id);
+            }
+
+            LeagueCombo.Text = leagues.Any(league => league.Id == previous) ? previous : leagues.FirstOrDefault()?.Id ?? previous;
+            MessageText.Text = string.Empty;
+        }
+        catch (TradeApiException ex)
+        {
+            MessageText.Text = $"리그 목록을 불러오지 못했습니다. 리그 이름을 직접 적어도 됩니다. ({ex.Message})";
+        }
+    }
+
+    private void OnSaveClick(object sender, RoutedEventArgs e)
+    {
+        var hotkeyText = HotkeyCombo.SelectedItem as string ?? HotkeyCombo.Text;
+        if (!Hotkey.TryParse(hotkeyText, out var hotkey))
+        {
+            MessageText.Text = "단축키를 알아볼 수 없습니다.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(LeagueCombo.Text))
+        {
+            MessageText.Text = "리그를 고르거나 적어 주세요.";
+            return;
+        }
+
+        if (!int.TryParse(StatPercentBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent) || percent is < 1 or > 100)
+        {
+            MessageText.Text = "옵션 최솟값은 1에서 100 사이 숫자로 적어 주세요.";
+            return;
+        }
+
+        settings.Server = SelectedServer;
+        settings.League = LeagueCombo.Text.Trim();
+        settings.Hotkey = hotkey.ToString();
+        settings.ListingStatus = (StatusCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? settings.ListingStatus;
+        settings.StatMinPercent = percent;
+        settings.Contact = string.IsNullOrWhiteSpace(ContactBox.Text) ? null : ContactBox.Text.Trim();
+        settings.OnlyWhenGameFocused = OnlyGameCheck.IsChecked == true;
+
+        Result = settings;
+        DialogResult = true;
+    }
+
+    private static void Select(ComboBox combo, string tag)
+    {
+        foreach (var item in combo.Items.OfType<ComboBoxItem>())
+        {
+            if (string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedItem = item;
+                return;
+            }
+        }
+
+        combo.SelectedIndex = 0;
+    }
+}

@@ -1,0 +1,66 @@
+using Poe2PriceChecker.Core.Parsing;
+using Poe2PriceChecker.Core.Trade;
+
+namespace Poe2PriceChecker.Core.Pricing;
+
+public enum PriceCheckMode
+{
+    /// <summary>일반 거래소 검색. 장비, 고유 아이템, 젬 등.</summary>
+    Search,
+
+    /// <summary>환전(일괄 거래) 검색. 화폐, 룬, 에센스처럼 쌓이는 아이템.</summary>
+    Exchange,
+}
+
+/// <summary>검색에 넣을 옵션 하나. 화면에서 켜고 끄거나 최솟값을 바꿀 수 있다.</summary>
+public sealed class StatFilter
+{
+    public required StatMatch Match { get; init; }
+    public bool Enabled { get; set; }
+    public double? Min { get; set; }
+
+    public string Text => Match.Line.Text;
+    public ModKind Kind => Match.Line.Kind;
+}
+
+/// <summary>검색 상태값. 거래소 status 옵션과 같다.</summary>
+public static class ListingStatus
+{
+    /// <summary>즉시 구매 가능한 매물.</summary>
+    public const string Securable = "securable";
+
+    /// <summary>판매자가 접속 중인 매물.</summary>
+    public const string Online = "online";
+
+    /// <summary>모든 매물.</summary>
+    public const string Any = "any";
+}
+
+/// <summary>아이템 하나를 어떻게 검색할지 정한 계획. 화면에서 고친 뒤 다시 검색할 수 있다.</summary>
+public sealed class PriceCheckPlan
+{
+    public required ParsedItem Item { get; init; }
+    public required PriceCheckMode Mode { get; init; }
+    public required string League { get; init; }
+
+    public string? Name { get; init; }
+    public string? BaseType { get; init; }
+    public string? Category { get; init; }
+    public string? RarityOption { get; init; }
+
+    /// <summary>베이스 유형으로 좁혀 검색할지. 끄면 같은 종류(예: 반지) 전체에서 찾는다.</summary>
+    public bool UseBaseType { get; set; } = true;
+
+    /// <summary>아이템 레벨 최솟값으로 좁힐지.</summary>
+    public bool UseItemLevel { get; set; }
+
+    public string Status { get; set; } = ListingStatus.Securable;
+
+    public List<StatFilter> Stats { get; init; } = [];
+
+    /// <summary>옵션 중 거래소 옵션과 맞추지 못한 줄. 화면에 참고로 보여 준다.</summary>
+    public List<ItemModLine> UnmatchedMods { get; init; } = [];
+
+    public ExchangeItem? ExchangeWant { get; init; }
+    public List<string> ExchangeHave { get; init; } = [];
+}

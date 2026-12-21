@@ -1,0 +1,231 @@
+using System.Windows;
+using System.Windows.Input;
+using Poe2PriceChecker.App.Native;
+using Poe2PriceChecker.App.Views;
+using Poe2PriceChecker.Core;
+using Poe2PriceChecker.Core.Ninja;
+using Poe2PriceChecker.Core.Parsing;
+using Poe2PriceChecker.Core.Pricing;
+using Poe2PriceChecker.Core.Trade;
+using Forms = System.Windows.Forms;
+
+namespace Poe2PriceChecker.App;
+
+/// <summary>단축키 → 아이템 복사 → 검색 → 시세 창 표시를 잇는다.</summary>
+internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
+{
+    private AppSettings settings = new();
+    private TradeApiClient? api;
+    private NinjaPriceClient? ninja;
+    private TradeDataStore? store;
+    private PriceCheckService? service;
+    private PriceWindow? window;
+    private CancellationTokenSource? running;
+    private int? escapeHotkeyId;
+    private bool busy;
+
+    public void Apply(AppSettings newSettings)
+    {
+        settings = newSettings.Clone();
+        api?.Dispose();
+        ninja?.Dispose();
+
+        var server = ServerInfo.For(settings.Server);
+        var userAgent = App.UserAgent(settings.Contact);
+        api = new TradeApiClient(server, userAgent);
+        ninja = server.HasPoeNinja ? new NinjaPriceClient(userAgent) : null;
+        store = new TradeDataStore(api, AppPaths.CacheDirectory);
+        service = new PriceCheckService(api, store, ninja);
+
+        // 첫 검색이 빠르도록 거래소 데이터를 미리 받아 둔다.
+        _ = WarmUpAsync(store);
+    }
+
+    public Task RefreshDataAsync() =>
+        store?.GetCatalogAsync(forceRefresh: true) ?? Task.CompletedTask;
+
+    public async Task OnHotkeyAsync()
+    {
+        if (busy || service is null)
+        {
+            return;
+        }
+
+        if (settings.OnlyWhenGameFocused && !GameWindow.IsForeground())
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var text = await ItemCopier.CopyHoveredItemAsync();
+            var popup = ShowWindowNearCursor();
+            if (text is null)
+            {
+                popup.ShowMessage("아이템을 복사하지 못했습니다", "게임 안에서 아이템에 마우스를 올린 채로 단축키를 눌러 주세요.");
+                return;
+            }
+
+            popup.ShowMessage("아이템을 읽는 중", "거래소 데이터를 준비하고 있습니다...");
+            running?.Cancel();
+            running = new CancellationTokenSource();
+            var token = running.Token;
+
+            PriceCheckPlan plan;
+            try
+            {
+                plan = await service.PlanAsync(text, settings.ToOptions(), token);
+            }
+            catch (ItemParseException ex)
+            {
+                popup.ShowMessage("시세를 볼 수 없는 아이템입니다", ex.Message);
+                return;
+            }
+            catch (TradeApiException ex)
+            {
+                popup.ShowMessage("거래소 데이터를 받지 못했습니다", ex.Message);
+                return;
+            }
+
+            popup.ShowPlan(plan);
+            await RunAsync(popup, plan, token);
+        }
+        catch (OperationCanceledException)
+        {
+            // 새 검색이 시작되어 이전 검색을 멈췄다.
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"시세 확인 중 오류: {ex}");
+            window?.ShowError($"알 수 없는 오류가 났습니다. 기록 폴더의 log.txt를 확인하세요. ({ex.Message})");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task RunAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token)
+    {
+        if (service is null)
+        {
+            return;
+        }
+
+        popup.ShowSearching();
+        try
+        {
+            var result = await service.RunAsync(plan, token);
+            popup.ShowResult(result);
+        }
+        catch (TradeApiException ex)
+        {
+            Log.Write($"거래소 오류: {ex.Message}");
+            popup.ShowError(ex.Message);
+        }
+    }
+
+    private PriceWindow ShowWindowNearCursor()
+    {
+        if (window is null || !window.IsLoaded)
+        {
+            window = new PriceWindow();
+            window.SearchRequested += async plan =>
+            {
+                running?.Cancel();
+                running = new CancellationTokenSource();
+                try
+                {
+                    await RunAsync(window, plan, running.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            };
+            window.Closed += (_, _) =>
+            {
+                running?.Cancel();
+                UnregisterEscape();
+                window = null;
+            };
+        }
+
+        PlaceNearCursor(window);
+        if (!window.IsVisible)
+        {
+            window.Show();
+        }
+
+        RegisterEscape();
+        return window;
+    }
+
+    private void PlaceNearCursor(Window popup)
+    {
+        NativeMethods.GetCursorPos(out var cursor);
+        var screen = Forms.Screen.FromPoint(new System.Drawing.Point(cursor.X, cursor.Y)).WorkingArea;
+        var toDip = hotkeys.Source.CompositionTarget.TransformFromDevice;
+        var point = toDip.Transform(new Point(cursor.X, cursor.Y));
+        var topLeft = toDip.Transform(new Point(screen.Left, screen.Top));
+        var bottomRight = toDip.Transform(new Point(screen.Right, screen.Bottom));
+
+        var width = popup.Width;
+        var height = double.IsNaN(popup.ActualHeight) || popup.ActualHeight < 100 ? 360 : popup.ActualHeight;
+        var left = point.X + 24;
+        if (left + width > bottomRight.X)
+        {
+            left = point.X - width - 24;
+        }
+
+        var top = Math.Min(point.Y - 40, bottomRight.Y - height);
+        popup.Left = Math.Max(topLeft.X, left);
+        popup.Top = Math.Max(topLeft.Y, top);
+    }
+
+    private void RegisterEscape()
+    {
+        if (escapeHotkeyId is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            escapeHotkeyId = hotkeys.Register(new Hotkey(ModifierKeys.None, Key.Escape), () => window?.Close());
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Write(ex.Message);
+        }
+    }
+
+    private void UnregisterEscape()
+    {
+        if (escapeHotkeyId is { } id)
+        {
+            hotkeys.Unregister(id);
+            escapeHotkeyId = null;
+        }
+    }
+
+    private static async Task WarmUpAsync(TradeDataStore dataStore)
+    {
+        try
+        {
+            await dataStore.GetCatalogAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"거래소 데이터 미리 받기 실패: {ex.Message}");
+        }
+    }
+
+    public void Dispose()
+    {
+        running?.Cancel();
+        UnregisterEscape();
+        api?.Dispose();
+        ninja?.Dispose();
+    }
+}

@@ -1,0 +1,175 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Threading;
+using Poe2PriceChecker.App.Native;
+using Poe2PriceChecker.App.Views;
+using Forms = System.Windows.Forms;
+
+namespace Poe2PriceChecker.App;
+
+/// <summary>
+/// 트레이에 상주하는 프로그램. 단축키를 누르면 마우스 아래 아이템의 시세를 보여 준다.
+/// </summary>
+public partial class App : Application
+{
+    private Mutex? singleInstance;
+    private Forms.NotifyIcon? tray;
+    private HotkeyManager? hotkeys;
+    private PriceCheckController? controller;
+    private AppSettings settings = new();
+    private int? hotkeyId;
+
+    public static string Version { get; } =
+        typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+
+    /// <summary>거래소와 poe.ninja에 보내는 프로그램 정보.</summary>
+    public static string UserAgent(string? contact) =>
+        string.IsNullOrWhiteSpace(contact)
+            ? $"Poe2PriceChecker/{Version}"
+            : $"Poe2PriceChecker/{Version} (contact: {contact.Trim()})";
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        singleInstance = new Mutex(initiallyOwned: true, "Poe2PriceChecker.SingleInstance", out var createdNew);
+        if (!createdNew)
+        {
+            MessageBox.Show("POE2 시세 확인이 이미 실행 중입니다. 작업 표시줄 오른쪽 트레이 아이콘을 확인하세요.", "POE2 시세 확인");
+            Shutdown();
+            return;
+        }
+
+        DispatcherUnhandledException += OnUnhandledException;
+        Log.Write($"시작 {Version}");
+
+        settings = SettingsStore.Load();
+        hotkeys = new HotkeyManager();
+        controller = new PriceCheckController(hotkeys);
+        controller.Apply(settings);
+        CreateTray();
+
+        if (string.IsNullOrEmpty(settings.League))
+        {
+            // 처음 실행: 서버와 리그부터 고른다.
+            OpenSettings();
+        }
+        else
+        {
+            RegisterHotkey();
+        }
+
+        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"게임에서 아이템에 마우스를 올리고 {settings.Hotkey}를 누르세요.", Forms.ToolTipIcon.Info);
+    }
+
+    private void CreateTray()
+    {
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("설정...", null, (_, _) => OpenSettings());
+        menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
+        menu.Items.Add("기록 폴더 열기", null, (_, _) => OpenLogFolder());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("종료", null, (_, _) => Shutdown());
+
+        tray = new Forms.NotifyIcon
+        {
+            Icon = System.Drawing.SystemIcons.Application,
+            Text = "POE2 시세 확인",
+            ContextMenuStrip = menu,
+            Visible = true,
+        };
+        tray.DoubleClick += (_, _) => OpenSettings();
+    }
+
+    private void RegisterHotkey()
+    {
+        if (hotkeys is null || controller is null)
+        {
+            return;
+        }
+
+        if (hotkeyId is { } previous)
+        {
+            hotkeys.Unregister(previous);
+            hotkeyId = null;
+        }
+
+        if (!Hotkey.TryParse(settings.Hotkey, out var hotkey))
+        {
+            hotkey = Hotkey.Default;
+        }
+
+        try
+        {
+            hotkeyId = hotkeys.Register(hotkey, () => _ = controller.OnHotkeyAsync());
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Write(ex.Message);
+            MessageBox.Show(ex.Message + "\n설정에서 다른 단축키를 고르세요.", "POE2 시세 확인");
+        }
+    }
+
+    private void OpenSettings()
+    {
+        var window = new SettingsWindow(settings);
+        if (window.ShowDialog() == true && window.Result is { } updated)
+        {
+            settings = updated;
+            SettingsStore.Save(settings);
+            controller?.Apply(settings);
+            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}");
+        }
+
+        if (!string.IsNullOrEmpty(settings.League))
+        {
+            RegisterHotkey();
+        }
+    }
+
+    private async Task RefreshDataAsync()
+    {
+        if (controller is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await controller.RefreshDataAsync();
+            tray?.ShowBalloonTip(3000, "POE2 시세 확인", "거래소 데이터를 새로 받았습니다.", Forms.ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"데이터 새로 받기 실패: {ex}");
+            tray?.ShowBalloonTip(3000, "POE2 시세 확인", $"거래소 데이터를 받지 못했습니다: {ex.Message}", Forms.ToolTipIcon.Warning);
+        }
+    }
+
+    private static void OpenLogFolder()
+    {
+        System.IO.Directory.CreateDirectory(AppPaths.DataDirectory);
+        Process.Start(new ProcessStartInfo(AppPaths.DataDirectory) { UseShellExecute = true });
+    }
+
+    private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log.Write($"처리하지 못한 오류: {e.Exception}");
+        e.Handled = true;
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        controller?.Dispose();
+        hotkeys?.Dispose();
+        if (tray is not null)
+        {
+            tray.Visible = false;
+            tray.Dispose();
+        }
+
+        singleInstance?.Dispose();
+        base.OnExit(e);
+    }
+}

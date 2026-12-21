@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Poe2PriceChecker.App/Poe2PriceChecker.App.csproj" />
+    <Project Path="src/Poe2PriceChecker.Core/Poe2PriceChecker.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Poe2PriceChecker.Core.Tests/Poe2PriceChecker.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- 윈도우가 아닌 곳(CI의 Linux, Mac)에서도 빌드 확인만은 할 수 있게 한다. 실행은 윈도우에서만 된다. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>Poe2PriceChecker</AssemblyName>
+    <RootNamespace>Poe2PriceChecker.App</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WPF 앱이라 DPI 설정은 manifest(PerMonitorV2)로 한다. 트레이 아이콘용 WinForms 경고는 끈다. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF와 WinForms 이름이 겹치지 않도록 WinForms 전역 using은 뺀다. 트레이 아이콘에만 WinForms를 쓴다. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Poe2PriceChecker.Core\Poe2PriceChecker.Core.csproj" />
+  </ItemGroup>
+
+</Project>

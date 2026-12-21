@@ -1,0 +1,49 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: 테스트 (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: 단위 테스트
+        run: dotnet test tests/Poe2PriceChecker.Core.Tests --configuration Release
+
+  windows:
+    name: 윈도우 실행 파일 만들기
+    runs-on: windows-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: 단위 테스트 (Windows)
+        run: dotnet test tests/Poe2PriceChecker.Core.Tests --configuration Release
+      - name: 실행 파일 만들기
+        run: >
+          dotnet publish src/Poe2PriceChecker.App/Poe2PriceChecker.App.csproj
+          --configuration Release
+          --runtime win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none
+          --output publish
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Poe2PriceChecker-win-x64
+          path: publish/
+          if-no-files-found: error
