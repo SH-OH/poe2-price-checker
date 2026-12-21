@@ -17,6 +17,7 @@ public partial class App : Application
     private Forms.NotifyIcon? tray;
     private HotkeyManager? hotkeys;
     private PriceCheckController? controller;
+    private bool diagnosing;
     private AppSettings settings = new();
     private int? hotkeyId;
 
@@ -69,6 +70,7 @@ public partial class App : Application
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
         menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
         menu.Items.Add("기록 폴더 열기", null, (_, _) => OpenLogFolder());
+        menu.Items.Add("거래소 속도 진단", null, async (_, _) => await RunDiagnosticsAsync());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("종료", null, (_, _) => Shutdown());
 
@@ -144,6 +146,35 @@ public partial class App : Application
         {
             Log.Write($"데이터 새로 받기 실패: {ex}");
             tray?.ShowBalloonTip(3000, "POE2 시세 확인", $"거래소 데이터를 받지 못했습니다: {ex.Message}", Forms.ToolTipIcon.Warning);
+        }
+    }
+
+    private async Task RunDiagnosticsAsync()
+    {
+        if (controller is null || diagnosing)
+        {
+            return;
+        }
+
+        diagnosing = true;
+        tray?.ShowBalloonTip(3000, "POE2 시세 확인", "거래소 속도를 재고 있습니다. 1~3분 걸릴 수 있습니다.", Forms.ToolTipIcon.Info);
+        try
+        {
+            var results = await controller.RunDiagnosticsAsync();
+            var lines = results.Select(result =>
+                $"{result.Variant}\n   {result.Request}: {(result.Status is { } status ? status.ToString() : "실패")}, {result.Milliseconds / 1000.0:0.0}초");
+            MessageBox.Show(
+                "거래소 속도 진단 결과입니다. 자세한 내용은 log.txt에 남겼습니다.\n\n" + string.Join("\n", lines),
+                "POE2 시세 확인 - 속도 진단");
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"속도 진단 실패: {ex}");
+            MessageBox.Show($"속도 진단 중 오류가 났습니다: {ex.Message}", "POE2 시세 확인");
+        }
+        finally
+        {
+            diagnosing = false;
         }
     }
 

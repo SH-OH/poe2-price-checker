@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Input;
 using Poe2PriceChecker.App.Native;
@@ -24,6 +25,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
     private int? escapeHotkeyId;
     private int? enterHotkeyId;
     private bool busy;
+    private PriceCheckPlan? lastPlan;
 
     public void Apply(AppSettings newSettings)
     {
@@ -41,6 +43,24 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
 
         // 첫 검색이 빠르도록 거래소 데이터를 미리 받아 둔다.
         _ = WarmUpAsync(store);
+    }
+
+    /// <summary>
+    /// 요청 방식(User-Agent, HTTP 버전)별로 거래소 응답 시간을 잰다. 마지막으로 본 아이템의 검색 조건을 쓰고,
+    /// 없으면 조건 없는 검색을 쓴다.
+    /// </summary>
+    public Task<IReadOnlyList<DiagnosticResult>> RunDiagnosticsAsync()
+    {
+        var options = settings.ToOptions();
+        var body = lastPlan is { Mode: PriceCheckMode.Search } plan
+            ? TradeQueryBuilder.BuildSearch(plan)
+            : new JsonObject
+            {
+                ["query"] = new JsonObject { ["status"] = new JsonObject { ["option"] = "online" } },
+                ["sort"] = new JsonObject { ["price"] = "asc" },
+            };
+
+        return TradeDiagnostics.RunAsync(ServerInfo.For(settings.Server), App.UserAgent(settings.Contact), options.League, body, Log.Write);
     }
 
     public async Task RefreshDataAsync()
@@ -105,6 +125,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
                 return;
             }
 
+            lastPlan = plan;
             popup.ShowPlan(plan);
             var instant = await service.GetInstantAsync(plan, token);
             var searchNow = PriceCheckService.ShouldSearchImmediately(plan, instant, settings.AutoSearchRareAndMagic);
