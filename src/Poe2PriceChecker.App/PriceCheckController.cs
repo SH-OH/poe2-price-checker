@@ -48,22 +48,24 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
     {
         if (busy || service is null)
         {
+            Log.Write(busy ? "[단축키] 이전 조회가 아직 진행 중이라 무시" : "[단축키] 아직 준비되지 않아 무시(리그 설정 확인)");
             return;
         }
 
         if (settings.OnlyWhenGameFocused && !GameWindow.IsForeground())
         {
+            Log.Write($"[단축키] 앞 창이 POE2가 아니라 무시: {GameWindow.Describe().Summary}");
             return;
         }
 
         busy = true;
         try
         {
-            var text = await ItemCopier.CopyHoveredItemAsync();
+            var copy = await ItemCopier.CopyHoveredItemAsync();
             var popup = ShowWindowNearCursor();
-            if (text is null)
+            if (copy.Text is not { } text)
             {
-                popup.ShowMessage("아이템을 복사하지 못했습니다", "게임 안에서 아이템에 마우스를 올린 채로 단축키를 눌러 주세요.");
+                popup.ShowMessage("아이템을 복사하지 못했습니다", copy.FailureHint ?? "게임 안에서 아이템에 마우스를 올린 채로 단축키를 눌러 주세요.");
                 return;
             }
 

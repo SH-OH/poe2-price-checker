@@ -42,7 +42,7 @@ public partial class App : Application
         }
 
         DispatcherUnhandledException += OnUnhandledException;
-        Log.Write($"시작 {Version}");
+        Log.Write($"시작 {Version}, {Environment.OSVersion}, 관리자 권한: {Elevation.Describe(Elevation.OfCurrentProcess())}, 키보드 배열: 0x{(long)NativeMethods.GetKeyboardLayout(0):X}");
 
         settings = SettingsStore.Load();
         hotkeys = new HotkeyManager();
