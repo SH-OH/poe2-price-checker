@@ -22,6 +22,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
     private PriceWindow? window;
     private CancellationTokenSource? running;
     private int? escapeHotkeyId;
+    private int? enterHotkeyId;
     private bool busy;
 
     public void Apply(AppSettings newSettings)
@@ -33,7 +34,8 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         var server = ServerInfo.For(settings.Server);
         var userAgent = App.UserAgent(settings.Contact);
         api = new TradeApiClient(server, userAgent, log: Log.Write);
-        ninja = server.HasPoeNinja ? new NinjaPriceClient(userAgent) : null;
+        ninja = server.HasPoeNinja ? new NinjaPriceClient(userAgent, AppPaths.CacheDirectory, log: Log.Write) : null;
+        ninja?.Use(settings.ToOptions().League);
         store = new TradeDataStore(api, AppPaths.CacheDirectory);
         service = new PriceCheckService(api, store, ninja);
 
@@ -41,8 +43,18 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         _ = WarmUpAsync(store);
     }
 
-    public Task RefreshDataAsync() =>
-        store?.GetCatalogAsync(forceRefresh: true) ?? Task.CompletedTask;
+    public async Task RefreshDataAsync()
+    {
+        if (store is not null)
+        {
+            await store.GetCatalogAsync(forceRefresh: true);
+        }
+
+        if (ninja is not null)
+        {
+            await ninja.RefreshAsync(CancellationToken.None);
+        }
+    }
 
     public async Task OnHotkeyAsync()
     {
@@ -63,6 +75,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         {
             var copy = await ItemCopier.CopyHoveredItemAsync();
             var popup = ShowWindowNearCursor();
+            UnregisterEnter();
             if (copy.Text is not { } text)
             {
                 popup.ShowMessage("아이템을 복사하지 못했습니다", copy.FailureHint ?? "게임 안에서 아이템에 마우스를 올린 채로 단축키를 눌러 주세요.");
@@ -93,7 +106,23 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
             }
 
             popup.ShowPlan(plan);
-            await RunAsync(popup, plan, token);
+            var instant = await service.GetInstantAsync(plan, token);
+            var searchNow = PriceCheckService.ShouldSearchImmediately(plan, instant, settings.AutoSearchRareAndMagic);
+            Log.Write($"[즉시] 시세표 {(instant.Reference is null ? "없음" : "있음")}, 최근 결과 {(instant.Cached is null ? "없음" : "있음")}, 바로 검색 {(searchNow ? "예" : "아니오")}");
+
+            if (instant.Cached is { } cached)
+            {
+                popup.ShowResult(cached);
+            }
+            else if (searchNow)
+            {
+                await RunAsync(popup, plan, token, useCache: true);
+            }
+            else
+            {
+                popup.ShowReady(instant);
+                RegisterEnter();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -110,17 +139,20 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         }
     }
 
-    private async Task RunAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token)
+    private async Task RunAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token, bool useCache)
     {
         if (service is null)
         {
             return;
         }
 
+        UnregisterEnter();
         popup.ShowSearching();
         try
         {
-            var result = await service.RunAsync(plan, token);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var result = await service.RunAsync(plan, token, useCache);
+            Log.Write($"[검색] 완료 {watch.ElapsedMilliseconds}ms{(result.CachedAt is null ? "" : " (최근 결과 다시 씀)")}");
             popup.ShowResult(result);
         }
         catch (TradeApiException ex)
@@ -135,13 +167,18 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         if (window is null || !window.IsLoaded)
         {
             window = new PriceWindow();
-            window.SearchRequested += async plan =>
+            window.SearchRequested += async (plan, useCache) =>
             {
+                if (window is not { } current)
+                {
+                    return;
+                }
+
                 running?.Cancel();
                 running = new CancellationTokenSource();
                 try
                 {
-                    await RunAsync(window, plan, running.Token);
+                    await RunAsync(current, plan, running.Token, useCache);
                 }
                 catch (OperationCanceledException)
                 {
@@ -151,6 +188,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
             {
                 running?.Cancel();
                 UnregisterEscape();
+                UnregisterEnter();
                 window = null;
             };
         }
@@ -204,6 +242,42 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         }
     }
 
+    /// <summary>
+    /// 검색을 기다리는 동안만 Enter를 단축키로 잡는다. 시세 창은 게임의 포커스를 뺏지 않아서
+    /// 창 안의 키 입력으로는 Enter를 받을 수 없다. 검색을 시작하거나 창이 닫히면 바로 놓아 준다.
+    /// </summary>
+    private void RegisterEnter()
+    {
+        if (enterHotkeyId is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            enterHotkeyId = hotkeys.Register(new Hotkey(ModifierKeys.None, Key.Enter), () =>
+            {
+                if (window is { } current)
+                {
+                    _ = current.RequestSearchAsync();
+                }
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Write(ex.Message);
+        }
+    }
+
+    private void UnregisterEnter()
+    {
+        if (enterHotkeyId is { } id)
+        {
+            hotkeys.Unregister(id);
+            enterHotkeyId = null;
+        }
+    }
+
     private void UnregisterEscape()
     {
         if (escapeHotkeyId is { } id)
@@ -229,6 +303,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
     {
         running?.Cancel();
         UnregisterEscape();
+        UnregisterEnter();
         api?.Dispose();
         ninja?.Dispose();
     }

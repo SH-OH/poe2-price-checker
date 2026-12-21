@@ -14,6 +14,7 @@ public partial class PriceWindow : Window
     private readonly List<(StatFilter Filter, CheckBox Check, TextBox Min)> statControls = [];
     private PriceCheckPlan? plan;
     private Uri? tradePage;
+    private bool showingResult;
 
     public PriceWindow()
     {
@@ -28,8 +29,14 @@ public partial class PriceWindow : Window
         };
     }
 
-    /// <summary>"다시 검색"을 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.</summary>
-    public event Func<PriceCheckPlan, Task>? SearchRequested;
+    /// <summary>
+    /// "검색"이나 Enter를 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.
+    /// 두 번째 값은 5분 안의 같은 검색 결과를 다시 써도 되는지다. 결과를 본 뒤 "다시 검색"을 누르면 새로 찾는다.
+    /// </summary>
+    public event Func<PriceCheckPlan, bool, Task>? SearchRequested;
+
+    /// <summary>Enter 단축키에서 부른다. "검색" 버튼을 누른 것과 같다.</summary>
+    public Task RequestSearchAsync() => SearchAsync();
 
     public void ShowMessage(string title, string message)
     {
@@ -41,6 +48,7 @@ public partial class PriceWindow : Window
         SearchButton.IsEnabled = false;
         OpenTradeButton.IsEnabled = false;
         StatusText.Text = message;
+        showingResult = false;
     }
 
     public void ShowPlan(PriceCheckPlan newPlan)
@@ -94,9 +102,20 @@ public partial class PriceWindow : Window
         }
 
         SearchButton.IsEnabled = true;
+        SearchButton.Content = "검색 (Enter)";
+        showingResult = false;
         OpenTradeButton.IsEnabled = false;
         ResultList.Visibility = Visibility.Collapsed;
         ReferenceText.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>거래소에 묻기 전에 보여 줄 것. 시세표 가격이 있으면 함께 보여 준다.</summary>
+    public void ShowReady(InstantPrice instant)
+    {
+        ShowReference(instant.Reference, instant.ReferenceCurrencyName);
+        StatusText.Text = instant.Reference is null
+            ? "조건을 확인하고 Enter나 '검색'을 누르면 거래소에서 찾습니다."
+            : "매물을 보려면 Enter나 '검색'을 누르세요.";
     }
 
     public void ShowSearching()
@@ -108,25 +127,41 @@ public partial class PriceWindow : Window
     public void ShowResult(PriceCheckResult result)
     {
         SearchButton.IsEnabled = true;
+        SearchButton.Content = "다시 검색";
+        showingResult = true;
         tradePage = result.TradePage;
         OpenTradeButton.IsEnabled = tradePage is not null;
 
-        StatusText.Text = result.Total == 0
+        StatusText.Text = (result.Total == 0
             ? "매물이 없습니다. 옵션을 줄여 다시 검색해 보세요."
-            : $"매물 {result.Total:N0}개 중 싼 순서 {result.Listings.Count}개";
+            : $"매물 {result.Total:N0}개 중 싼 순서 {result.Listings.Count}개")
+            + (result.CachedAt is { } cachedAt ? $" · {FormatAgo(cachedAt)} 검색 결과" : string.Empty);
 
         ResultList.ItemsSource = result.Listings.Select(listing => new ResultRow(listing, result.Mode)).ToList();
         ResultList.Visibility = result.Listings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        if (result.Reference is { } reference)
-        {
-            ReferenceText.Text = $"poe.ninja 참고가: {FormatNumber(reference.Value)} {result.ReferenceCurrencyName ?? reference.CurrencyId}";
-            ReferenceText.Visibility = Visibility.Visible;
-        }
-        else
+        ShowReference(result.Reference, result.ReferenceCurrencyName);
+    }
+
+    private void ShowReference(Core.Ninja.NinjaReference? reference, string? currencyName)
+    {
+        if (reference is null)
         {
             ReferenceText.Visibility = Visibility.Collapsed;
+            return;
         }
+
+        ReferenceText.Text = $"poe.ninja 시세: {FormatNumber(reference.Value)} {currencyName ?? reference.CurrencyId} ({FormatAgo(reference.FetchedAt)} 기준)";
+        ReferenceText.Visibility = Visibility.Visible;
+    }
+
+    private static string FormatAgo(DateTimeOffset at)
+    {
+        var age = DateTimeOffset.UtcNow - at;
+        return age.TotalMinutes < 1 ? "방금"
+            : age.TotalHours < 1 ? $"{(int)age.TotalMinutes}분 전"
+            : age.TotalDays < 1 ? $"{(int)age.TotalHours}시간 전"
+            : $"{(int)age.TotalDays}일 전";
     }
 
     public void ShowError(string message)
@@ -151,15 +186,17 @@ public partial class PriceWindow : Window
         }
     }
 
-    private async void OnSearchClick(object sender, RoutedEventArgs e)
+    private async void OnSearchClick(object sender, RoutedEventArgs e) => await SearchAsync();
+
+    private async Task SearchAsync()
     {
-        if (plan is null || SearchRequested is null)
+        if (plan is null || SearchRequested is null || !SearchButton.IsEnabled)
         {
             return;
         }
 
         ApplyEdits();
-        await SearchRequested(plan);
+        await SearchRequested(plan, !showingResult);
     }
 
     private void OnOpenTradeClick(object sender, RoutedEventArgs e)

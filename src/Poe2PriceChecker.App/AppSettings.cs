@@ -16,6 +16,9 @@ public sealed class AppSettings
     public int StatMinPercent { get; set; } = 90;
     public bool OnlyWhenGameFocused { get; set; } = true;
 
+    /// <summary>희귀·마법 아이템도 바로 검색할지. 끄면 조건을 먼저 보여 주고 Enter로 검색한다.</summary>
+    public bool AutoSearchRareAndMagic { get; set; }
+
     /// <summary>거래소에 보내는 User-Agent에 넣을 연락처(선택). GGG 정책이 연락처를 권한다.</summary>
     public string? Contact { get; set; }
 

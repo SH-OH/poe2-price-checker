@@ -34,6 +34,7 @@ public partial class SettingsWindow : Window
         StatPercentBox.Text = settings.StatMinPercent.ToString(CultureInfo.InvariantCulture);
         ContactBox.Text = settings.Contact ?? string.Empty;
         OnlyGameCheck.IsChecked = settings.OnlyWhenGameFocused;
+        AutoSearchRareCheck.IsChecked = settings.AutoSearchRareAndMagic;
 
         Loaded += async (_, _) =>
         {
@@ -113,6 +114,7 @@ public partial class SettingsWindow : Window
         settings.StatMinPercent = percent;
         settings.Contact = string.IsNullOrWhiteSpace(ContactBox.Text) ? null : ContactBox.Text.Trim();
         settings.OnlyWhenGameFocused = OnlyGameCheck.IsChecked == true;
+        settings.AutoSearchRareAndMagic = AutoSearchRareCheck.IsChecked == true;
 
         Result = settings;
         DialogResult = true;

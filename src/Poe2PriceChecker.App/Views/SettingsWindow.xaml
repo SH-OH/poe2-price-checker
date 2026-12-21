@@ -22,6 +22,7 @@
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
       <TextBlock Grid.Row="0" Text="서버" VerticalAlignment="Center" Margin="0,4" />
@@ -56,16 +57,21 @@
 
       <CheckBox Grid.Row="6" Grid.ColumnSpan="2" x:Name="OnlyGameCheck" Margin="0,8,0,4"
                 Content="POE2 창이 앞에 있을 때만 단축키 동작" />
+
+      <CheckBox Grid.Row="7" Grid.ColumnSpan="2" x:Name="AutoSearchRareCheck" Margin="0,4,0,4"
+                Content="희귀·마법 아이템도 단축키를 누르면 바로 검색"
+                ToolTip="끄면 검색 조건을 먼저 보여 주고, Enter나 '검색' 버튼을 누를 때 거래소에서 찾습니다." />
     </Grid>
 
     <TextBlock x:Name="MessageText" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="#FFB0413E" />
 
     <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Foreground="#FF6B6B6B" FontSize="11.5">
       사용법: 게임에서 아이템에 마우스를 올리고 단축키를 누르면 커서 옆에 시세 창이 뜹니다.
-      Esc나 창 밖 클릭으로 닫습니다.
+      희귀·마법 아이템은 조건을 확인한 뒤 Enter로 검색하고, Esc나 창 밖 클릭으로 닫습니다.
+      같은 조건의 검색 결과는 5분 동안 다시 씁니다.
       <LineBreak /><LineBreak />
       이 프로그램은 Grinding Gear Games, 카카오게임즈와 관련이 없는 비공식 도구입니다.
-      게임 파일이나 메모리를 건드리지 않고, 단축키를 누를 때마다 아이템 텍스트를 한 번 복사해 거래소에 한 번 검색합니다.
+      게임 파일이나 메모리를 건드리지 않고, 단축키를 누를 때마다 아이템 텍스트를 한 번 복사하고, 검색할 때마다 거래소에 한 번 요청합니다.
     </TextBlock>
 
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">

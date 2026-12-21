@@ -28,12 +28,25 @@ public sealed class PriceCheckResult
     public Uri? TradePage { get; init; }
     public NinjaReference? Reference { get; init; }
     public string? ReferenceCurrencyName { get; init; }
+
+    /// <summary>최근 같은 검색 결과를 다시 쓴 경우, 그 검색을 한 시각.</summary>
+    public DateTimeOffset? CachedAt { get; init; }
 }
 
+/// <summary>단축키를 누르자마자 보여 줄 수 있는 것. 시세표 가격과 최근 같은 검색 결과.</summary>
+public sealed record InstantPrice(NinjaReference? Reference, string? ReferenceCurrencyName, PriceCheckResult? Cached);
+
 /// <summary>클립보드 텍스트를 받아 검색 계획을 세우고 거래소에서 시세를 가져온다.</summary>
-public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, NinjaPriceClient? ninja = null)
+public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, NinjaPriceClient? ninja = null, TimeProvider? clock = null)
 {
     public const int ListingsToShow = 10;
+
+    /// <summary>같은 조건의 검색 결과를 다시 쓰는 시간.</summary>
+    public static readonly TimeSpan ResultCacheDuration = TimeSpan.FromMinutes(5);
+
+    private readonly TimeProvider clock = clock ?? TimeProvider.System;
+    private readonly Dictionary<string, (DateTimeOffset At, PriceCheckResult Result)> results = new(StringComparer.Ordinal);
+    private readonly Lock resultsGate = new();
 
     public ServerInfo Server => api.Server;
 
@@ -52,10 +65,32 @@ public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, 
         return PriceCheckPlanner.Create(item, catalog, strings, options);
     }
 
-    public async Task<PriceCheckResult> RunAsync(PriceCheckPlan plan, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// 시세표 가격과 5분 안의 같은 검색 결과를 찾는다. 거래소에 요청하지 않는다.
+    /// </summary>
+    public async Task<InstantPrice> GetInstantAsync(PriceCheckPlan plan, CancellationToken cancellationToken = default)
     {
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
-        var referenceTask = GetReferenceAsync(plan, cancellationToken);
+        var reference = FindReference(plan);
+        return new InstantPrice(
+            reference,
+            reference is null ? null : catalog.CurrencyName(reference.CurrencyId),
+            TryGetCached(CacheKey(plan)));
+    }
+
+    /// <summary>
+    /// 거래소에서 시세를 찾는다. useCache가 true면 5분 안의 같은 검색 결과를 먼저 쓴다.
+    /// </summary>
+    public async Task<PriceCheckResult> RunAsync(PriceCheckPlan plan, CancellationToken cancellationToken = default, bool useCache = true)
+    {
+        var key = CacheKey(plan);
+        if (useCache && TryGetCached(key) is { } cached)
+        {
+            return cached;
+        }
+
+        var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
+        var reference = FindReference(plan);
 
         PriceCheckResult result;
         if (plan.Mode == PriceCheckMode.Exchange)
@@ -121,8 +156,7 @@ public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, 
             };
         }
 
-        var reference = await referenceTask;
-        return new PriceCheckResult
+        var final = new PriceCheckResult
         {
             Mode = result.Mode,
             Total = result.Total,
@@ -131,32 +165,82 @@ public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, 
             Reference = reference,
             ReferenceCurrencyName = reference is null ? null : catalog.CurrencyName(reference.CurrencyId),
         };
+
+        lock (resultsGate)
+        {
+            results[key] = (clock.GetUtcNow(), final);
+        }
+
+        return final;
     }
 
-    private async Task<NinjaReference?> GetReferenceAsync(PriceCheckPlan plan, CancellationToken cancellationToken)
+    /// <summary>시세표에서 이 아이템의 가격을 찾는다. 해외 서버의 화폐류, 고유 아이템만 있다.</summary>
+    public NinjaReference? FindReference(PriceCheckPlan plan)
     {
         if (ninja is null || !api.Server.HasPoeNinja)
         {
             return null;
         }
 
-        try
+        if (plan.Mode == PriceCheckMode.Exchange && plan.ExchangeWant is not null)
         {
-            if (plan.Mode == PriceCheckMode.Exchange && plan.ExchangeWant is not null)
-            {
-                return await ninja.FindExchangeAsync(plan.League, plan.ExchangeWant.Id, cancellationToken);
-            }
-
-            if (plan.Item.Rarity == ItemRarity.Unique && plan.Name is not null)
-            {
-                return await ninja.FindUniqueAsync(plan.League, plan.Name, plan.Category, cancellationToken);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // 참고 시세는 없어도 된다.
+            return ninja.FindExchange(plan.ExchangeWant.Id);
         }
 
-        return null;
+        return plan.Item.Rarity == ItemRarity.Unique && plan.Name is not null && !plan.Item.Unidentified
+            ? ninja.FindUnique(plan.Name, plan.Category)
+            : null;
+    }
+
+    /// <summary>
+    /// 단축키를 누르자마자 거래소 검색을 시작할지. 시세표 가격이 있으면 그걸 먼저 보여 주고,
+    /// 희귀·마법 아이템은 설정에 따라 필터를 먼저 보여 준 뒤 Enter로 검색한다.
+    /// </summary>
+    public static bool ShouldSearchImmediately(PriceCheckPlan plan, InstantPrice instant, bool autoSearchRareAndMagic)
+    {
+        if (instant.Cached is not null || instant.Reference is not null)
+        {
+            return false;
+        }
+
+        var filterFirst = plan.Mode == PriceCheckMode.Search
+                          && plan.Item.Rarity is ItemRarity.Rare or ItemRarity.Magic
+                          && !plan.Item.Unidentified;
+        return !filterFirst || autoSearchRareAndMagic;
+    }
+
+    /// <summary>같은 서버, 리그, 검색 조건이면 같은 키.</summary>
+    public string CacheKey(PriceCheckPlan plan)
+    {
+        var body = plan.Mode == PriceCheckMode.Exchange ? TradeQueryBuilder.BuildExchange(plan) : TradeQueryBuilder.BuildSearch(plan);
+        return $"{api.Server.Host}|{plan.League}|{plan.Mode}|{body.ToJsonString()}";
+    }
+
+    private PriceCheckResult? TryGetCached(string key)
+    {
+        lock (resultsGate)
+        {
+            var now = clock.GetUtcNow();
+            foreach (var expired in results.Where(entry => now - entry.Value.At >= ResultCacheDuration).Select(entry => entry.Key).ToList())
+            {
+                results.Remove(expired);
+            }
+
+            if (!results.TryGetValue(key, out var entry))
+            {
+                return null;
+            }
+
+            return new PriceCheckResult
+            {
+                Mode = entry.Result.Mode,
+                Total = entry.Result.Total,
+                Listings = entry.Result.Listings,
+                TradePage = entry.Result.TradePage,
+                Reference = entry.Result.Reference,
+                ReferenceCurrencyName = entry.Result.ReferenceCurrencyName,
+                CachedAt = entry.At,
+            };
+        }
     }
 }

@@ -64,7 +64,7 @@
 
       <DockPanel Margin="0,8,0,6">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <Button x:Name="SearchButton" Content="다시 검색" Click="OnSearchClick" />
+          <Button x:Name="SearchButton" Content="검색 (Enter)" Click="OnSearchClick" />
           <Button x:Name="OpenTradeButton" Content="거래소에서 열기" Click="OnOpenTradeClick" IsEnabled="False" />
         </StackPanel>
         <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#FFA9A6A0" />
