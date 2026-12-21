@@ -67,7 +67,7 @@ public partial class SettingsWindow : Window
         MessageText.Text = "리그 목록을 불러오는 중...";
         try
         {
-            using var api = new TradeApiClient(ServerInfo.For(SelectedServer), App.UserAgent(ContactBox.Text));
+            using var api = new TradeApiClient(ServerInfo.For(SelectedServer), App.UserAgent(ContactBox.Text), log: Log.Write);
             var leagues = await api.GetLeaguesAsync();
             var previous = LeagueCombo.Text;
             LeagueCombo.Items.Clear();

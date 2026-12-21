@@ -32,7 +32,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
 
         var server = ServerInfo.For(settings.Server);
         var userAgent = App.UserAgent(settings.Contact);
-        api = new TradeApiClient(server, userAgent);
+        api = new TradeApiClient(server, userAgent, log: Log.Write);
         ninja = server.HasPoeNinja ? new NinjaPriceClient(userAgent) : null;
         store = new TradeDataStore(api, AppPaths.CacheDirectory);
         service = new PriceCheckService(api, store, ninja);
@@ -77,7 +77,9 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
             PriceCheckPlan plan;
             try
             {
+                var planWatch = System.Diagnostics.Stopwatch.StartNew();
                 plan = await service.PlanAsync(text, settings.ToOptions(), token);
+                Log.Write($"[계획] {plan.Mode}, 걸린 시간 {planWatch.ElapsedMilliseconds}ms, 켠 옵션 {plan.Stats.Count(s => s.Enabled)}개, 못 찾은 옵션 {plan.UnmatchedMods.Count}개");
             }
             catch (ItemParseException ex)
             {
