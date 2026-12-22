@@ -68,6 +68,8 @@ public partial class KakaoLaunchWindow : Window
                 popup.Dispose();
             }
 
+            popups.Clear();
+
             Browser.Dispose();
         };
         watchdog.Tick += (_, _) => OnWatchdog();
@@ -185,9 +187,14 @@ public partial class KakaoLaunchWindow : Window
             {
                 result = await core.ExecuteScriptAsync(KakaoLaunchPages.AutoLoginScript);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or COMException)
+            catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException)
             {
-                Log.Write($"[게임 실행] 자동 로그인 스크립트 실패: {ex.Message}");
+                // 팝업이 닫혀 정리된 뒤라면 조용히 그만둔다.
+                if (navigation == navigationCount)
+                {
+                    Log.Write($"[게임 실행] 자동 로그인 스크립트 실패: {ex.Message}");
+                }
+
                 return false;
             }
 
@@ -376,10 +383,21 @@ public partial class KakaoLaunchWindow : Window
         }
     }
 
-    private void ClosePopup(WebView2 popup)
+    /// <summary>
+    /// 사이트가 팝업을 닫을 때. 게임 시작 창은 스타터 주소를 연 직후 스스로 닫히는데, 바로 없애면 스타터 주소가
+    /// 프로그램에 넘어오기 전에 끊길 수 있다(2026-12-23 기록: 팝업이 닫힌 뒤 스타터가 열리지 않음).
+    /// 그래서 화면에서만 숨기고 잠시 뒤에 없앤다.
+    /// </summary>
+    private async void ClosePopup(WebView2 popup)
     {
-        Log.Write("[게임 실행] 팝업 닫힘");
-        popups.Remove(popup);
+        Log.Write("[게임 실행] 팝업 닫힘 요청 (15초 뒤 정리)");
+        popup.Visibility = Visibility.Collapsed;
+        await Task.Delay(TimeSpan.FromSeconds(15));
+        if (!popups.Remove(popup))
+        {
+            return;
+        }
+
         BrowserLayers.Children.Remove(popup);
         popup.Dispose();
     }
