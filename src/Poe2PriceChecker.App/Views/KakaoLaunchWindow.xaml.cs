@@ -1,0 +1,314 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
+using Poe2PriceChecker.Core.Launch;
+
+namespace Poe2PriceChecker.App.Views;
+
+/// <summary>
+/// 카카오 서버 게임 실행 창. 프로그램 안에 카카오게임즈 POE2 공식 사이트를 띄워 GAME START를 대신 누른다.
+/// 로그인되어 있으면 작은 안내 창만 보이다가 게임이 켜지면 닫힌다. 로그인, 보안 확인, 점검처럼 사용자가 직접 봐야 하는
+/// 화면이 나오면 창을 펼쳐 공식 사이트를 그대로 보여 준다. 비밀번호는 이 프로그램이 읽거나 저장하지 않고,
+/// 로그인 상태(쿠키)만 WebView2 폴더에 남는다.
+/// </summary>
+public partial class KakaoLaunchWindow : Window
+{
+    /// <summary>스타터를 연 뒤 게임이 켜지기를 기다리는 최대 시간.</summary>
+    private static readonly TimeSpan StarterTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>사용자가 할 일이 없는데도 이 시간 안에 진행이 없으면 화면을 펼쳐 보여 준다.</summary>
+    private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(40);
+
+    /// <summary>GAME START를 누르는 최대 횟수. 로그인 뒤 다시 누르는 것까지 센다.</summary>
+    private const int MaxStartRequests = 4;
+
+    private readonly string userDataFolder;
+    private readonly DispatcherTimer watchdog = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DateTime opened = DateTime.Now;
+    private DateTime? starterOpenedAt;
+    private bool expanded;
+    private bool finished;
+    private bool starting;
+    private int startRequests;
+
+    public KakaoLaunchWindow(string userDataFolder)
+    {
+        InitializeComponent();
+        this.userDataFolder = userDataFolder;
+        SourceInitialized += (_, _) => Native.NativeMethods.UseDarkTitleBar(this);
+        Loaded += async (_, _) => await InitializeAsync();
+        Closed += (_, _) =>
+        {
+            watchdog.Stop();
+            Browser.Dispose();
+        };
+        watchdog.Tick += (_, _) => OnWatchdog();
+    }
+
+    /// <summary>게임이 켜졌을 때.</summary>
+    public event Action? GameStarted;
+
+    private async Task InitializeAsync()
+    {
+        try
+        {
+            var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
+            await Browser.EnsureCoreWebView2Async(environment);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Log.Write("[게임 실행] WebView2 런타임 없음. 공식 사이트를 브라우저로 엶");
+            OpenOfficialSite();
+            Problem("이 PC에는 프로그램 안에서 로그인 화면을 띄우는 구성 요소(Microsoft Edge WebView2)가 없어요.",
+                "공식 사이트를 브라우저로 열었어요. 로그인하고 GAME START를 눌러 주세요.");
+            return;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[게임 실행] 로그인 화면을 준비하지 못함: {ex}");
+            OpenOfficialSite();
+            Problem("로그인 화면을 준비하지 못했어요.", "공식 사이트를 브라우저로 열었어요. 로그인하고 GAME START를 눌러 주세요.");
+            return;
+        }
+
+        var core = Browser.CoreWebView2;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.NavigationCompleted += OnNavigationCompleted;
+        core.NewWindowRequested += OnNewWindowRequested;
+        core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
+        Log.Write("[게임 실행] 카카오게임즈 공식 사이트 여는 중");
+        core.Navigate(KakaoLaunchPages.HomeUrl);
+        watchdog.Start();
+    }
+
+    private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (finished || Browser.CoreWebView2 is not { } core || !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri))
+        {
+            return;
+        }
+
+        var page = KakaoLaunchPages.Classify(uri);
+        Log.Write($"[게임 실행] 페이지 {uri.Host}{uri.AbsolutePath} ({page}, {(e.IsSuccess ? "성공" : e.WebErrorStatus.ToString())})");
+
+        if (!e.IsSuccess)
+        {
+            if (e.WebErrorStatus is CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted)
+            {
+                return;
+            }
+
+            Problem("카카오게임즈 사이트에 연결하지 못했어요.",
+                "인터넷 연결을 확인한 뒤 다시 눌러 주세요. 계속 안 되면 '공식 사이트 열기'로 브라우저에서 실행할 수 있어요.");
+            return;
+        }
+
+        switch (page)
+        {
+            case KakaoPage.Inspection:
+                Expand("지금 카카오게임즈 점검 중이에요.", "점검이 끝난 뒤 다시 실행해 주세요.");
+                break;
+            case KakaoPage.Login:
+                Expand("카카오게임즈에 로그인해 주세요.",
+                    "아래 공식 로그인 화면에서 로그인하면 바로 게임을 켭니다. 로그인 상태는 이 PC에 남아 다음부터는 버튼만 누르면 돼요. 비밀번호는 이 프로그램이 저장하지 않아요.");
+                break;
+            case KakaoPage.Security:
+                Expand("카카오게임즈 보안 확인이 필요해요.", "아래 화면의 안내를 따라 주세요. 끝나면 게임을 켭니다.");
+                break;
+            case KakaoPage.Home when starterOpenedAt is null:
+                await RequestStartAsync(core);
+                break;
+            case KakaoPage.Other when !expanded:
+                Expand("카카오게임즈 사이트에서 확인이 필요해요.", "아래 화면의 안내를 따라 주세요.");
+                break;
+        }
+    }
+
+    /// <summary>홈페이지에서 GAME START를 누른다. 페이지 스크립트가 준비될 때까지 몇 번 다시 해 본다.</summary>
+    private async Task RequestStartAsync(CoreWebView2 core)
+    {
+        if (starting)
+        {
+            return;
+        }
+
+        if (startRequests >= MaxStartRequests)
+        {
+            Expand("게임 시작이 진행되지 않아요.", "아래 공식 사이트에서 GAME START를 직접 눌러 주세요.");
+            return;
+        }
+
+        starting = true;
+        startRequests++;
+        try
+        {
+            for (var attempt = 0; attempt < 8 && !finished; attempt++)
+            {
+                var result = await core.ExecuteScriptAsync(KakaoLaunchPages.StartScript);
+                Log.Write($"[게임 실행] GAME START 시도 {startRequests}-{attempt + 1}: {result}");
+                if (result.Contains("launch", StringComparison.Ordinal) || result.Contains("click", StringComparison.Ordinal))
+                {
+                    SetStatus("게임 시작을 요청했어요...", "로그인되어 있으면 곧 카카오게임즈 스타터가 게임을 켭니다.");
+
+                    return;
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(1.5));
+            }
+
+            Expand("게임 시작 버튼을 찾지 못했어요.", "사이트 모양이 바뀌었을 수 있어요. 아래 공식 사이트에서 GAME START를 직접 눌러 주세요.");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException)
+        {
+            Log.Write($"[게임 실행] GAME START 실패: {ex.Message}");
+        }
+        finally
+        {
+            starting = false;
+        }
+    }
+
+    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        // 새 창(로그인 팝업 등)은 같은 화면에서 연다.
+        e.Handled = true;
+        if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+        {
+            Browser.CoreWebView2?.Navigate(e.Uri);
+        }
+    }
+
+    private void OnLaunchingExternalUriScheme(object? sender, CoreWebView2LaunchingExternalUriSchemeEventArgs e)
+    {
+        // 카카오게임즈 스타터 주소만 윈도우에 넘기고, 다른 외부 프로그램 주소는 막는다.
+        e.Cancel = true;
+        var scheme = e.Uri.Split(':')[0];
+        if (!KakaoLaunchPages.IsStarterUri(e.Uri))
+        {
+            Log.Write($"[게임 실행] 외부 프로그램 주소 막음: {scheme}");
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
+            starterOpenedAt = DateTime.Now;
+            Log.Write($"[게임 실행] {scheme} 스타터 실행");
+            Collapse("게임을 켜는 중이에요...", "카카오게임즈 스타터가 게임을 켜고 있어요. 게임이 뜨면 이 창은 저절로 닫혀요.");
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            Log.Write($"[게임 실행] 스타터 실행 실패 ({scheme}): {ex.Message}");
+            Expand("카카오게임즈 스타터를 실행하지 못했어요.",
+                "스타터가 설치돼 있지 않을 수 있어요. 아래 공식 사이트에서 GAME START를 누르면 설치 안내가 나와요.");
+        }
+    }
+
+    private void OnWatchdog()
+    {
+        if (finished)
+        {
+            return;
+        }
+
+        if (GameLauncher.IsGameRunning())
+        {
+            finished = true;
+            Log.Write("[게임 실행] 게임 프로세스 확인. 완료");
+            Collapse("게임을 실행했어요.", "즐거운 게임 되세요. 이 창은 곧 닫혀요.");
+            OpenSiteButton.Visibility = Visibility.Collapsed;
+            GameStarted?.Invoke();
+            var closer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            closer.Tick += (_, _) =>
+            {
+                closer.Stop();
+                Close();
+            };
+            closer.Start();
+            return;
+        }
+
+        if (starterOpenedAt is { } at && DateTime.Now - at > StarterTimeout)
+        {
+            starterOpenedAt = DateTime.Now;
+            Problem("게임이 켜지지 않았어요.",
+                "카카오게임즈 스타터나 권한 확인 창이 떠 있는지 확인해 주세요. 계속 안 되면 '공식 사이트 열기'로 브라우저에서 실행해 보세요.");
+            return;
+        }
+
+        if (starterOpenedAt is null && !expanded && DateTime.Now - opened > StallTimeout)
+        {
+            Expand("시간이 오래 걸리고 있어요.", "아래 공식 사이트 화면을 확인해 주세요. GAME START를 직접 눌러도 됩니다.");
+        }
+    }
+
+    private void SetStatus(string status, string detail)
+    {
+        StatusText.Text = status;
+        DetailText.Text = detail;
+    }
+
+    /// <summary>문제가 생겼을 때. 창 크기는 그대로 두고 안내만 바꾼다.</summary>
+    private void Problem(string status, string detail)
+    {
+        SetStatus(status, detail);
+        StatusText.Foreground = (System.Windows.Media.Brush)FindResource("Warn");
+    }
+
+    /// <summary>공식 사이트 화면을 펼쳐 사용자에게 보여 준다.</summary>
+    private void Expand(string status, string detail)
+    {
+        SetStatus(status, detail);
+        if (expanded)
+        {
+            return;
+        }
+
+        expanded = true;
+        SizeToContent = SizeToContent.Manual;
+        var area = SystemParameters.WorkArea;
+        Width = Math.Min(1040, area.Width - 40);
+        Height = Math.Min(820, area.Height - 40);
+        Left = area.Left + (area.Width - Width) / 2;
+        Top = area.Top + (area.Height - Height) / 2;
+        BrowserArea.Height = double.NaN;
+        Activate();
+    }
+
+    /// <summary>사용자가 할 일이 끝났으면 다시 작은 안내 창으로 접는다.</summary>
+    private void Collapse(string status, string detail)
+    {
+        SetStatus(status, detail);
+        StatusText.Foreground = (System.Windows.Media.Brush)FindResource("Gold");
+        if (!expanded)
+        {
+            return;
+        }
+
+        expanded = false;
+        BrowserArea.Height = 0;
+        Width = 480;
+        SizeToContent = SizeToContent.Height;
+    }
+
+    private void OnOpenSiteClick(object sender, RoutedEventArgs e) => OpenOfficialSite();
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>카카오게임즈 POE2 공식 사이트를 기본 브라우저로 연다.</summary>
+    public static void OpenOfficialSite()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(KakaoLaunchPages.HomeUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            Log.Write($"[게임 실행] 공식 사이트를 열지 못함: {ex.Message}");
+        }
+    }
+}

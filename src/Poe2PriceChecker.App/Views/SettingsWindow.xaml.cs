@@ -12,8 +12,11 @@ public partial class SettingsWindow : Window
 {
     private readonly AppSettings settings;
 
-    public SettingsWindow(AppSettings current)
+    private readonly GameLauncher launcher;
+
+    internal SettingsWindow(AppSettings current, GameLauncher launcher)
     {
+        this.launcher = launcher;
         InitializeComponent();
         SourceInitialized += (_, _) => Native.NativeMethods.UseDarkTitleBar(this);
         settings = current.Clone();
@@ -143,5 +146,12 @@ public partial class SettingsWindow : Window
         }
 
         combo.SelectedIndex = 0;
+    }
+
+    private void OnClearKakaoLoginClick(object sender, RoutedEventArgs e)
+    {
+        MessageText.Text = launcher.ClearKakaoLogin()
+            ? "카카오게임즈 로그인 정보를 지웠어요. 다음 게임 실행 때 다시 로그인합니다."
+            : "로그인 정보를 지우지 못했어요. 게임 실행 창을 닫고 잠시 뒤 다시 눌러 주세요.";
     }
 }

@@ -1,0 +1,118 @@
+namespace Poe2PriceChecker.Core.Launch;
+
+/// <summary>게임 실행 창에 지금 떠 있는 카카오게임즈 페이지의 종류.</summary>
+public enum KakaoPage
+{
+    /// <summary>POE2 공식 홈페이지. GAME START를 누르는 곳.</summary>
+    Home,
+
+    /// <summary>카카오게임즈·카카오 로그인 화면. 사용자가 직접 로그인해야 한다.</summary>
+    Login,
+
+    /// <summary>카카오게임즈 보안 센터(지정 PC, 추가 인증, 스타터 설치 안내). 사용자에게 보여 준다.</summary>
+    Security,
+
+    /// <summary>점검 안내.</summary>
+    Inspection,
+
+    /// <summary>게임 실행을 준비하는 카카오게임즈 서비스 페이지. 사용자가 할 일은 없다.</summary>
+    Launcher,
+
+    /// <summary>그 밖의 페이지 (약관 동의 등). 사용자에게 보여 준다.</summary>
+    Other,
+}
+
+/// <summary>
+/// 카카오 POE2 게임 실행에 쓰는 주소와 규칙.
+/// 공식 홈페이지의 GAME START(<c>.btn_start</c>)는 <c>window.kgPoe.launch('poe2')</c>를 부르고, 로그인이 되어 있으면
+/// 카카오게임즈 스타터(<c>KakaogamesStarter:</c> 또는 예전 <c>daumgamestarter:</c> 주소)를 열어 게임을 켠다.
+/// 2026-11 기준 홈페이지 구조를 바탕으로 했다(공개 런처 POE2-unofficial-launcher의 조사 기록 참고).
+/// </summary>
+public static class KakaoLaunchPages
+{
+    /// <summary>POE2 카카오게임즈 공식 홈페이지.</summary>
+    public const string HomeUrl = "https://pathofexile2.kakaogames.com/main";
+
+    /// <summary>해외 서버 공식 홈페이지 (Steam이 없을 때 연다).</summary>
+    public const string InternationalHomeUrl = "https://pathofexile2.com/";
+
+    /// <summary>Steam의 Path of Exile 2 실행 주소.</summary>
+    public const string SteamRunUrl = "steam://rungameid/2694490";
+
+    /// <summary>게임을 켜는 카카오게임즈 스타터 주소 형식. 이 주소만 프로그램 밖으로 넘긴다.</summary>
+    public static readonly string[] StarterSchemes = ["kakaogamesstarter", "daumgamestarter"];
+
+    /// <summary>
+    /// GAME START를 누르는 스크립트. 첫 방문 안내창이 떠 있으면 닫고, 사이트의 실행 함수를 부르거나 버튼을 누른다.
+    /// 돌려주는 값: "launch"(실행 함수 호출), "click"(버튼 누름), "none"(아직 못 찾음).
+    /// </summary>
+    public const string StartScript = """
+        (function () {
+          try {
+            var close = document.querySelector('#layerIntro.on .btn_close');
+            if (close) { close.click(); }
+          } catch (e) { }
+          if (window.kgPoe && typeof window.kgPoe.launch === 'function') {
+            window.kgPoe.launch('poe2');
+            return 'launch';
+          }
+          var start = document.querySelector('.btn_start');
+          if (start) { start.click(); return 'click'; }
+          return 'none';
+        })();
+        """;
+
+    public static KakaoPage Classify(Uri uri)
+    {
+        var host = uri.Host.ToLowerInvariant();
+        var path = uri.AbsolutePath.TrimEnd('/').ToLowerInvariant();
+
+        if ((host == "pathofexile.kakaogames.com" && path == "/inspection")
+            || (host == "service.kakaogames.com" && path == "/inspection"))
+        {
+            return KakaoPage.Inspection;
+        }
+
+        // 로그인 화면. 카카오게임즈 회원 사이트의 /login 은 code가 붙으면 로그인 뒤 자동으로 넘어가는 중간 단계다.
+        var hasCode = uri.Query.Contains("code=", StringComparison.OrdinalIgnoreCase);
+        if (host == "accounts.kakao.com"
+            || (host.EndsWith(".kakaogames.com", StringComparison.Ordinal) && path.Contains("/login", StringComparison.Ordinal) && !hasCode))
+        {
+            return KakaoPage.Login;
+        }
+
+        // 로그인되어 있으면 저절로 넘어가는 중간 단계 (카카오 인증, 회원 사이트의 다른 화면).
+        if (host is "kauth.kakao.com" or "member.kakaogames.com")
+        {
+            return KakaoPage.Launcher;
+        }
+
+        if (host == "security-center.kakaogames.com")
+        {
+            return KakaoPage.Security;
+        }
+
+        if (host == "pubsvc.kakaogames.com")
+        {
+            return KakaoPage.Launcher;
+        }
+
+        if (host == "pathofexile2.kakaogames.com")
+        {
+            return KakaoPage.Home;
+        }
+
+        return KakaoPage.Other;
+    }
+
+    /// <summary>카카오게임즈 스타터를 여는 주소인지.</summary>
+    public static bool IsStarterUri(string uri)
+    {
+        var colon = uri.IndexOf(':');
+        return colon > 0 && StarterSchemes.Contains(uri[..colon].ToLowerInvariant());
+    }
+
+    /// <summary>실행 중인 프로세스 이름이 POE2(또는 POE) 게임인지. 카카오 클라이언트는 PathOfExile_KG, PathOfExile_x64_KG.</summary>
+    public static bool IsGameProcess(string processName) =>
+        processName.StartsWith("PathOfExile", StringComparison.OrdinalIgnoreCase);
+}

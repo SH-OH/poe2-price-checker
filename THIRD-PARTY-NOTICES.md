@@ -35,3 +35,42 @@ SOFTWARE.
 - 화면 색(어두운 돌색 바탕, 보라색 강조)과 아이템 희귀도 색은 Sidekick의 화면을 참고해 정했다. Sidekick의 코드나 그림 파일은 가져오지 않았다.
 - 앱 아이콘은 이 저장소의 `tools/make_icon.py` 로 직접 그렸다.
 - 해외 서버 시세와 화폐 아이콘은 [poe.ninja](https://poe.ninja)에서 실행 중에 받아 쓴다(파일로 함께 배포하지 않는다). 아이템 그림의 권리는 Grinding Gear Games에 있다.
+
+## Microsoft Edge WebView2 SDK
+
+카카오 서버 "게임 실행"에서 공식 사이트를 프로그램 안에 띄우는 데 [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) 패키지를 쓴다.
+
+```
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors 
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## 카카오 게임 실행 방식 조사
+
+카카오게임즈 POE2 홈페이지의 GAME START 동작(`.btn_start`, `kgPoe.launch('poe2')`, 첫 방문 안내창, 카카오게임즈 스타터 주소 형식)은
+[POE2-unofficial-launcher](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher)(AGPL-3.0)의 공개 조사 기록에서 확인했다. 그 프로젝트의 코드는 가져오지 않았고, 사실 정보만 참고해 이 저장소에서 새로 작성했다.

@@ -18,6 +18,7 @@ public partial class App : Application
     private Forms.NotifyIcon? tray;
     private HotkeyManager? hotkeys;
     private PriceCheckController? controller;
+    private GameLauncher? launcher;
     private bool diagnosing;
     private AppSettings settings = new();
     private int? hotkeyId;
@@ -68,6 +69,10 @@ public partial class App : Application
     private void CreateTray()
     {
         var menu = new Forms.ContextMenuStrip();
+        var launch = new Forms.ToolStripMenuItem("게임 실행", null, (_, _) => LaunchGame());
+        launch.Font = new System.Drawing.Font(launch.Font, System.Drawing.FontStyle.Bold);
+        menu.Items.Add(launch);
+        menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("화폐 시세표", null, async (_, _) => await OpenCurrencyTableAsync());
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
         menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
@@ -124,6 +129,20 @@ public partial class App : Application
         }
     }
 
+    private void LaunchGame()
+    {
+        launcher ??= new GameLauncher(message => tray?.ShowBalloonTip(3000, "POE2 시세 확인", message, Forms.ToolTipIcon.Info));
+        try
+        {
+            launcher.Launch(settings.Server);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[게임 실행] 실패: {ex}");
+            Views.KakaoLaunchWindow.OpenOfficialSite();
+        }
+    }
+
     private async Task OpenCurrencyTableAsync()
     {
         if (controller is null)
@@ -157,7 +176,8 @@ public partial class App : Application
 
     private void OpenSettings()
     {
-        var window = new SettingsWindow(settings);
+        launcher ??= new GameLauncher(message => tray?.ShowBalloonTip(3000, "POE2 시세 확인", message, Forms.ToolTipIcon.Info));
+        var window = new SettingsWindow(settings, launcher);
         if (window.ShowDialog() == true && window.Result is { } updated)
         {
             settings = updated;
