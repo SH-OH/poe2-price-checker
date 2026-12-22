@@ -42,6 +42,7 @@ public partial class KakaoLaunchWindow : Window
     private DateTime? starterLastSeen;
     private string? starterSeenText;
     private bool reported;
+    private bool browserOpened;
     private int navigationCount;
 
     /// <summary>로그인 버튼을 대신 누르려고 기다리는 최대 시간. 그 안에 못 누르면 화면을 펼쳐 사용자에게 맡긴다.</summary>
@@ -555,7 +556,16 @@ public partial class KakaoLaunchWindow : Window
     private void ReportStartFailure(string status)
     {
         reported = true;
-        Problem(status, "'브라우저로 실행'을 누르면 공식 사이트가 브라우저로 열려요. 거기서 GAME START를 눌러 주세요. 스타터 권한 확인 창이 떠 있다면 먼저 '예'를 눌러 주세요.");
+
+        // 프로그램 안에서 끝까지 켜지 못하면, 잘 켜지는 방법인 평소 브라우저로 공식 사이트를 바로 연다(한 번만).
+        if (!browserOpened)
+        {
+            browserOpened = true;
+            Log.Write("[게임 실행] 자동 실행 실패. 평소 브라우저로 공식 사이트를 엶");
+            OpenOfficialSite();
+        }
+
+        Problem(status, "평소 쓰는 브라우저로 카카오게임즈 공식 사이트를 열었어요. 거기서 GAME START를 눌러 주세요. 브라우저가 안 보이면 '브라우저로 실행'을 눌러 주세요.");
         OpenSiteButton.Content = "브라우저로 실행";
         OpenSiteButton.Style = (Style)FindResource("PrimaryButton");
         Activate();
