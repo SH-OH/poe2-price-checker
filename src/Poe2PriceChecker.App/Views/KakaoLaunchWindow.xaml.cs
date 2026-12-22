@@ -389,13 +389,29 @@ public partial class KakaoLaunchWindow : Window
 
         try
         {
-            Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
+            // 이 프로그램은 게임 키 입력 때문에 관리자 권한으로 돈다. 그대로 넘기면 스타터도 관리자 권한을 물려받는데,
+            // 그러면 스타터가 게임을 켜지 않고 바로 꺼졌다(2026-12-23 기록). 브라우저처럼 보통 권한으로 넘기려고
+            // 윈도우 탐색기(보통 권한으로 이미 떠 있는 것)에게 대신 열게 한다. 스타터가 필요하면 스스로 권한을 묻는다.
+            var elevated = Native.Elevation.OfCurrentProcess() == true;
+            var how = elevated ? "탐색기를 거쳐 보통 권한으로" : "바로";
+            if (elevated)
+            {
+                var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+                start.ArgumentList.Add(e.Uri);
+                using var _ = Process.Start(start);
+            }
+            else
+            {
+                using var _ = Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
+            }
+
             starterOpenedAt = DateTime.Now;
             starterLastSeen = null;
             starterSeenText = null;
             reported = false;
-            Log.Write($"[게임 실행] {scheme} 스타터 실행 (주소 {KakaoLaunchPages.DescribeStarterUri(e.Uri)}, 이 프로그램 관리자 권한: {(Native.Elevation.OfCurrentProcess() == true ? "예" : "아니오")})");
-            Collapse("게임을 켜는 중이에요...", "카카오게임즈 스타터가 게임을 켜고 있어요. 게임이 뜨면 이 창은 저절로 닫혀요.");
+            Log.Write($"[게임 실행] {scheme} 스타터 실행, {how} (주소 {KakaoLaunchPages.DescribeStarterUri(e.Uri)}, 이 프로그램 관리자 권한: {(elevated ? "예" : "아니오")})");
+            Collapse("게임을 켜는 중이에요...",
+                "카카오게임즈 스타터가 게임을 켜고 있어요. '이 앱이 디바이스를 변경하도록 허용하시겠어요?' 창이 뜨면 '예'를 눌러 주세요. 게임이 뜨면 이 창은 저절로 닫혀요.");
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
