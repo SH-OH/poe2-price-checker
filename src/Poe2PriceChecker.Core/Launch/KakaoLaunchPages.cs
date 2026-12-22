@@ -40,7 +40,8 @@ public static class KakaoLaunchPages
     public const string SteamRunUrl = "steam://rungameid/2694490";
 
     /// <summary>게임을 켜는 카카오게임즈 스타터 주소 형식. 이 주소만 프로그램 밖으로 넘긴다.</summary>
-    public static readonly string[] StarterSchemes = ["kakaogamesstarter", "daumgamestarter"];
+    // kakaogamestarter(s 없음)는 공개 런처의 진단 기록에 나오는 이름이라 함께 받는다.
+    public static readonly string[] StarterSchemes = ["kakaogamesstarter", "kakaogamestarter", "daumgamestarter"];
 
     /// <summary>
     /// GAME START를 누르는 스크립트. 첫 방문 안내창이 떠 있으면 닫고, 사이트의 실행 함수를 부르거나 버튼을 누른다.
@@ -206,6 +207,81 @@ public static class KakaoLaunchPages
             .Select(pair => pair.Length == 2 ? $"{pair[0]}({pair[1].Length}자)" : pair[0]);
         var slashes = rest.StartsWith("//", StringComparison.Ordinal) ? "//" : string.Empty;
         return $"{scheme}:{slashes} {uri.Length}자, 항목 {(query.Length == 0 ? "없음" : string.Join(", ", parts))}";
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex QueryPattern = new(@"\?\S+", System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex TokenPattern = new(@"[A-Za-z0-9_\-.%+/=]{24,}", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// 페이지 안 메시지(개발자 도구 Log.entryAdded, Runtime.consoleAPICalled, Runtime.exceptionThrown)를 기록용 한 줄로 만든다.
+    /// 로그인 값이 섞일 수 있으므로 주소의 ? 뒤와 24자 넘는 토큰은 가리고 200자까지만 남긴다. 남길 것이 없으면 null.
+    /// </summary>
+    public static string? DescribeConsoleEvent(string json, string kind)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            string? level;
+            string? text;
+            switch (kind)
+            {
+                case "entry":
+                    var entry = root.GetProperty("entry");
+                    level = Str(entry, "level");
+                    if (level is not ("error" or "warning"))
+                    {
+                        return null;
+                    }
+
+                    text = Str(entry, "text");
+                    break;
+                case "console":
+                    level = Str(root, "type");
+                    if (level is "debug")
+                    {
+                        return null;
+                    }
+
+                    var values = root.TryGetProperty("args", out var args) && args.ValueKind == System.Text.Json.JsonValueKind.Array
+                        ? args.EnumerateArray().Select(arg => Str(arg, "value") ?? Str(arg, "description") ?? Str(arg, "type") ?? "?")
+                        : [];
+                    text = string.Join(" ", values);
+                    break;
+                case "exception":
+                    level = "exception";
+                    var details = root.GetProperty("exceptionDetails");
+                    text = details.TryGetProperty("exception", out var exception) ? Str(exception, "description") : null;
+                    text ??= Str(details, "text");
+                    break;
+                default:
+                    return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return null;
+            }
+
+            text = text.ReplaceLineEndings(" ");
+            text = QueryPattern.Replace(text, "?…");
+            text = TokenPattern.Replace(text, match => $"…({match.Length}자)");
+            if (text.Length > 200)
+            {
+                text = text[..200] + "…";
+            }
+
+            return $"{level}: {text}";
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
+
+        static string? Str(System.Text.Json.JsonElement element, string name) =>
+            element.ValueKind == System.Text.Json.JsonValueKind.Object && element.TryGetProperty(name, out var value)
+                ? value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : value.ToString()
+                : null;
     }
 
     /// <summary>카카오게임즈 스타터 프로세스 이름인지. 예: KakaogamesStarter, DaumGameStarter.</summary>

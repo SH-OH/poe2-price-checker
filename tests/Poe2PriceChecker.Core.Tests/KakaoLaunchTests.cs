@@ -76,4 +76,34 @@ public sealed class KakaoLaunchTests
         Assert.True(script.IndexOf("'user'", StringComparison.Ordinal) < script.IndexOf("click()", StringComparison.Ordinal));
         Assert.DoesNotContain(".value", Core.Launch.KakaoLaunchPages.ButtonsScript, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void StarterUriAcceptsAllKnownSchemes()
+    {
+        Assert.True(KakaoLaunchPages.IsStarterUri("KakaogamesStarter://run"));
+        Assert.True(KakaoLaunchPages.IsStarterUri("kakaogamestarter://run"));
+        Assert.True(KakaoLaunchPages.IsStarterUri("daumgamestarter://run"));
+        Assert.False(KakaoLaunchPages.IsStarterUri("https://pubsvc.kakaogames.com/"));
+    }
+
+    [Fact]
+    public void ConsoleEventHidesTokensAndQueries()
+    {
+        var json = """{"entry":{"level":"error","source":"other","text":"Not allowed to launch 'kakaogamesstarter://x?token=abc' because a user gesture is required. id ABCDEFGHIJKLMNOPQRSTUVWXYZ0123"}}""";
+        var line = KakaoLaunchPages.DescribeConsoleEvent(json, "entry");
+        Assert.NotNull(line);
+        Assert.StartsWith("error: Not allowed to launch", line);
+        Assert.DoesNotContain("token=abc", line);
+        Assert.DoesNotContain("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123", line);
+        Assert.Contains("user gesture", line);
+    }
+
+    [Fact]
+    public void ConsoleEventSkipsInfoEntriesAndReadsConsoleAndExceptions()
+    {
+        Assert.Null(KakaoLaunchPages.DescribeConsoleEvent("""{"entry":{"level":"info","text":"hi"}}""", "entry"));
+        Assert.Equal("log: start 2", KakaoLaunchPages.DescribeConsoleEvent("""{"type":"log","args":[{"type":"string","value":"start"},{"type":"number","value":2}]}""", "console"));
+        Assert.Equal("exception: TypeError: x is undefined", KakaoLaunchPages.DescribeConsoleEvent("""{"exceptionDetails":{"text":"Uncaught","exception":{"description":"TypeError: x is undefined"}}}""", "exception"));
+        Assert.Null(KakaoLaunchPages.DescribeConsoleEvent("not json", "entry"));
+    }
 }

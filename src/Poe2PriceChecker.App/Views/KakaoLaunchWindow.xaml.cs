@@ -44,6 +44,8 @@ public partial class KakaoLaunchWindow : Window
     private bool reported;
     private bool browserOpened;
     private int navigationCount;
+    private string? lastStarterUri;
+    private DateTime lastStarterAt;
 
     /// <summary>로그인 버튼을 대신 누르려고 기다리는 최대 시간. 그 안에 못 누르면 화면을 펼쳐 사용자에게 맡긴다.</summary>
     private static readonly TimeSpan AutoLoginWait = TimeSpan.FromSeconds(10);
@@ -117,6 +119,78 @@ public partial class KakaoLaunchWindow : Window
         core.NavigationCompleted += OnNavigationCompleted;
         core.NewWindowRequested += OnNewWindowRequested;
         core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
+
+        // 스타터 주소는 페이지 이동이 시작될 때 먼저 가로챈다. 브라우저 엔진은 사람이 누르지 않은 상태에서 사이트가
+        // 외부 프로그램을 열려고 하면 조용히 막을 수 있고(이때는 LaunchingExternalUriScheme도 오지 않는다),
+        // 게임 시작 창처럼 주소를 연 직후 스스로 닫히는 창에서는 그 단계까지 가지 못할 수도 있다.
+        core.NavigationStarting += (_, e) => CatchStarterNavigation(e, "페이지");
+        core.FrameNavigationStarting += (_, e) => CatchStarterNavigation(e, "프레임");
+        _ = WatchConsoleAsync(core);
+    }
+
+    /// <summary>페이지나 프레임이 스타터 주소로 이동하려 하면 막고 직접 연다. 다른 외부 주소는 종류만 기록한다.</summary>
+    private void CatchStarterNavigation(CoreWebView2NavigationStartingEventArgs e, string where)
+    {
+        var uri = e.Uri ?? string.Empty;
+        if (uri.StartsWith("https:", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("http:", StringComparison.OrdinalIgnoreCase)
+            || uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+            || uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (KakaoLaunchPages.IsStarterUri(uri))
+        {
+            e.Cancel = true;
+            LaunchStarter(uri, $"{where} 이동");
+            return;
+        }
+
+        Log.Write($"[게임 실행] {where} 이동 (외부 주소 {uri.Split(':')[0]}, 그대로 둠)");
+    }
+
+    /// <summary>
+    /// 페이지 안의 오류와 경고를 기록에 남긴다(카카오게임즈 화면만, 200자까지, 긴 토큰은 가림).
+    /// 브라우저 엔진이 외부 프로그램 실행을 막으면 여기에 "Not allowed to launch" 같은 메시지가 남는다.
+    /// </summary>
+    private async Task WatchConsoleAsync(CoreWebView2 core)
+    {
+        try
+        {
+            core.GetDevToolsProtocolEventReceiver("Log.entryAdded").DevToolsProtocolEventReceived += (_, e) =>
+                LogConsole(core, e.ParameterObjectAsJson, "entry");
+            core.GetDevToolsProtocolEventReceiver("Runtime.consoleAPICalled").DevToolsProtocolEventReceived += (_, e) =>
+                LogConsole(core, e.ParameterObjectAsJson, "console");
+            core.GetDevToolsProtocolEventReceiver("Runtime.exceptionThrown").DevToolsProtocolEventReceived += (_, e) =>
+                LogConsole(core, e.ParameterObjectAsJson, "exception");
+            await core.CallDevToolsProtocolMethodAsync("Log.enable", "{}");
+            await core.CallDevToolsProtocolMethodAsync("Runtime.enable", "{}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException)
+        {
+            Log.Write($"[게임 실행] 페이지 메시지 기록을 켜지 못함: {ex.Message}");
+        }
+    }
+
+    private void LogConsole(CoreWebView2 core, string json, string kind)
+    {
+        try
+        {
+            if (!Uri.TryCreate(core.Source, UriKind.Absolute, out var page) || !page.Host.EndsWith("kakaogames.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var line = KakaoLaunchPages.DescribeConsoleEvent(json, kind);
+            if (line is not null)
+            {
+                Log.Write($"[게임 실행] 페이지 메시지 {page.Host}{page.AbsolutePath}: {line}");
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException)
+        {
+            // 창이 닫힌 뒤에 온 메시지는 버린다.
+        }
     }
 
     private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -380,8 +454,17 @@ public partial class KakaoLaunchWindow : Window
     /// </summary>
     private async void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
+        if (KakaoLaunchPages.IsStarterUri(e.Uri))
+        {
+            // 새 창으로 스타터 주소를 여는 경우.
+            e.Handled = true;
+            LaunchStarter(e.Uri, "새 창");
+            return;
+        }
+
         if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || environment is null)
         {
+            Log.Write($"[게임 실행] 새 창 막음: {e.Uri.Split(':')[0]}");
             e.Handled = true;
             return;
         }
@@ -443,12 +526,29 @@ public partial class KakaoLaunchWindow : Window
             return;
         }
 
+        LaunchStarter(e.Uri, "외부 주소");
+    }
+
+    /// <summary>
+    /// 스타터 주소를 윈도우에 넘긴다. 같은 주소가 여러 경로(이동 시작, 새 창, 외부 주소)로 거의 동시에 오면 한 번만 연다.
+    /// </summary>
+    private void LaunchStarter(string starterUri, string via)
+    {
+        var scheme = starterUri.Split(':')[0];
+        if (starterUri == lastStarterUri && DateTime.Now - lastStarterAt < TimeSpan.FromSeconds(5))
+        {
+            Log.Write($"[게임 실행] 같은 스타터 주소가 또 옴 ({via}), 무시");
+            return;
+        }
+
+        lastStarterUri = starterUri;
+        lastStarterAt = DateTime.Now;
         try
         {
             // 스타터는 바로 연다(관리자 권한을 물려받는다). v1.3.5에서 탐색기를 거쳐 보통 권한으로 열어 봤지만
             // 권한 확인 창만 늘고 나아지지 않았다. 막힌 곳은 보안 확인 뒤 완료 화면의 게임 시작 버튼으로 보인다.
             var elevated = Native.Elevation.OfCurrentProcess() == true;
-            using (Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true }))
+            using (Process.Start(new ProcessStartInfo(starterUri) { UseShellExecute = true }))
             {
             }
 
@@ -456,7 +556,7 @@ public partial class KakaoLaunchWindow : Window
             starterLastSeen = null;
             starterSeenText = null;
             reported = false;
-            Log.Write($"[게임 실행] {scheme} 스타터 실행 (주소 {KakaoLaunchPages.DescribeStarterUri(e.Uri)}, 이 프로그램 관리자 권한: {(elevated ? "예" : "아니오")})");
+            Log.Write($"[게임 실행] {scheme} 스타터 실행 ({via}, 주소 {KakaoLaunchPages.DescribeStarterUri(starterUri)}, 이 프로그램 관리자 권한: {(elevated ? "예" : "아니오")})");
             Collapse("게임을 켜는 중이에요...",
                 "카카오게임즈 스타터가 게임을 켜고 있어요. 게임이 뜨면 이 창은 저절로 닫혀요.");
         }
