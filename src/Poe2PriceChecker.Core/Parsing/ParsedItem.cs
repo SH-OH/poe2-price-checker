@@ -25,7 +25,15 @@ public enum ModKind
 }
 
 /// <summary>아이템 텍스트의 옵션 한 줄.</summary>
-public sealed record ItemModLine(string Text, ModKind Kind);
+/// <param name="Ranges">고급 복사(Ctrl+Alt+C)에 들어 있는 굴림 범위. 숫자마다 하나씩, 범위가 없는 숫자는 null. 보통 복사면 비어 있다.</param>
+public sealed record ItemModLine(string Text, ModKind Kind, IReadOnlyList<RollRange?>? Ranges = null)
+{
+    /// <summary>범위를 하나라도 아는지.</summary>
+    public bool HasRanges => Ranges is { } ranges && ranges.Any(range => range is not null);
+}
+
+/// <summary>옵션 숫자가 나올 수 있는 범위. 예: 생명력 +42(40-49)이면 40~49.</summary>
+public sealed record RollRange(double Min, double Max);
 
 /// <summary>클립보드에서 읽은 아이템 정보.</summary>
 public sealed class ParsedItem

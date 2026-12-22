@@ -9,7 +9,7 @@ namespace Poe2PriceChecker.App.Native;
 internal sealed record CopyResult(string? Text, string? FailureHint);
 
 /// <summary>
-/// 마우스 아래 아이템의 텍스트를 복사한다. 단축키 한 번에 Ctrl+C를 한 번만 보내고,
+/// 마우스 아래 아이템의 텍스트를 복사한다. 단축키 한 번에 Ctrl+C(고급 복사면 Ctrl+Alt+C)를 한 번만 보내고,
 /// 클립보드도 그때 한 번만 읽는다(GGG 매크로 규칙). 과정은 log.txt에 남긴다.
 /// </summary>
 internal static class ItemCopier
@@ -19,7 +19,8 @@ internal static class ItemCopier
     // 게임은 한 프레임 안에 눌렀다 뗀 키를 놓칠 수 있어서, 키 사이에 짧은 간격을 둔다.
     private const int KeyGapMs = 20;
 
-    public static async Task<CopyResult> CopyHoveredItemAsync()
+    /// <param name="advanced">true면 Ctrl+Alt+C(고급 복사)를 보낸다. 옵션의 굴림 범위가 함께 복사된다.</param>
+    public static async Task<CopyResult> CopyHoveredItemAsync(bool advanced)
     {
         var log = new StringBuilder("[복사] ");
         var game = GameWindow.Describe();
@@ -29,7 +30,8 @@ internal static class ItemCopier
         log.Append($"누른 키: {HeldKeys()}, ");
 
         var before = NativeMethods.GetClipboardSequenceNumber();
-        var sent = await SendCtrlCAsync(log);
+        log.Append(advanced ? "고급 복사(Ctrl+Alt+C), " : "보통 복사(Ctrl+C), ");
+        var sent = await SendCopyKeysAsync(advanced, log);
 
         var watch = Stopwatch.StartNew();
         while (watch.Elapsed < ClipboardTimeout && NativeMethods.GetClipboardSequenceNumber() == before)
@@ -92,12 +94,13 @@ internal static class ItemCopier
         return "게임 안에서 아이템에 마우스를 올린 채로 단축키를 눌러 주세요. 계속 안 되면 트레이 메뉴의 '기록 폴더 열기'에서 log.txt를 보내 주세요.";
     }
 
-    private static async Task<bool> SendCtrlCAsync(StringBuilder log)
+    private static async Task<bool> SendCopyKeysAsync(bool advanced, StringBuilder log)
     {
         var allSent = true;
 
-        // 단축키 때문에 누르고 있는 Alt, Shift는 떼어 둔다. Alt가 섞이면 고급 복사(Ctrl+Alt+C)가 된다.
-        foreach (var modifier in new[] { NativeMethods.VK_MENU, NativeMethods.VK_SHIFT })
+        // 단축키 때문에 누르고 있는 Shift는 떼어 둔다. 보통 복사면 Alt도 뗀다(Alt가 섞이면 고급 복사가 된다).
+        var release = advanced ? new[] { NativeMethods.VK_SHIFT } : new[] { NativeMethods.VK_MENU, NativeMethods.VK_SHIFT };
+        foreach (var modifier in release)
         {
             if (IsDown(modifier))
             {
@@ -112,9 +115,24 @@ internal static class ItemCopier
             await Task.Delay(KeyGapMs);
         }
 
+        // 고급 복사: Alt를 누르고 있지 않으면 눌렀다가 C를 뗀 뒤 다시 뗀다. 이미 누르고 있으면(Alt+Z) 그대로 쓴다.
+        var altPressed = false;
+        if (advanced && !IsDown(NativeMethods.VK_MENU))
+        {
+            allSent &= Send(NativeMethods.VK_MENU, up: false, log);
+            altPressed = true;
+            await Task.Delay(KeyGapMs);
+        }
+
         allSent &= Send(NativeMethods.VK_C, up: false, log);
         await Task.Delay(KeyGapMs);
         allSent &= Send(NativeMethods.VK_C, up: true, log);
+
+        if (altPressed)
+        {
+            await Task.Delay(KeyGapMs);
+            allSent &= Send(NativeMethods.VK_MENU, up: true, log);
+        }
 
         if (!ctrlHeld)
         {

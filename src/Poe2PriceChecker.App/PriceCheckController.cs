@@ -423,7 +423,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         try
         {
             var gameHandle = NativeMethods.GetForegroundWindow();
-            var copy = await ItemCopier.CopyHoveredItemAsync();
+            var copy = await ItemCopier.CopyHoveredItemAsync(settings.AdvancedCopy);
             var popup = ShowWindow(gameHandle);
             UnregisterEnter();
             if (copy.Text is not { } text)

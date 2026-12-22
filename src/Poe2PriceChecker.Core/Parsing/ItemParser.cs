@@ -73,6 +73,12 @@ public static partial class ItemParser
                     continue;
                 }
 
+                // 고급 복사에 붙는 괄호 설명 줄(예: "(Bleeding deals ...)")은 옵션이 아니다.
+                if (advancedKind is not null && line.StartsWith('(') && line.EndsWith(')'))
+                {
+                    continue;
+                }
+
                 if (IsPropertyLine(line))
                 {
                     if (line.StartsWith(strings.ItemLevelPrefix, StringComparison.Ordinal))
@@ -198,9 +204,26 @@ public static partial class ItemParser
             }
         }
 
-        // 고급 복사의 굴림 범위 "136(101-151)"를 "136"으로 바꾼다.
+        // 고급 복사의 굴림 범위 "136(101-151)"를 "136"으로 바꾸고, 범위는 따로 기억한다.
+        var ranges = new List<RollRange?>();
+        var anyRange = false;
+        foreach (Match number in NumberWithRangeRegex().Matches(text))
+        {
+            if (number.Groups[2].Success && number.Groups[3].Success)
+            {
+                var low = double.Parse(number.Groups[2].Value, CultureInfo.InvariantCulture);
+                var high = double.Parse(number.Groups[3].Value, CultureInfo.InvariantCulture);
+                ranges.Add(new RollRange(Math.Min(low, high), Math.Max(low, high)));
+                anyRange = true;
+            }
+            else
+            {
+                ranges.Add(null);
+            }
+        }
+
         text = RollRangeRegex().Replace(text, string.Empty).Trim();
-        return new ItemModLine(text, kind);
+        return new ItemModLine(text, kind, anyRange ? ranges : null);
     }
 
     private static ModKind KindFromAdvancedHeader(string line, ClientStrings strings)
@@ -242,4 +265,8 @@ public static partial class ItemParser
 
     [GeneratedRegex(@"\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)")]
     private static partial Regex RollRangeRegex();
+
+    /// <summary>옵션 줄의 숫자 하나와, 바로 뒤에 붙은 범위 "(101-151)". 범위는 없을 수 있다.</summary>
+    [GeneratedRegex(@"(\d+(?:,\d{3})*(?:\.\d+)?)(?:\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\))?")]
+    private static partial Regex NumberWithRangeRegex();
 }

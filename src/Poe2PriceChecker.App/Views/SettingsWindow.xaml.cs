@@ -39,6 +39,7 @@ public partial class SettingsWindow : Window
         ContactBox.Text = settings.Contact ?? string.Empty;
         OnlyGameCheck.IsChecked = settings.OnlyWhenGameFocused;
         AutoSearchRareCheck.IsChecked = settings.AutoSearchRareAndMagic;
+        AdvancedCopyCheck.IsChecked = settings.AdvancedCopy;
         Select(PositionCombo, settings.PopupPosition.ToString());
 
         Loaded += async (_, _) =>
@@ -132,6 +133,7 @@ public partial class SettingsWindow : Window
         settings.Contact = string.IsNullOrWhiteSpace(ContactBox.Text) ? null : ContactBox.Text.Trim();
         settings.OnlyWhenGameFocused = OnlyGameCheck.IsChecked == true;
         settings.AutoSearchRareAndMagic = AutoSearchRareCheck.IsChecked == true;
+        settings.AdvancedCopy = AdvancedCopyCheck.IsChecked == true;
         settings.PopupPosition = Enum.TryParse<PopupPosition>((PositionCombo.SelectedItem as ComboBoxItem)?.Tag as string, out var position)
             ? position
             : PopupPosition.Inventory;

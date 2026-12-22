@@ -333,10 +333,23 @@ public partial class PriceWindow : Window
                 TextAlignment = TextAlignment.Center,
             };
             DockPanel.SetDock(min, Dock.Right);
+            var label = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            label.Inlines.Add(new System.Windows.Documents.Run($"{KindLabel(filter.Kind)}{filter.Text}"));
+            if (filter.Match.RangeText is { } range)
+            {
+                // 이 옵션이 나올 수 있는 최소~최대 수치(고급 복사에서 읽음).
+                label.Inlines.Add(new System.Windows.Documents.Run($"  ({range})")
+                {
+                    Foreground = (Brush)FindResource("Muted"),
+                    ToolTip = "이 옵션이 나올 수 있는 최소~최대 수치",
+                });
+                min.ToolTip = $"최솟값: 이 값 이상인 매물만 찾습니다. 비우면 수치와 상관없이 찾습니다. 나올 수 있는 범위: {range}";
+            }
+
             var check = new CheckBox
             {
                 IsChecked = filter.Enabled,
-                Content = new TextBlock { Text = $"{KindLabel(filter.Kind)}{filter.Text}", TextWrapping = TextWrapping.Wrap },
+                Content = label,
                 Margin = new Thickness(0, 0, 6, 0),
             };
             check.Click += OnFilterChanged;

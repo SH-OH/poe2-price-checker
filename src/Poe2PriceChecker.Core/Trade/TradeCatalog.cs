@@ -7,8 +7,16 @@ namespace Poe2PriceChecker.Core.Trade;
 public sealed record StatDefinition(string Id, string Category, string Text);
 
 /// <summary>아이템 옵션 줄과 거래소 옵션을 맞춘 결과.</summary>
-public sealed record StatMatch(ItemModLine Line, StatDefinition Stat, IReadOnlyList<double> Values)
+/// <param name="Ranges">Values와 같은 순서의 굴림 범위(고급 복사일 때만). 모르면 null.</param>
+public sealed record StatMatch(ItemModLine Line, StatDefinition Stat, IReadOnlyList<double> Values, IReadOnlyList<RollRange?>? Ranges = null)
 {
+    /// <summary>"40~49"처럼 보여 줄 범위 글. 범위를 모르면 null.</summary>
+    public string? RangeText => Ranges is { } ranges && ranges.Any(range => range is not null)
+        ? string.Join(", ", ranges.Select(range => range is null ? "?" : $"{Format(range.Min)}~{Format(range.Max)}"))
+        : null;
+
+    private static string Format(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>거래소 검색에 쓰는 값. 값이 둘이면(예: 3~7 피해 추가) 평균을 쓴다.</summary>
     public double? SearchValue => Values.Count == 0 ? null : Values.Average();
 }
@@ -131,15 +139,17 @@ public sealed class TradeCatalog
         }
 
         var picked = new List<double>();
+        var pickedRanges = new List<RollRange?>();
         for (var i = 0; i < chosen.Slots.Length && i < values.Count; i++)
         {
             if (chosen.Slots[i])
             {
                 picked.Add(values[i]);
+                pickedRanges.Add(line.Ranges is { } ranges && i < ranges.Count ? ranges[i] : null);
             }
         }
 
-        return new StatMatch(line, chosen.Stat, picked);
+        return new StatMatch(line, chosen.Stat, picked, line.HasRanges ? pickedRanges : null);
     }
 
     /// <summary>

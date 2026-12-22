@@ -63,9 +63,14 @@
       <CheckBox Grid.Row="6" Grid.ColumnSpan="2" x:Name="OnlyGameCheck" Margin="0,8,0,4"
                 Content="POE2 창이 앞에 있을 때만 단축키 동작" />
 
-      <CheckBox Grid.Row="7" Grid.ColumnSpan="2" x:Name="AutoSearchRareCheck" Margin="0,4,0,4"
-                Content="희귀·마법 아이템도 단축키를 누르면 바로 검색"
-                ToolTip="끄면 검색 조건을 먼저 보여 주고, Enter나 '검색' 버튼을 누를 때 거래소에서 찾습니다." />
+      <StackPanel Grid.Row="7" Grid.ColumnSpan="2">
+        <CheckBox x:Name="AutoSearchRareCheck" Margin="0,4,0,4"
+                  Content="희귀·마법 아이템도 단축키를 누르면 바로 검색"
+                  ToolTip="끄면 검색 조건을 먼저 보여 주고, Enter나 '검색' 버튼을 누를 때 거래소에서 찾습니다." />
+        <CheckBox x:Name="AdvancedCopyCheck" Margin="0,4,0,4"
+                  Content="옵션 수치 범위(최소~최대) 보기 (고급 복사 Ctrl+Alt+C 사용)"
+                  ToolTip="켜면 게임의 고급 복사로 읽어서, 검색 조건에 옵션마다 나올 수 있는 최소~최대 수치를 보여 줍니다. 복사가 잘 안 되면 끄세요." />
+      </StackPanel>
 
       <TextBlock Grid.Row="8" Text="시세 창 위치" VerticalAlignment="Center" Margin="0,4" />
       <ComboBox Grid.Row="8" Grid.Column="1" x:Name="PositionCombo" Margin="0,4">
