@@ -113,6 +113,28 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
     }
 
+    /// <summary>
+    /// F3을 눌렀을 때. 시세표가 앞에 있으면 닫고, 아니면 연다.
+    /// "POE2 창이 앞에 있을 때만" 설정이 켜져 있으면 게임이나 이 프로그램 창이 앞에 있을 때만 동작한다.
+    /// </summary>
+    public async Task OnCurrencyTableHotkeyAsync()
+    {
+        if (tableWindow is { IsActive: true } open)
+        {
+            open.Close();
+            return;
+        }
+
+        var ours = Application.Current.Windows.OfType<Window>().Any(window => window.IsActive);
+        if (settings.OnlyWhenGameFocused && !ours && !GameWindow.IsForeground())
+        {
+            Log.Write($"[단축키] F3: 앞 창이 POE2가 아니라 무시: {GameWindow.Describe().Summary}");
+            return;
+        }
+
+        await OpenCurrencyTableAsync();
+    }
+
     /// <summary>화폐 시세표 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
     public async Task OpenCurrencyTableAsync()
     {
@@ -479,6 +501,12 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         popup.ShowSearching();
         try
         {
+            if (plan.Mode == PriceCheckMode.Search)
+            {
+                var used = plan.Stats.Where(stat => stat.Enabled).Select(stat => $"{stat.Match.Stat.Id}{(stat.Min is { } min ? $" {min} 이상" : string.Empty)}");
+                Log.Write($"[검색 조건] 베이스 {(plan.UseBaseType ? "같게" : "상관없음")}, 아이템 레벨 {(plan.UseItemLevel ? "이상" : "상관없음")}, 옵션: {string.Join(", ", used)}");
+            }
+
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var result = await service.RunAsync(plan, token, useCache);
             Log.Write($"[검색] 완료 {watch.ElapsedMilliseconds}ms{(result.CachedAt is null ? "" : " (최근 결과 다시 씀)")}");

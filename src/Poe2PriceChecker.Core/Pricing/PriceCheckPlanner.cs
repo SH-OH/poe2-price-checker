@@ -98,7 +98,7 @@ public static class PriceCheckPlanner
         var unmatched = new List<ItemModLine>();
         foreach (var line in item.Mods)
         {
-            var match = catalog.MatchStat(line, strings);
+            var match = catalog.MatchStat(line, strings, item.ItemClass);
             if (match is null)
             {
                 unmatched.Add(line);

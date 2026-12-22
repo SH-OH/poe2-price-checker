@@ -20,6 +20,13 @@ internal static class TestData
         ("desecrated.stat_2923486259", "#% to Chaos Resistance", "카오스 저항 #%"),
         ("explicit.stat_2923486259", "#% to Chaos Resistance", "카오스 저항 #%"),
         ("crafted.stat_1002535626", "#% increased Cold Damage if you've collected a Cold Infusion in the past 8 seconds", "지난 8초 이내 냉기 주입을 획득한 경우 냉기 피해 #% 증가"),
+        // 국지 옵션과 꼬리표 옵션. 한국어 꼬리표 "(국지)"는 시험용으로 정한 글자다(실제 글자는 거래소 자료에서 읽는다).
+        ("explicit.stat_681332047", "#% increased Attack Speed", "공격 속도 #% 증가"),
+        ("explicit.stat_210067635", "#% increased Attack Speed (Local)", "공격 속도 #% 증가 (국지)"),
+        ("explicit.stat_809229260", "# to Armour", "방어도 #"),
+        ("explicit.stat_3484657501", "# to Armour (Local)", "방어도 # (국지)"),
+        ("explicit.stat_1030153674", "Recover #% of Mana on Kill", "처치 시 마나 #% 회복"),
+        ("explicit.stat_1604736568", "Recover #% of Mana on Kill (Jewel)", "처치 시 마나 #% 회복 (주얼)"),
         ("pseudo.pseudo_total_life", "+# total maximum Life", "최대 생명력 총 +#"),
     ];
 

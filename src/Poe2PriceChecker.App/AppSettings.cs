@@ -91,17 +91,31 @@ internal static class SettingsStore
     /// <summary>
     /// 예전 설정을 고친다. 바꾼 것이 있으면 true.
     /// v0.4.0: 이동 키(W, A, S, D)를 쓰는 단축키(예전 기본값 Ctrl+D 등)는 Alt+Z로 바꾼다.
+    /// v1.2.0: F3은 화폐 시세표 단축키가 되었으므로, 시세 확인 단축키가 F3이면 Alt+Z로 바꾼다.
     /// </summary>
     public static bool Migrate(AppSettings settings)
     {
-        if (Native.Hotkey.TryParse(settings.Hotkey, out var hotkey) && !hotkey.UsesMovementKey)
+        string reason;
+        if (!Native.Hotkey.TryParse(settings.Hotkey, out var hotkey))
+        {
+            reason = "읽을 수 없어서";
+        }
+        else if (hotkey.UsesMovementKey)
+        {
+            reason = "이동 키(W, A, S, D)와 겹쳐서";
+        }
+        else if (hotkey == Native.Hotkey.CurrencyTable)
+        {
+            reason = "화폐 시세표 단축키(F3)와 겹쳐서";
+        }
+        else
         {
             return false;
         }
 
         var previous = settings.Hotkey;
         settings.Hotkey = Native.Hotkey.Default.ToString();
-        Log.Write($"[설정] 단축키 {previous}는 이동 키(W, A, S, D)와 겹쳐서 {settings.Hotkey}로 바꿨습니다.");
+        Log.Write($"[설정] 단축키 {previous}는 {reason} {settings.Hotkey}로 바꿨습니다.");
         return true;
     }
 

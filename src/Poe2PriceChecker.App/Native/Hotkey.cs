@@ -5,10 +5,16 @@ namespace Poe2PriceChecker.App.Native;
 /// <summary>"Alt+Z" 같은 단축키.</summary>
 public readonly record struct Hotkey(ModifierKeys Modifiers, Key Key)
 {
-    /// <summary>설정 화면에서 고를 수 있는 단축키. 이동에 쓰는 W, A, S, D와 겹치지 않게 골랐다.</summary>
-    public static IReadOnlyList<string> Presets { get; } = ["Alt+Z", "Alt+X", "Ctrl+Shift+Z", "F2", "F3", "F4"];
+    /// <summary>
+    /// 설정 화면에서 고를 수 있는 시세 확인 단축키. 이동에 쓰는 W, A, S, D와 겹치지 않게 골랐다.
+    /// F3은 화폐 시세표 단축키라서 뺐다.
+    /// </summary>
+    public static IReadOnlyList<string> Presets { get; } = ["Alt+Z", "Alt+X", "Ctrl+Shift+Z", "F2", "F4"];
 
     public static Hotkey Default { get; } = new(ModifierKeys.Alt, Key.Z);
+
+    /// <summary>화폐 시세표를 여는 단축키. 고정이다.</summary>
+    public static Hotkey CurrencyTable { get; } = new(ModifierKeys.None, Key.F3);
 
     /// <summary>게임에서 이동에 쓰는 키. 수정키와 같이 눌러도 이동이 끊기므로 단축키로 쓰지 않는다.</summary>
     public static IReadOnlySet<Key> MovementKeys { get; } = new HashSet<Key> { Key.W, Key.A, Key.S, Key.D };

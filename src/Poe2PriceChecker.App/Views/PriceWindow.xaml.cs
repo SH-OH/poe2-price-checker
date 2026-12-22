@@ -25,6 +25,9 @@ public partial class PriceWindow : Window
     private PriceCheckPlan? plan;
     private Uri? tradePage;
     private bool showingResult;
+
+    /// <summary>마지막 검색 뒤 검색 조건을 바꿨는지. 바꿨으면 저장된 결과를 쓰지 않고 새로 찾는다.</summary>
+    private bool filtersEdited;
     private DateTime searchStarted;
 
     public PriceWindow()
@@ -50,10 +53,38 @@ public partial class PriceWindow : Window
     }
 
     /// <summary>창 아래쪽이 이 값(DIP)을 넘지 않게 위로 올린다. 위치를 정할 때 함께 정한다.</summary>
-    public double BottomLimit { get; set; } = double.PositiveInfinity;
+    public double BottomLimit
+    {
+        get => bottomLimit;
+        set
+        {
+            bottomLimit = value;
+            FitHeight();
+        }
+    }
 
     /// <summary>창 위쪽이 이 값(DIP)보다 위로 가지 않게 한다.</summary>
-    public double TopLimit { get; set; } = double.NegativeInfinity;
+    public double TopLimit
+    {
+        get => topLimit;
+        set
+        {
+            topLimit = value;
+            FitHeight();
+        }
+    }
+
+    private double bottomLimit = double.PositiveInfinity;
+    private double topLimit = double.NegativeInfinity;
+
+    /// <summary>창이 게임 화면(또는 모니터) 높이를 넘지 않게 한다. 넘치는 부분은 스크롤한다.</summary>
+    private void FitHeight()
+    {
+        if (!double.IsInfinity(bottomLimit) && !double.IsInfinity(topLimit) && bottomLimit - topLimit > 200)
+        {
+            MaxHeight = bottomLimit - topLimit;
+        }
+    }
 
     /// <summary>
     /// "검색"이나 Enter를 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.
@@ -308,16 +339,16 @@ public partial class PriceWindow : Window
                 Content = new TextBlock { Text = $"{KindLabel(filter.Kind)}{filter.Text}", TextWrapping = TextWrapping.Wrap },
                 Margin = new Thickness(0, 0, 6, 0),
             };
+            check.Click += OnFilterChanged;
+            min.TextChanged += (_, _) => OnFilterChanged(min, new RoutedEventArgs());
             row.Children.Add(min);
             row.Children.Add(check);
             StatRows.Children.Add(row);
             statControls.Add((filter, check, min));
         }
 
-        var enabled = newPlan.Stats.Count(stat => stat.Enabled);
-        FilterHeaderText.Text = newPlan.Stats.Count == 0
-            ? "검색 조건"
-            : $"검색 조건 (옵션 {newPlan.Stats.Count}개 중 {enabled}개 사용)";
+        filtersEdited = false;
+        UpdateFilterHeader();
 
         if (newPlan.UnmatchedMods.Count > 0)
         {
@@ -328,6 +359,37 @@ public partial class PriceWindow : Window
         {
             UnmatchedText.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private void UpdateFilterHeader()
+    {
+        var enabled = statControls.Count(control => control.Check.IsChecked == true);
+        FilterHeaderText.Text = statControls.Count == 0
+            ? "검색 조건"
+            : $"검색 조건 (옵션 {statControls.Count}개 중 {enabled}개 사용)";
+    }
+
+    /// <summary>검색 조건을 바꾸면 바로 표시하고, 버튼을 "바뀐 조건으로 다시 검색"으로 바꾼다.</summary>
+    private void OnFilterChanged(object sender, RoutedEventArgs e)
+    {
+        if (plan is null)
+        {
+            return;
+        }
+
+        filtersEdited = true;
+        UpdateFilterHeader();
+        if (SearchButton.IsEnabled)
+        {
+            SearchButton.Content = "바뀐 조건으로 검색 (Enter)";
+        }
+    }
+
+    /// <summary>매물 목록 위에서 굴려도 창 전체가 스크롤되게 한다.</summary>
+    private void OnListMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        e.Handled = true;
+        BodyScroll.ScrollToVerticalOffset(BodyScroll.VerticalOffset - e.Delta / 3.0);
     }
 
     private void ApplyEdits()
@@ -356,7 +418,9 @@ public partial class PriceWindow : Window
         }
 
         ApplyEdits();
-        await SearchRequested(plan, !showingResult);
+        var useCache = !showingResult && !filtersEdited;
+        filtersEdited = false;
+        await SearchRequested(plan, useCache);
     }
 
     private void OnOpenTradeClick(object sender, RoutedEventArgs e)

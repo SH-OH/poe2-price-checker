@@ -22,6 +22,7 @@ public partial class App : Application
     private bool diagnosing;
     private AppSettings settings = new();
     private int? hotkeyId;
+    private int? tableHotkeyId;
 
     public static string Version { get; } =
         typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
@@ -63,7 +64,7 @@ public partial class App : Application
             RegisterHotkey();
         }
 
-        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"게임에서 아이템에 마우스를 올리고 {settings.Hotkey}를 누르세요.", Forms.ToolTipIcon.Info);
+        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"게임에서 아이템에 마우스를 올리고 {settings.Hotkey}를 누르세요. 화폐 시세표는 F3.", Forms.ToolTipIcon.Info);
     }
 
     private void CreateTray()
@@ -126,6 +127,27 @@ public partial class App : Application
         {
             Log.Write(ex.Message);
             MessageBox.Show(ex.Message + "\n설정에서 다른 단축키를 고르세요.", "POE2 시세 확인");
+        }
+
+        RegisterTableHotkey();
+    }
+
+    /// <summary>F3: 화폐 시세표를 연다. 다른 프로그램이 F3을 이미 쓰고 있으면 기록만 남기고 넘어간다(트레이 메뉴로 열 수 있다).</summary>
+    private void RegisterTableHotkey()
+    {
+        if (hotkeys is null || controller is null || tableHotkeyId is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            tableHotkeyId = hotkeys.Register(Hotkey.CurrencyTable, () => _ = controller.OnCurrencyTableHotkeyAsync());
+        }
+        catch (InvalidOperationException ex)
+        {
+            Log.Write($"화폐 시세표 단축키(F3)를 등록하지 못했습니다. 다른 프로그램이 F3을 쓰고 있을 수 있습니다: {ex.Message}");
+            tray?.ShowBalloonTip(5000, "화폐 시세표 단축키(F3)를 쓸 수 없습니다", "다른 프로그램이 F3을 쓰고 있습니다. 트레이 메뉴의 '화폐 시세표'로 여세요.", Forms.ToolTipIcon.Warning);
         }
     }
 

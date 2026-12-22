@@ -40,6 +40,22 @@ internal static partial class StatText
         return (Collapse(pattern), slots.ToArray());
     }
 
+    /// <summary>
+    /// 거래소 문구 끝의 괄호 꼬리표를 뗀다. 예: "#% increased Armour (Local)" → ("#% increased Armour", "Local").
+    /// 꼬리표가 없으면 null.
+    /// </summary>
+    public static (string Text, string Qualifier)? SplitQualifier(string text)
+    {
+        var match = QualifierRegex().Match(text);
+        if (!match.Success)
+        {
+            return null;
+        }
+
+        var bare = text[..match.Index].TrimEnd();
+        return bare.Length == 0 ? null : (bare, match.Groups[1].Value.Trim());
+    }
+
     private static string Collapse(string text) => WhitespaceRegex().Replace(text, " ").Trim();
 
     [GeneratedRegex(@"[+-]?\d+(?:,\d{3})*(?:\.\d+)?")]
@@ -47,6 +63,9 @@ internal static partial class StatText
 
     [GeneratedRegex(@"[+-]?(?:#|\d+(?:,\d{3})*(?:\.\d+)?)")]
     private static partial Regex TradeTokenRegex();
+
+    [GeneratedRegex(@"\s*\(([^()]+)\)\s*$")]
+    private static partial Regex QualifierRegex();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespaceRegex();

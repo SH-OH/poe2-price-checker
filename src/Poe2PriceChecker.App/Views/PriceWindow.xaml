@@ -61,6 +61,8 @@
                  Text="Grinding Gear Games, 카카오게임즈와 관련 없는 비공식 도구입니다." />
     </StackPanel>
 
+    <!-- 검색 조건을 펼치면 길어지므로 스크롤한다. 창 높이는 게임 화면 안으로 제한한다. -->
+    <ScrollViewer x:Name="BodyScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="12,10,12,4">
       <!-- 결론: 대략 얼마인지 -->
       <Border Style="{StaticResource Card}">
@@ -76,7 +78,7 @@
 
       <!-- 버튼 -->
       <WrapPanel Margin="0,8,0,0">
-        <Button x:Name="SearchButton" Style="{StaticResource PrimaryButton}" Content="거래소에서 찾기 (Enter)" Click="OnSearchClick" />
+        <Button x:Name="SearchButton" Style="{StaticResource PrimaryButton}" Content="거래소에서 찾기 (Enter)" Click="OnSearchClick" IsDefault="True" />
         <Button x:Name="OpenTradeButton" Content="웹 거래소에서 보기" Click="OnOpenTradeClick" IsEnabled="False"
                 ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 매물을 사려면 여기서 판매자에게 연락하세요." />
         <Button x:Name="CurrencyTableButton" Content="화폐 시세표" Click="OnCurrencyTableClick"
@@ -86,8 +88,9 @@
       <!-- 매물 목록 -->
       <StackPanel x:Name="ListingsPanel" Margin="0,10,0,0" Visibility="Collapsed">
         <TextBlock x:Name="ListingsTitle" FontWeight="SemiBold" Margin="0,0,0,3" />
-        <ListView x:Name="ResultList" Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderThickness="0" MaxHeight="250"
-                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListView x:Name="ResultList" Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderThickness="0"
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                  PreviewMouseWheel="OnListMouseWheel">
           <ListView.View>
             <GridView>
               <GridViewColumn Header="가격" Width="190" DisplayMemberBinding="{Binding Price}" />
@@ -106,9 +109,9 @@
         <StackPanel Margin="4,4,0,0">
           <TextBlock x:Name="FilterHelpText" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6" />
           <WrapPanel Margin="0,0,0,4">
-            <CheckBox x:Name="UseBaseTypeCheck" Content="같은 베이스만" Margin="0,0,14,4"
+            <CheckBox x:Name="UseBaseTypeCheck" Content="같은 베이스만" Margin="0,0,14,4" Click="OnFilterChanged"
                       ToolTip="켜면 베이스 아이템(예: 철 흉갑)이 같은 매물만 찾습니다. 끄면 같은 종류(예: 갑옷) 전체에서 찾습니다." />
-            <CheckBox x:Name="UseItemLevelCheck" Content="아이템 레벨 이상" Margin="0,0,14,4"
+            <CheckBox x:Name="UseItemLevelCheck" Content="아이템 레벨 이상" Margin="0,0,14,4" Click="OnFilterChanged"
                       ToolTip="켜면 아이템 레벨이 이 아이템 이상인 매물만 찾습니다." />
           </WrapPanel>
           <DockPanel Margin="0,0,0,2">
@@ -120,5 +123,6 @@
         </StackPanel>
       </Expander>
     </StackPanel>
+    </ScrollViewer>
   </DockPanel>
 </Window>

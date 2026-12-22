@@ -74,3 +74,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 카카오게임즈 POE2 홈페이지의 GAME START 동작(`.btn_start`, `kgPoe.launch('poe2')`, 첫 방문 안내창, 카카오게임즈 스타터 주소 형식)은
 [POE2-unofficial-launcher](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher)(AGPL-3.0)의 공개 조사 기록에서 확인했다. 그 프로젝트의 코드는 가져오지 않았고, 사실 정보만 참고해 이 저장소에서 새로 작성했다.
+
+## 국지 옵션 번호
+
+무기·방어구 국지 옵션의 거래소 번호 8개(`TradeCatalog.KnownLocalStats`)는 공개 도구 Xiletrade(https://github.com/maxensas/xiletrade)의 POE2 옵션 목록에서 확인했다. 거래소 자료의 사실만 옮겼고 코드는 가져오지 않았다. 거래소 문구 끝 꼬리표("(Local)" 등)를 떼어 맞추는 방식은 scalpel(https://github.com/scalpelpoe/scalpel)의 설명을 참고해 새로 작성했다.

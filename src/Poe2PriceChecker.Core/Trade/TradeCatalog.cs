@@ -36,7 +36,29 @@ public sealed class TradeCatalog
         [ModKind.Desecrated] = "desecrated",
     };
 
-    private readonly Dictionary<string, List<(StatDefinition Stat, bool[] Slots)>> statsByPattern = new(StringComparer.Ordinal);
+    /// <summary>
+    /// 무기·방어구에만 붙는 "국지" 옵션의 거래소 번호(분류 접두어를 뺀 부분). 언어와 상관없이 같다.
+    /// 거래소는 이 옵션들의 문구 끝에 "(Local)" 같은 꼬리표를 붙이지만, 게임에서 복사한 글에는 꼬리표가 없다.
+    /// 꼬리표 글자는 언어마다 달라서, 이 번호들에 붙은 꼬리표를 읽어 국지 꼬리표로 삼는다.
+    /// 번호는 공개 도구 Xiletrade의 POE2 옵션 목록에서 확인한 거래소 번호다(코드는 가져오지 않았다).
+    /// </summary>
+    private static readonly HashSet<string> KnownLocalStats =
+    [
+        "stat_1062208444", // #% increased Armour (Local)
+        "stat_124859000",  // #% increased Evasion Rating (Local)
+        "stat_210067635",  // #% increased Attack Speed (Local)
+        "stat_53045048",   // # to Evasion Rating (Local)
+        "stat_2481353198", // #% increased Block chance (Local)
+        "stat_3484657501", // # to Armour (Local)
+        "stat_4052037485", // # to maximum Energy Shield (Local)
+        "stat_691932474",  // # to Accuracy Rating (Local)
+    ];
+
+    /// <summary>국지 옵션이지만 무기에서만 국지인 것. 장갑의 공격 속도·명중은 전역 옵션이다.</summary>
+    private static readonly HashSet<string> WeaponOnlyLocalStats = ["stat_210067635", "stat_691932474"];
+
+    private readonly Dictionary<string, List<StatCandidate>> statsByPattern = new(StringComparer.Ordinal);
+    private readonly HashSet<string> localQualifiers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> baseTypeCategory = new(StringComparer.Ordinal);
     private readonly List<string> baseTypesLongestFirst;
     private readonly Dictionary<string, UniqueItem> uniquesByName = new(StringComparer.Ordinal);
@@ -51,16 +73,19 @@ public sealed class TradeCatalog
         baseTypesLongestFirst = baseTypeCategory.Keys.OrderByDescending(type => type.Length).ToList();
     }
 
-    public int StatCount => statsByPattern.Values.Sum(list => list.Count);
+    public int StatCount => statsByPattern.Values.Sum(list => list.Count(candidate => candidate.Qualifier is null));
 
     public static TradeCatalog Load(string statsJson, string itemsJson, string staticJson) =>
         new(statsJson, itemsJson, staticJson);
 
-    /// <summary>아이템 옵션 줄에 맞는 거래소 옵션을 찾는다. 못 찾으면 null.</summary>
-    public StatMatch? MatchStat(ItemModLine line, ClientStrings strings)
+    /// <summary>
+    /// 아이템 옵션 줄에 맞는 거래소 옵션을 찾는다. 못 찾으면 null.
+    /// itemClass("한손 검", "Gloves" 등)를 주면 무기·방어구의 국지 옵션을 알맞게 고른다.
+    /// </summary>
+    public StatMatch? MatchStat(ItemModLine line, ClientStrings strings, string? itemClass = null)
     {
         var (pattern, values) = StatText.FromItemLine(line.Text);
-        var match = Find(pattern, values, line);
+        var match = Find(pattern, values, line, itemClass);
         if (match is not null)
         {
             return match;
@@ -75,7 +100,7 @@ public sealed class TradeCatalog
             }
 
             var flipped = pattern.Replace(negative, positive, StringComparison.Ordinal);
-            match = Find(flipped, values.Select(value => -value).ToList(), line);
+            match = Find(flipped, values.Select(value => -value).ToList(), line, itemClass);
             if (match is not null)
             {
                 return match;
@@ -85,7 +110,7 @@ public sealed class TradeCatalog
         return null;
     }
 
-    private StatMatch? Find(string pattern, IReadOnlyList<double> values, ItemModLine line)
+    private StatMatch? Find(string pattern, IReadOnlyList<double> values, ItemModLine line, string? itemClass)
     {
         if (!statsByPattern.TryGetValue(pattern, out var candidates))
         {
@@ -93,14 +118,14 @@ public sealed class TradeCatalog
         }
 
         var wanted = CategoryByKind[line.Kind];
-        var chosen = candidates.FirstOrDefault(candidate => candidate.Stat.Category == wanted);
-        if (chosen.Stat is null)
+        var inCategory = candidates.Where(candidate => candidate.Stat.Category == wanted).ToList();
+        if (inCategory.Count == 0)
         {
             // 분류가 다른 옵션만 있으면 고정/추가 옵션이 아닌 일반 옵션 쪽을 고른다.
-            chosen = candidates.FirstOrDefault(candidate => candidate.Stat.Category == "explicit");
+            inCategory = candidates.Where(candidate => candidate.Stat.Category == "explicit").ToList();
         }
 
-        if (chosen.Stat is null)
+        if (Choose(inCategory, itemClass) is not { } chosen)
         {
             return null;
         }
@@ -116,6 +141,60 @@ public sealed class TradeCatalog
 
         return new StatMatch(line, chosen.Stat, picked);
     }
+
+    /// <summary>
+    /// 문구가 같은 거래소 옵션이 여럿일 때 아이템 종류에 맞는 것을 고른다.
+    /// 무기는 국지 옵션(예: 이 무기의 공격 속도), 방어구는 방어 수치의 국지 옵션을 고르고,
+    /// 그 밖에는 아이템 종류 이름이 든 꼬리표(예: 주얼의 "(Jewel)"), 없으면 꼬리표 없는 옵션을 고른다.
+    /// </summary>
+    private StatCandidate? Choose(List<StatCandidate> candidates, string? itemClass)
+    {
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        var category = Pricing.ItemClasses.TradeCategory(itemClass) ?? string.Empty;
+        var isWeapon = category.StartsWith("weapon.", StringComparison.Ordinal);
+        var isArmour = category.StartsWith("armour.", StringComparison.Ordinal) && category != "armour.quiver";
+        var locals = candidates.Where(IsLocal).ToList();
+        if (isWeapon && locals.Count > 0)
+        {
+            return locals[0];
+        }
+
+        if (isArmour && locals.FirstOrDefault(candidate => !WeaponOnlyLocalStats.Contains(StatNumber(candidate.Stat.Id))) is { Stat: not null } armourLocal)
+        {
+            return armourLocal;
+        }
+
+        var others = candidates.Where(candidate => !IsLocal(candidate)).ToList();
+        if (itemClass is not null
+            && others.FirstOrDefault(candidate => candidate.Qualifier is not null && itemClass.Contains(candidate.Qualifier!, StringComparison.OrdinalIgnoreCase)) is { Stat: not null } sameKind)
+        {
+            return sameKind;
+        }
+
+        if (others.FirstOrDefault(candidate => candidate.Qualifier is null) is { Stat: not null } plain)
+        {
+            return plain;
+        }
+
+        return others.Count > 0 ? others[0] : locals[0];
+    }
+
+    private bool IsLocal(StatCandidate candidate) =>
+        KnownLocalStats.Contains(StatNumber(candidate.Stat.Id))
+        || (candidate.Qualifier is { } qualifier && localQualifiers.Contains(qualifier));
+
+    private static string StatNumber(string id)
+    {
+        var dot = id.IndexOf('.');
+        return dot < 0 ? id : id[(dot + 1)..];
+    }
+
+    /// <summary>찾은 국지 꼬리표. 기록용.</summary>
+    public IReadOnlyCollection<string> LocalQualifiers => localQualifiers;
 
     /// <summary>
     /// 거래소 검색에 쓸 베이스 유형을 찾는다.
@@ -166,17 +245,38 @@ public sealed class TradeCatalog
                     continue;
                 }
 
+                var stat = new StatDefinition(id, category, text);
                 var (pattern, slots) = StatText.FromTradeText(text);
-                if (!statsByPattern.TryGetValue(pattern, out var list))
-                {
-                    list = [];
-                    statsByPattern[pattern] = list;
-                }
+                Add(pattern, new StatCandidate(stat, slots, null));
 
-                list.Add((new StatDefinition(id, category, text), slots));
+                // 거래소는 "#% increased Attack Speed (Local)"처럼 끝에 꼬리표를 붙여 같은 문구를 나눈다.
+                // 게임에서 복사한 글에는 꼬리표가 없으므로, 꼬리표를 뗀 문구로도 찾을 수 있게 한다.
+                if (StatText.SplitQualifier(text) is { } split)
+                {
+                    var (barePattern, bareSlots) = StatText.FromTradeText(split.Text);
+                    Add(barePattern, new StatCandidate(stat, bareSlots, split.Qualifier));
+                    if (KnownLocalStats.Contains(StatNumber(id)))
+                    {
+                        localQualifiers.Add(split.Qualifier);
+                    }
+                }
             }
         }
     }
+
+    private void Add(string pattern, StatCandidate candidate)
+    {
+        if (!statsByPattern.TryGetValue(pattern, out var list))
+        {
+            list = [];
+            statsByPattern[pattern] = list;
+        }
+
+        list.Add(candidate);
+    }
+
+    /// <summary>거래소 옵션 하나. Qualifier는 문구 끝 괄호 꼬리표("Local", "Jewel" 등)이고, 원래 문구로 찾았으면 null.</summary>
+    private readonly record struct StatCandidate(StatDefinition Stat, bool[] Slots, string? Qualifier);
 
     private void LoadItems(string json)
     {

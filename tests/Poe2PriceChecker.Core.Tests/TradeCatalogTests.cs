@@ -50,6 +50,35 @@ public class TradeCatalogTests
         Assert.Equal(5, korean!.SearchValue);
     }
 
+    [Theory]
+    [InlineData("12% increased Attack Speed", "One Hand Swords", "explicit.stat_210067635")]
+    [InlineData("12% increased Attack Speed", "Gloves", "explicit.stat_681332047")]
+    [InlineData("12% increased Attack Speed", "Rings", "explicit.stat_681332047")]
+    [InlineData("+120 to Armour", "Body Armours", "explicit.stat_3484657501")]
+    [InlineData("+120 to Armour", "Amulets", "explicit.stat_809229260")]
+    [InlineData("Recover 3% of Mana on Kill", "Jewels", "explicit.stat_1604736568")]
+    [InlineData("Recover 3% of Mana on Kill", "Rings", "explicit.stat_1030153674")]
+    public void PicksLocalStatsByItemClass(string text, string itemClass, string expectedId)
+    {
+        var match = English.MatchStat(new ItemModLine(text, ModKind.Explicit), ClientStrings.English, itemClass);
+
+        Assert.Equal(expectedId, match?.Stat.Id);
+    }
+
+    [Theory]
+    [InlineData("공격 속도 12% 증가", "한손 검", "explicit.stat_210067635")]
+    [InlineData("공격 속도 12% 증가", "장갑", "explicit.stat_681332047")]
+    [InlineData("방어도 +120", "갑옷", "explicit.stat_3484657501")]
+    [InlineData("방어도 +120", "목걸이", "explicit.stat_809229260")]
+    [InlineData("처치 시 마나 3% 회복", "주얼", "explicit.stat_1604736568")]
+    public void PicksKoreanLocalStatsWithoutKnowingTheTag(string text, string itemClass, string expectedId)
+    {
+        var match = Korean.MatchStat(new ItemModLine(text, ModKind.Explicit), ClientStrings.Korean, itemClass);
+
+        Assert.Equal(expectedId, match?.Stat.Id);
+        Assert.Contains("국지", Korean.LocalQualifiers);
+    }
+
     [Fact]
     public void IgnoresPseudoStatsAndUnknownLines()
     {
