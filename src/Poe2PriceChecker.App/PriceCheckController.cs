@@ -13,8 +13,9 @@ using Forms = System.Windows.Forms;
 namespace Poe2PriceChecker.App;
 
 /// <summary>단축키 → 아이템 복사 → 검색 → 시세 창 표시를 잇는다.</summary>
-internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
+internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<string, bool> saveTableSort) : IDisposable
 {
+    private CurrencyTableWindow? tableWindow;
     private AppSettings settings = new();
     private TradeApiClient? api;
     private NinjaPriceClient? ninja;
@@ -36,10 +37,17 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         var server = ServerInfo.For(settings.Server);
         var userAgent = App.UserAgent(settings.Contact);
         api = new TradeApiClient(server, userAgent, log: Log.Write);
-        ninja = server.HasPoeNinja ? new NinjaPriceClient(userAgent, AppPaths.CacheDirectory, log: Log.Write) : null;
-        ninja?.Use(settings.ToOptions().League);
+
+        // 시세표는 화폐 시세표 창에서 두 서버 모두 쓴다. 시세 확인에 섞는 것은 해외 서버만이다
+        // (카카오 서버 가격이 아니므로). 카카오 서버는 시세표 창을 처음 열 때 받는다.
+        ninja = new NinjaPriceClient(userAgent, AppPaths.CacheDirectory, log: Log.Write);
+        if (server.HasPoeNinja)
+        {
+            ninja.Use(settings.ToOptions().League);
+        }
+
         store = new TradeDataStore(api, AppPaths.CacheDirectory);
-        service = new PriceCheckService(api, store, ninja);
+        service = new PriceCheckService(api, store, server.HasPoeNinja ? ninja : null);
 
         // 첫 검색이 빠르도록 거래소 데이터를 미리 받아 둔다.
         _ = WarmUpAsync(store);
@@ -73,6 +81,75 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         if (ninja is not null)
         {
             await ninja.RefreshAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>화폐 시세표 창을 연다. 이미 열려 있으면 앞으로 가져온다. 시세표가 오래됐으면 새로 받아 채운다.</summary>
+    public async Task OpenCurrencyTableAsync()
+    {
+        if (ninja is null || store is null)
+        {
+            return;
+        }
+
+        var client = ninja;
+        var league = settings.ToOptions().League;
+        if (client.League != league)
+        {
+            client.Use(league);
+        }
+
+        if (tableWindow is null || !tableWindow.IsLoaded)
+        {
+            tableWindow = new CurrencyTableWindow(settings.CurrencyTableSort, settings.CurrencyTableDescending);
+            tableWindow.SortChanged += (key, descending) =>
+            {
+                settings.CurrencyTableSort = key;
+                settings.CurrencyTableDescending = descending;
+                saveTableSort(key, descending);
+            };
+            tableWindow.Closed += (_, _) => tableWindow = null;
+            tableWindow.Show();
+        }
+
+        var table = tableWindow;
+        table.Activate();
+        var kakao = settings.Server == GameServer.Kakao;
+        var names = await CurrencyNamesAsync(store);
+        var stale = client.FetchedAt is not { } at || DateTimeOffset.UtcNow - at >= NinjaPriceClient.RefreshAfter;
+        table.SetRows(client.CurrencyRows(), names, client.FetchedAt, league, kakao, loading: stale);
+        if (!stale)
+        {
+            return;
+        }
+
+        try
+        {
+            await client.EnsureFreshAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[시세표] 새로 받기 실패: {ex.Message}");
+        }
+
+        if (table.IsLoaded)
+        {
+            table.SetRows(client.CurrencyRows(), names, client.FetchedAt, league, kakao, loading: false);
+        }
+    }
+
+    /// <summary>거래소 데이터의 화폐 이름(카카오는 한글). 거래소 데이터를 못 받았으면 영어 이름을 쓴다.</summary>
+    private static async Task<Func<string, string>> CurrencyNamesAsync(TradeDataStore dataStore)
+    {
+        try
+        {
+            var catalog = await dataStore.GetCatalogAsync();
+            return catalog.CurrencyName;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[시세표] 화폐 이름을 거래소 데이터에서 찾지 못해 영어 이름을 씁니다: {ex.Message}");
+            return id => id;
         }
     }
 
@@ -189,6 +266,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         if (window is null || !window.IsLoaded)
         {
             window = new PriceWindow();
+            window.CurrencyTableRequested += () => _ = OpenCurrencyTableAsync();
             window.SearchRequested += async (plan, useCache) =>
             {
                 if (window is not { } current)
@@ -307,7 +385,18 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
 
         try
         {
-            escapeHotkeyId = hotkeys.Register(new Hotkey(ModifierKeys.None, Key.Escape), () => window?.Close());
+            escapeHotkeyId = hotkeys.Register(new Hotkey(ModifierKeys.None, Key.Escape), () =>
+            {
+                // 시세표를 보고 있으면 시세표부터 닫는다.
+                if (tableWindow is { IsActive: true } table)
+                {
+                    table.Close();
+                }
+                else
+                {
+                    window?.Close();
+                }
+            });
         }
         catch (InvalidOperationException ex)
         {
@@ -330,7 +419,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         {
             enterHotkeyId = hotkeys.Register(new Hotkey(ModifierKeys.None, Key.Enter), () =>
             {
-                if (window is { } current)
+                if (window is { } current && tableWindow is not { IsActive: true })
                 {
                     _ = current.RequestSearchAsync();
                 }
@@ -377,6 +466,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         running?.Cancel();
         UnregisterEscape();
         UnregisterEnter();
+        tableWindow?.Close();
         api?.Dispose();
         ninja?.Dispose();
     }

@@ -96,6 +96,12 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        if (hotkey.UsesMovementKey)
+        {
+            MessageText.Text = "W, A, S, D는 이동 키라서 단축키로 쓸 수 없습니다. 예: Alt+Z";
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(LeagueCombo.Text))
         {
             MessageText.Text = "리그를 고르거나 적어 주세요.";

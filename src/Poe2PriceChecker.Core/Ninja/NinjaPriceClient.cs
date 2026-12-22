@@ -6,8 +6,14 @@ namespace Poe2PriceChecker.Core.Ninja;
 /// <summary>시세표에서 찾은 참고 시세. FetchedAt은 시세표를 받은 시각이다.</summary>
 public sealed record NinjaReference(double Value, string CurrencyId, DateTimeOffset FetchedAt);
 
-/// <summary>시세표 한 줄. 화폐 id 기준 가격이다.</summary>
-public sealed record PriceEntry(double Value, string CurrencyId);
+/// <summary>
+/// 시세표 한 줄. Value는 CurrencyId 화폐 기준 가격이다.
+/// Name, Icon, Change는 시세표 화면에서 쓰는 정보로, 영어 이름, 아이콘 주소, 최근 7일 변동(%)이다.
+/// </summary>
+public sealed record PriceEntry(double Value, string CurrencyId, string? Name = null, string? Icon = null, double? Change = null);
+
+/// <summary>시세표 화면에 보여 줄 한 줄.</summary>
+public sealed record CurrencyRow(string Id, string Type, string EnglishName, string? Icon, double ExaltedValue, double DivineValue, double? Change);
 
 /// <summary>
 /// 디스크에 저장하는 시세표. 종류(Currency, UniqueArmours 등)별로 이름이나 거래소 id → 가격을 담는다.
@@ -21,6 +27,9 @@ public sealed class PriceTable
 
     /// <summary>기준 화폐(디바인) 1개가 다른 화폐 몇 개인지. 예: exalted → 300.</summary>
     [JsonPropertyName("rates")] public Dictionary<string, double> Rates { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>기준 화폐(디바인, 엑잘티드, 카오스)의 이름과 아이콘. 값은 쓰지 않는다.</summary>
+    [JsonPropertyName("coreItems")] public Dictionary<string, PriceEntry> CoreItems { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>1 디바인보다 싸면 엑잘티드 오브 기준으로 바꿔 읽기 쉽게 한다.</summary>
     public NinjaReference ToReference(PriceEntry entry)
@@ -183,6 +192,50 @@ public sealed class NinjaPriceClient : IDisposable
             : null;
     }
 
+    /// <summary>
+    /// 화폐류(환전 시세 14종) 전체를 시세표 화면용으로 돌려준다. 시세표가 없으면 빈 목록.
+    /// </summary>
+    public IReadOnlyList<CurrencyRow> CurrencyRows()
+    {
+        MarkInterest();
+        var current = table;
+        if (current is null || !current.Rates.TryGetValue("exalted", out var exaltedPerDivine) || exaltedPerDivine <= 0)
+        {
+            return [];
+        }
+
+        var rows = new List<CurrencyRow>();
+        foreach (var type in ExchangeTypes)
+        {
+            if (!current.Types.TryGetValue(type, out var entries))
+            {
+                continue;
+            }
+
+            foreach (var (id, entry) in entries)
+            {
+                if (entry.CurrencyId != "divine")
+                {
+                    continue;
+                }
+
+                rows.Add(new CurrencyRow(id, type, entry.Name ?? id, entry.Icon, entry.Value * exaltedPerDivine, entry.Value, entry.Change));
+            }
+        }
+
+        // 기준 화폐인 디바인은 목록에 없으므로 직접 넣는다.
+        if (!rows.Any(row => row.Id == "divine"))
+        {
+            current.CoreItems.TryGetValue("divine", out var divine);
+            rows.Add(new CurrencyRow("divine", "Currency", divine?.Name ?? "Divine Orb", divine?.Icon, exaltedPerDivine, 1, null));
+        }
+
+        return rows;
+    }
+
+    /// <summary>시세표를 받은 시각. 없으면 null.</summary>
+    public DateTimeOffset? FetchedAt => table?.FetchedAt;
+
     /// <summary>시세표가 없거나 30분이 지났으면 뒤에서 새로 받는다. 이미 받는 중이면 아무것도 하지 않는다.</summary>
     public void RefreshInBackgroundIfStale()
     {
@@ -200,6 +253,32 @@ public sealed class NinjaPriceClient : IDisposable
 
         refreshing = RefreshAsync(CancellationToken.None);
     }
+
+    /// <summary>
+    /// 시세표가 없거나 오래됐으면 새로 받고 끝날 때까지 기다린다. 이미 받는 중이면 그것을 기다린다.
+    /// 시세표 창을 열 때 쓴다.
+    /// </summary>
+    public async Task EnsureFreshAsync(CancellationToken cancellationToken)
+    {
+        MarkInterest();
+        if (refreshing is { IsCompleted: false } current)
+        {
+            await current.WaitAsync(cancellationToken);
+            return;
+        }
+
+        var now = clock.GetUtcNow();
+        if (league is null || (table is not null && now - table.FetchedAt < RefreshAfter) || now - lastAttempt < TimeSpan.FromSeconds(30))
+        {
+            return;
+        }
+
+        refreshing = RefreshAsync(CancellationToken.None);
+        await refreshing.WaitAsync(cancellationToken);
+    }
+
+    /// <summary>지금 쓰는 리그 이름. Use를 부르기 전에는 null.</summary>
+    public string? League => league;
 
     /// <summary>모든 종류를 차례로 받아 시세표를 새로 만들고 저장한다. 실패한 종류는 이전 값을 유지한다.</summary>
     public async Task RefreshAsync(CancellationToken cancellationToken)
@@ -220,7 +299,7 @@ public sealed class NinjaPriceClient : IDisposable
 
             foreach (var type in ExchangeTypes)
             {
-                var entries = await TryGetAsync($"exchange/current/overview?league={escaped}&type={type}", json => ParseExchange(json, next.Rates), cancellationToken);
+                var entries = await TryGetAsync($"exchange/current/overview?league={escaped}&type={type}", json => ParseExchange(json, next.Rates, next.CoreItems), cancellationToken);
                 Keep(next, type, entries, failed);
             }
 
@@ -233,6 +312,7 @@ public sealed class NinjaPriceClient : IDisposable
             if (next.Rates.Count == 0 && table is not null)
             {
                 next.Rates = table.Rates;
+                next.CoreItems = table.CoreItems;
             }
 
             var total = ExchangeTypes.Length + UniqueTypeByCategory.Count;
@@ -310,7 +390,8 @@ public sealed class NinjaPriceClient : IDisposable
         }
     }
 
-    internal static Dictionary<string, PriceEntry> ParseExchange(string json, Dictionary<string, double> rates)
+    internal static Dictionary<string, PriceEntry> ParseExchange(
+        string json, Dictionary<string, double> rates, Dictionary<string, PriceEntry>? coreItems = null)
     {
         var overview = JsonSerializer.Deserialize<Overview<ExchangeLine>>(json);
         var result = new Dictionary<string, PriceEntry>(StringComparer.Ordinal);
@@ -320,12 +401,20 @@ public sealed class NinjaPriceClient : IDisposable
         }
 
         CopyRates(overview.Core, rates);
+        foreach (var item in overview.Core.Items)
+        {
+            if (coreItems is not null && !string.IsNullOrEmpty(item.Id))
+            {
+                coreItems.TryAdd(item.Id, new PriceEntry(0, item.Id, item.Name, item.Image));
+            }
+        }
 
         foreach (var line in overview.Lines)
         {
             if (!string.IsNullOrEmpty(line.Id) && line.PrimaryValue > 0)
             {
-                result[line.Id] = new PriceEntry(line.PrimaryValue, primary);
+                var item = overview.Items.FirstOrDefault(candidate => candidate.Id == line.Id);
+                result[line.Id] = new PriceEntry(line.PrimaryValue, primary, item?.Name, item?.Image, line.Sparkline?.TotalChange);
             }
         }
 
@@ -350,7 +439,8 @@ public sealed class NinjaPriceClient : IDisposable
         foreach (var group in lines.GroupBy(line => line.Name!))
         {
             var candidates = group.Any(line => !line.Corrupted) ? group.Where(line => !line.Corrupted) : group;
-            result[group.Key] = new PriceEntry(candidates.Min(line => line.PrimaryValue), primary);
+            var cheapest = candidates.MinBy(line => line.PrimaryValue)!;
+            result[group.Key] = new PriceEntry(cheapest.PrimaryValue, primary, group.Key, cheapest.Icon, cheapest.Sparkline?.TotalChange);
         }
 
         return result;
@@ -409,18 +499,33 @@ public sealed class NinjaPriceClient : IDisposable
     {
         [JsonPropertyName("core")] public OverviewCore? Core { get; set; }
         [JsonPropertyName("lines")] public List<TLine> Lines { get; set; } = [];
+        [JsonPropertyName("items")] public List<OverviewItem> Items { get; set; } = [];
+    }
+
+    private sealed class OverviewItem
+    {
+        [JsonPropertyName("id")] public string? Id { get; set; }
+        [JsonPropertyName("name")] public string? Name { get; set; }
+        [JsonPropertyName("image")] public string? Image { get; set; }
+    }
+
+    private sealed class Sparkline
+    {
+        [JsonPropertyName("totalChange")] public double? TotalChange { get; set; }
     }
 
     private sealed class OverviewCore
     {
         [JsonPropertyName("primary")] public string? Primary { get; set; }
         [JsonPropertyName("rates")] public Dictionary<string, double>? Rates { get; set; }
+        [JsonPropertyName("items")] public List<OverviewItem> Items { get; set; } = [];
     }
 
     private sealed class ExchangeLine
     {
         [JsonPropertyName("id")] public string? Id { get; set; }
         [JsonPropertyName("primaryValue")] public double PrimaryValue { get; set; }
+        [JsonPropertyName("sparkline")] public Sparkline? Sparkline { get; set; }
     }
 
     private sealed class StashLine
@@ -428,5 +533,9 @@ public sealed class NinjaPriceClient : IDisposable
         [JsonPropertyName("name")] public string? Name { get; set; }
         [JsonPropertyName("primaryValue")] public double PrimaryValue { get; set; }
         [JsonPropertyName("corrupted")] public bool Corrupted { get; set; }
+        [JsonPropertyName("icon")] public string? Icon { get; set; }
+
+        // 고유 아이템 응답은 sparkLine(L 대문자)이다.
+        [JsonPropertyName("sparkLine")] public Sparkline? Sparkline { get; set; }
     }
 }

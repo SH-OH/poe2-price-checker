@@ -77,7 +77,70 @@ public sealed class PriceSpeedTests : IDisposable
     public void UniquePricePrefersCheapestUncorruptedVariant()
     {
         var entries = NinjaPriceClient.ParseUnique(NinjaAccessoriesJson, new Dictionary<string, double>());
-        Assert.Equal(new PriceEntry(55, "divine"), entries["Headhunter"]);
+        Assert.Equal(55, entries["Headhunter"].Value);
+        Assert.Equal("divine", entries["Headhunter"].CurrencyId);
+    }
+
+    // 화폐 시세표 창용: 이름, 아이콘, 7일 변동이 담긴 응답.
+    private const string NinjaCurrencyWithItemsJson = """
+        {"core":{"items":[{"id":"divine","name":"Divine Orb","image":"/gen/image/divine.png"}],"rates":{"exalted":300,"chaos":25},"primary":"divine"},
+         "lines":[{"id":"exalted","primaryValue":0.003333,"sparkline":{"totalChange":-4.5}},{"id":"mirror","primaryValue":120,"sparkline":{"totalChange":12}}],
+         "items":[{"id":"exalted","name":"Exalted Orb","image":"/gen/image/exalted.png"},{"id":"mirror","name":"Mirror of Kalandra","image":"/gen/image/mirror.png"}]}
+        """;
+
+    [Fact]
+    public async Task CurrencyRowsCarryNamesIconsChangeAndIncludeDivine()
+    {
+        var routes = new FakeHandler()
+            .On(HttpMethod.Get, "type=Currency", NinjaCurrencyWithItemsJson);
+        using var ninja = new NinjaPriceClient("test", cacheRoot, routes, clock, periodicRefresh: false);
+        ninja.Use("Standard");
+        await ninja.RefreshAsync(CancellationToken.None);
+
+        var rows = ninja.CurrencyRows().ToDictionary(row => row.Id);
+        Assert.Equal(3, rows.Count);
+
+        var mirror = rows["mirror"];
+        Assert.Equal("Mirror of Kalandra", mirror.EnglishName);
+        Assert.Equal("/gen/image/mirror.png", mirror.Icon);
+        Assert.Equal(120, mirror.DivineValue, 6);
+        Assert.Equal(36_000, mirror.ExaltedValue, 3);
+        Assert.Equal(12, mirror.Change);
+        Assert.Equal("Currency", mirror.Type);
+
+        Assert.Equal(1, rows["exalted"].ExaltedValue, 2);
+        Assert.Equal(-4.5, rows["exalted"].Change);
+
+        // 기준 화폐인 디바인은 lines에 없지만 core.items에서 가져와 넣는다.
+        var divine = rows["divine"];
+        Assert.Equal("Divine Orb", divine.EnglishName);
+        Assert.Equal("/gen/image/divine.png", divine.Icon);
+        Assert.Equal(300, divine.ExaltedValue);
+        Assert.Equal(1, divine.DivineValue);
+    }
+
+    [Fact]
+    public async Task CurrencyRowsSurviveRestartFromDisk()
+    {
+        using (var ninja = new NinjaPriceClient("test", cacheRoot, new FakeHandler().On(HttpMethod.Get, "type=Currency", NinjaCurrencyWithItemsJson), clock, periodicRefresh: false))
+        {
+            ninja.Use("Standard");
+            await ninja.RefreshAsync(CancellationToken.None);
+        }
+
+        using var restarted = new NinjaPriceClient("test", cacheRoot, new FakeHandler(), clock, periodicRefresh: false);
+        restarted.Use("Standard");
+        var rows = restarted.CurrencyRows();
+        Assert.Contains(rows, row => row.Id == "mirror" && row.Icon == "/gen/image/mirror.png");
+        Assert.Contains(rows, row => row.Id == "divine" && row.EnglishName == "Divine Orb");
+        Assert.Equal(clock.GetUtcNow(), restarted.FetchedAt);
+    }
+
+    [Fact]
+    public void CurrencyRowsAreEmptyWithoutTable()
+    {
+        using var ninja = new NinjaPriceClient("test", cacheRoot, new FakeHandler(), clock, periodicRefresh: false);
+        Assert.Empty(ninja.CurrencyRows());
     }
 
     [Fact]

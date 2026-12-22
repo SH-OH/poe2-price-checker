@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
@@ -47,7 +48,7 @@ public partial class App : Application
 
         settings = SettingsStore.Load();
         hotkeys = new HotkeyManager();
-        controller = new PriceCheckController(hotkeys);
+        controller = new PriceCheckController(hotkeys, SaveTableSort);
         controller.Apply(settings);
         CreateTray();
 
@@ -67,6 +68,7 @@ public partial class App : Application
     private void CreateTray()
     {
         var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("화폐 시세표", null, async (_, _) => await OpenCurrencyTableAsync());
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
         menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
         menu.Items.Add("기록 폴더 열기", null, (_, _) => OpenLogFolder());
@@ -110,6 +112,38 @@ public partial class App : Application
         {
             Log.Write(ex.Message);
             MessageBox.Show(ex.Message + "\n설정에서 다른 단축키를 고르세요.", "POE2 시세 확인");
+        }
+    }
+
+    private async Task OpenCurrencyTableAsync()
+    {
+        if (controller is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await controller.OpenCurrencyTableAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[시세표] 창을 열지 못함: {ex}");
+        }
+    }
+
+    /// <summary>시세표에서 바꾼 정렬을 설정 파일에 저장해 다음에 열 때 그대로 보여 준다.</summary>
+    private void SaveTableSort(string key, bool descending)
+    {
+        settings.CurrencyTableSort = key;
+        settings.CurrencyTableDescending = descending;
+        try
+        {
+            SettingsStore.Save(settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"[시세표] 정렬 저장 실패: {ex.Message}");
         }
     }
 

@@ -17,8 +17,8 @@ namespace Poe2PriceChecker.App.Views;
 /// </summary>
 public partial class PriceWindow : Window
 {
-    private static readonly Brush ValueBrush = Brush("#FFE0C48A");
-    private static readonly Brush PlainBrush = Brush("#FFE8E6E3");
+    private static readonly Brush ValueBrush = Brush("#FFE7B478");
+    private static readonly Brush PlainBrush = Brush("#FFE7E5E4");
 
     private readonly List<(StatFilter Filter, CheckBox Check, TextBox Min)> statControls = [];
     private readonly DispatcherTimer searchTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -32,11 +32,16 @@ public partial class PriceWindow : Window
         InitializeComponent();
         Deactivated += (_, _) =>
         {
-            // 사용자가 창을 눌러 썼다가 게임으로 돌아가면 닫는다.
-            if (IsVisible)
+            // 사용자가 창을 눌러 썼다가 게임으로 돌아가면 닫는다. 화폐 시세표처럼 이 프로그램의 다른 창으로
+            // 옮겨 간 것이면 그대로 둔다. 새 창이 활성화된 뒤에 확인하도록 한 박자 늦춘다.
+            Dispatcher.BeginInvoke(() =>
             {
-                Close();
-            }
+                var ownWindowActive = Application.Current.Windows.OfType<Window>().Any(other => other != this && other.IsActive);
+                if (IsVisible && !IsActive && !ownWindowActive)
+                {
+                    Close();
+                }
+            }, System.Windows.Threading.DispatcherPriority.Background);
         };
         Closed += (_, _) => searchTimer.Stop();
         searchTimer.Tick += (_, _) =>
@@ -55,6 +60,9 @@ public partial class PriceWindow : Window
     /// 두 번째 값은 5분 안의 같은 검색 결과를 다시 써도 되는지다. 결과를 본 뒤 "다시 검색"을 누르면 새로 찾는다.
     /// </summary>
     public event Func<PriceCheckPlan, bool, Task>? SearchRequested;
+
+    /// <summary>"화폐 시세표" 버튼을 눌렀을 때.</summary>
+    public event Action? CurrencyTableRequested;
 
     /// <summary>Enter 단축키에서 부른다. "검색" 버튼을 누른 것과 같다.</summary>
     public Task RequestSearchAsync() => SearchAsync();
@@ -361,6 +369,8 @@ public partial class PriceWindow : Window
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
+    private void OnCurrencyTableClick(object sender, RoutedEventArgs e) => CurrencyTableRequested?.Invoke();
+
     private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState == MouseButtonState.Pressed)
@@ -402,11 +412,12 @@ public partial class PriceWindow : Window
 
     private static Brush RarityBrush(ItemRarity rarity) => rarity switch
     {
-        ItemRarity.Unique => Brush("#FFD7853F"),
-        ItemRarity.Rare => Brush("#FFF2E36B"),
-        ItemRarity.Magic => Brush("#FF8E9CFF"),
-        ItemRarity.Gem => Brush("#FF2EB6A8"),
-        ItemRarity.Currency or ItemRarity.DivinationCard => Brush("#FFC8B88A"),
+        // POE 아이템 이름 색 (Sidekick과 같은 값). 고유는 어두운 바탕에서 읽히도록 조금 밝게 썼다.
+        ItemRarity.Unique => Brush("#FFC8752F"),
+        ItemRarity.Rare => Brush("#FFFFFF77"),
+        ItemRarity.Magic => Brush("#FF8888FF"),
+        ItemRarity.Gem => Brush("#FF1BA29B"),
+        ItemRarity.Currency or ItemRarity.DivinationCard => Brush("#FFAA9E82"),
         _ => PlainBrush,
     };
 

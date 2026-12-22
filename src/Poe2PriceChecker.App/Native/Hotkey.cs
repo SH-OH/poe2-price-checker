@@ -2,13 +2,19 @@ using System.Windows.Input;
 
 namespace Poe2PriceChecker.App.Native;
 
-/// <summary>"Ctrl+D" 같은 단축키.</summary>
+/// <summary>"Alt+Z" 같은 단축키.</summary>
 public readonly record struct Hotkey(ModifierKeys Modifiers, Key Key)
 {
-    /// <summary>설정 화면에서 고를 수 있는 단축키.</summary>
-    public static IReadOnlyList<string> Presets { get; } = ["Ctrl+D", "Ctrl+Shift+D", "Alt+D", "Ctrl+Q", "F2", "F3", "F4"];
+    /// <summary>설정 화면에서 고를 수 있는 단축키. 이동에 쓰는 W, A, S, D와 겹치지 않게 골랐다.</summary>
+    public static IReadOnlyList<string> Presets { get; } = ["Alt+Z", "Alt+X", "Ctrl+Shift+Z", "F2", "F3", "F4"];
 
-    public static Hotkey Default { get; } = new(ModifierKeys.Control, Key.D);
+    public static Hotkey Default { get; } = new(ModifierKeys.Alt, Key.Z);
+
+    /// <summary>게임에서 이동에 쓰는 키. 수정키와 같이 눌러도 이동이 끊기므로 단축키로 쓰지 않는다.</summary>
+    public static IReadOnlySet<Key> MovementKeys { get; } = new HashSet<Key> { Key.W, Key.A, Key.S, Key.D };
+
+    /// <summary>이동 키(W, A, S, D)를 쓰는 단축키인지.</summary>
+    public bool UsesMovementKey => MovementKeys.Contains(Key);
 
     public static bool TryParse(string? text, out Hotkey hotkey)
     {

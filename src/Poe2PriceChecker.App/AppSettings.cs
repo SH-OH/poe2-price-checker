@@ -11,7 +11,7 @@ public sealed class AppSettings
 {
     public GameServer Server { get; set; } = GameServer.Kakao;
     public string? League { get; set; }
-    public string Hotkey { get; set; } = "Ctrl+D";
+    public string Hotkey { get; set; } = "Alt+Z";
     public string ListingStatus { get; set; } = Core.Pricing.ListingStatus.Securable;
     public int StatMinPercent { get; set; } = 90;
     public bool OnlyWhenGameFocused { get; set; } = true;
@@ -24,6 +24,11 @@ public sealed class AppSettings
 
     /// <summary>거래소에 보내는 User-Agent에 넣을 연락처(선택). GGG 정책이 연락처를 권한다.</summary>
     public string? Contact { get; set; }
+
+    /// <summary>화폐 시세표의 마지막 정렬 열과 방향. 처음에는 엑잘티드 가격이 높은 것부터.</summary>
+    public string CurrencyTableSort { get; set; } = "Exalted";
+
+    public bool CurrencyTableDescending { get; set; } = true;
 
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
@@ -63,7 +68,13 @@ internal static class SettingsStore
         {
             if (File.Exists(AppPaths.SettingsFile))
             {
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), JsonOptions) ?? new AppSettings();
+                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), JsonOptions) ?? new AppSettings();
+                if (Migrate(loaded))
+                {
+                    Save(loaded);
+                }
+
+                return loaded;
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -72,6 +83,23 @@ internal static class SettingsStore
         }
 
         return new AppSettings();
+    }
+
+    /// <summary>
+    /// 예전 설정을 고친다. 바꾼 것이 있으면 true.
+    /// v0.4.0: 이동 키(W, A, S, D)를 쓰는 단축키(예전 기본값 Ctrl+D 등)는 Alt+Z로 바꾼다.
+    /// </summary>
+    public static bool Migrate(AppSettings settings)
+    {
+        if (Native.Hotkey.TryParse(settings.Hotkey, out var hotkey) && !hotkey.UsesMovementKey)
+        {
+            return false;
+        }
+
+        var previous = settings.Hotkey;
+        settings.Hotkey = Native.Hotkey.Default.ToString();
+        Log.Write($"[설정] 단축키 {previous}는 이동 키(W, A, S, D)와 겹쳐서 {settings.Hotkey}로 바꿨습니다.");
+        return true;
     }
 
     public static void Save(AppSettings settings)
