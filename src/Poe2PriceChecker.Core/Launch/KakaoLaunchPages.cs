@@ -209,6 +209,89 @@ public static class KakaoLaunchPages
         return $"{scheme}:{slashes} {uri.Length}자, 항목 {(query.Length == 0 ? "없음" : string.Join(", ", parts))}";
     }
 
+    /// <summary>
+    /// 게임 시작 창(pubsvc.kakaogames.com/gamestart)에 미리 심는 스크립트. 2026-12-23에 읽은 사이트 코드 기준:
+    /// 게임 시작 창은 실행 토큰을 받으면 MessagePort로 홈페이지에 <c>{from:"GAME_START_POPUP", result:{status:"OK", ...}}</c>를
+    /// 보내고 바로 창을 닫는다. 홈페이지는 그 값으로 <c>KakaogamesStarter://게임|환경|런처|토큰|mid|aid</c>를 연다.
+    /// 프로그램 안에서는 이 신호가 홈페이지에 닿지 않거나 실행이 막혀서, 같은 값을 프로그램에도 넘기게 한다.
+    /// </summary>
+    public const string StartBridgeScript = """
+        (() => {
+          if (location.hostname !== 'pubsvc.kakaogames.com' || !window.chrome || !window.chrome.webview) return;
+          const send = MessagePort.prototype.postMessage;
+          MessagePort.prototype.postMessage = function (data, ...rest) {
+            try {
+              if (data && data.from === 'GAME_START_POPUP' && data.result && data.result.status === 'OK') {
+                const r = data.result;
+                window.chrome.webview.postMessage({ kind: 'kg-start', gameCode: String(r.gameCode ?? ''), envType: String(r.envType ?? ''),
+                  launcher: String(r.launcher ?? ''), token: String(r.token ?? ''), mid: String(r.mid ?? ''), aid: String(r.aid ?? '') });
+              }
+            } catch (e) { }
+            return send.call(this, data, ...rest);
+          };
+        })();
+        """;
+
+    /// <summary>게임 시작 창이 넘긴 값.</summary>
+    public sealed record StartSignal(string GameCode, string EnvType, string Launcher, string Token, string Mid, string Aid);
+
+    /// <summary><see cref="StartBridgeScript"/>가 보낸 JSON을 읽는다. 다른 메시지거나 값이 모자라면 null.</summary>
+    public static StartSignal? ParseStartSignal(string json)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object || !root.TryGetProperty("kind", out var kind) || kind.GetString() != "kg-start")
+            {
+                return null;
+            }
+
+            string Get(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() ?? string.Empty : string.Empty;
+            var signal = new StartSignal(Get("gameCode"), Get("envType"), Get("launcher"), Get("token"), Get("mid"), Get("aid"));
+            return signal.GameCode.Length == 0 || signal.Token.Length == 0 ? null : signal;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>홈페이지와 똑같이 스타터 주소를 만든다: encodeURI("KakaogamesStarter://" + 값들.join("|")).</summary>
+    public static string BuildStarterUri(StartSignal signal) =>
+        EncodeUri("KakaogamesStarter://" + string.Join("|", signal.GameCode, signal.EnvType, signal.Launcher, signal.Token, signal.Mid, signal.Aid));
+
+    /// <summary>기록용: 토큰 등은 길이만 남긴다.</summary>
+    public static string DescribeStartSignal(StartSignal signal) =>
+        $"게임 {signal.GameCode}, 환경 {signal.EnvType}, 런처 {signal.Launcher.Length}자, 토큰 {signal.Token.Length}자, mid {signal.Mid.Length}자, aid {signal.Aid.Length}자";
+
+    /// <summary>자바스크립트 encodeURI와 같은 규칙으로 바꾼다(UTF-8, 예약 문자와 영숫자 -_.!~*'() 는 그대로).</summary>
+    public static string EncodeUri(string value)
+    {
+        const string keep = ";,/?:@&=+$-_.!~*'()#";
+        var builder = new System.Text.StringBuilder(value.Length);
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes(value))
+        {
+            var c = (char)b;
+            if (b < 0x80 && (char.IsAsciiLetterOrDigit(c) || keep.Contains(c)))
+            {
+                builder.Append(c);
+            }
+            else
+            {
+                builder.Append('%').Append(b.ToString("X2"));
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>기록할 필요 없는 페이지 메시지(브라우저 추적 방지 경고, 슬라이드 경고, 사이트 로고 문구).</summary>
+    public static bool IsNoisyConsoleLine(string line) =>
+        line.Contains("Tracking Prevention", StringComparison.OrdinalIgnoreCase)
+        || line.Contains("Swiper", StringComparison.OrdinalIgnoreCase)
+        || line.StartsWith("log: %c", StringComparison.Ordinal);
+
     private static readonly System.Text.RegularExpressions.Regex QueryPattern = new(@"\?\S+", System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly System.Text.RegularExpressions.Regex TokenPattern = new(@"[A-Za-z0-9_\-.%+/=]{24,}", System.Text.RegularExpressions.RegexOptions.Compiled);
 

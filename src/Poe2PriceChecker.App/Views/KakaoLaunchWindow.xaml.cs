@@ -106,6 +106,7 @@ public partial class KakaoLaunchWindow : Window
 
         var core = Browser.CoreWebView2;
         Hook(core);
+        await InstallStartBridgeAsync(core);
         Log.Write("[게임 실행] 카카오게임즈 공식 사이트 여는 중");
         core.Navigate(KakaoLaunchPages.HomeUrl);
         watchdog.Start();
@@ -126,6 +127,50 @@ public partial class KakaoLaunchWindow : Window
         core.NavigationStarting += (_, e) => CatchStarterNavigation(e, "페이지");
         core.FrameNavigationStarting += (_, e) => CatchStarterNavigation(e, "프레임");
         _ = WatchConsoleAsync(core);
+    }
+
+    /// <summary>
+    /// 게임 시작 창이 홈페이지에 보내는 실행 신호를 프로그램도 받게 한다(<see cref="KakaoLaunchPages.StartBridgeScript"/>).
+    /// 2026-12-23 기록: 완료 화면 뒤 게임 시작 창이 신호를 보내고 바로 닫히지만, 홈페이지는 스타터를 열지 않았다.
+    /// 신호를 받으면 홈페이지와 같은 스타터 주소를 만들어 직접 연다. 홈페이지가 같은 주소를 열어도 한 번만 연다.
+    /// </summary>
+    private async Task InstallStartBridgeAsync(CoreWebView2 core)
+    {
+        try
+        {
+            core.WebMessageReceived += OnWebMessageReceived;
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(KakaoLaunchPages.StartBridgeScript);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException)
+        {
+            Log.Write($"[게임 실행] 실행 신호 받기를 준비하지 못함: {ex.Message}");
+        }
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (!Uri.TryCreate(e.Source, UriKind.Absolute, out var source) || source.Host != "pubsvc.kakaogames.com")
+        {
+            return;
+        }
+
+        string json;
+        try
+        {
+            json = e.WebMessageAsJson;
+        }
+        catch (ArgumentException)
+        {
+            return;
+        }
+
+        if (KakaoLaunchPages.ParseStartSignal(json) is not { } signal)
+        {
+            return;
+        }
+
+        Log.Write($"[게임 실행] 게임 시작 창에서 실행 신호 받음 ({KakaoLaunchPages.DescribeStartSignal(signal)})");
+        LaunchStarter(KakaoLaunchPages.BuildStarterUri(signal), "실행 신호");
     }
 
     /// <summary>페이지나 프레임이 스타터 주소로 이동하려 하면 막고 직접 연다. 다른 외부 주소는 종류만 기록한다.</summary>
@@ -182,7 +227,7 @@ public partial class KakaoLaunchWindow : Window
             }
 
             var line = KakaoLaunchPages.DescribeConsoleEvent(json, kind);
-            if (line is not null)
+            if (line is not null && !KakaoLaunchPages.IsNoisyConsoleLine(line))
             {
                 Log.Write($"[게임 실행] 페이지 메시지 {page.Host}{page.AbsolutePath}: {line}");
             }
@@ -478,6 +523,7 @@ public partial class KakaoLaunchWindow : Window
             await popup.EnsureCoreWebView2Async(environment);
             var core = popup.CoreWebView2;
             Hook(core);
+            await InstallStartBridgeAsync(core);
             core.WindowCloseRequested += (_, _) => ClosePopup(popup);
             e.NewWindow = core;
             e.Handled = true;

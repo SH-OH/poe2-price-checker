@@ -106,4 +106,32 @@ public sealed class KakaoLaunchTests
         Assert.Equal("exception: TypeError: x is undefined", KakaoLaunchPages.DescribeConsoleEvent("""{"exceptionDetails":{"text":"Uncaught","exception":{"description":"TypeError: x is undefined"}}}""", "exception"));
         Assert.Null(KakaoLaunchPages.DescribeConsoleEvent("not json", "entry"));
     }
+
+    [Fact]
+    public void StartSignalBuildsTheSameStarterUriAsTheHomePage()
+    {
+        var json = """{"kind":"kg-start","gameCode":"poe2","envType":"Live","launcher":"PathOfExile_KG.exe","token":"ab+c/d=","mid":"123","aid":"a b"}""";
+        var signal = KakaoLaunchPages.ParseStartSignal(json);
+        Assert.NotNull(signal);
+        Assert.Equal("KakaogamesStarter://poe2%7CLive%7CPathOfExile_KG.exe%7Cab+c/d=%7C123%7Ca%20b", KakaoLaunchPages.BuildStarterUri(signal));
+        Assert.True(KakaoLaunchPages.IsStarterUri(KakaoLaunchPages.BuildStarterUri(signal)));
+        Assert.DoesNotContain("ab+c", KakaoLaunchPages.DescribeStartSignal(signal));
+    }
+
+    [Fact]
+    public void StartSignalIgnoresOtherMessages()
+    {
+        Assert.Null(KakaoLaunchPages.ParseStartSignal("""{"kind":"other"}"""));
+        Assert.Null(KakaoLaunchPages.ParseStartSignal("""{"kind":"kg-start","gameCode":"poe2","token":""}"""));
+        Assert.Null(KakaoLaunchPages.ParseStartSignal("\"kg-start\""));
+        Assert.Null(KakaoLaunchPages.ParseStartSignal("oops"));
+    }
+
+    [Fact]
+    public void EncodeUriMatchesJavaScript()
+    {
+        Assert.Equal("a%7Cb%20%ED%95%9C;,/?:@&=+$-_.!~*'()#", KakaoLaunchPages.EncodeUri("a|b 한;,/?:@&=+$-_.!~*'()#"));
+        Assert.True(KakaoLaunchPages.IsNoisyConsoleLine("warning: Tracking Prevention blocked access to storage for <URL>."));
+        Assert.False(KakaoLaunchPages.IsNoisyConsoleLine("error: Not allowed to launch"));
+    }
 }
