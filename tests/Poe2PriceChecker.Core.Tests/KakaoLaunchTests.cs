@@ -61,6 +61,8 @@ public sealed class KakaoLaunchTests
 
         Assert.Contains("로그인 하시겠습니까", script);
         Assert.Contains(".list_easy li:first-child", script);
+        Assert.Contains("/completed.html", script);
+        Assert.Contains(".btn-start-game", script);
         Assert.DoesNotContain("password", script, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(".value", script, StringComparison.Ordinal);
     }

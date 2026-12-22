@@ -67,6 +67,7 @@ public static class KakaoLaunchPages
     /// - 게임 시작 창의 "로그인 하시겠습니까?" 확인 → "confirm"
     /// - 카카오게임즈 회원 로그인의 "카카오 로그인" 버튼 → "kakao-login"
     /// - 카카오 간편 로그인의 저장된 첫 계정 → "account"
+    /// - 보안 확인 뒤 완료 화면(securitycenter/completed.html)의 게임 시작 버튼 → "game-start"
     /// 누를 것이 아직 안 보이면 "wait", 이 페이지에서 누를 것이 없으면 "none".
     /// 페이지 구조(선택자, 문구)는 공개 런처 POE2-unofficial-launcher의 조사 기록에서 확인한 사실을 바탕으로 새로 작성했다.
     /// </summary>
@@ -74,6 +75,13 @@ public static class KakaoLaunchPages
         (function () {
           var host = location.hostname, path = location.pathname;
           function press(el) { if (!el) { return false; } el.click(); return true; }
+          if (host === 'pubsvc.kakaogames.com' && path.indexOf('/completed.html') >= 0) {
+            var starts = ['.btn-start-game', 'span.btn_g', '.popup__link--confirm'];
+            for (var s = 0; s < starts.length; s++) {
+              if (press(document.querySelector(starts[s]))) { return 'game-start'; }
+            }
+            return 'wait';
+          }
           if (host === 'pubsvc.kakaogames.com') {
             var text = document.body ? document.body.innerText : '';
             if (text.indexOf('로그인이 필요한 서비스') >= 0 || text.indexOf('로그인 하시겠습니까') >= 0) {

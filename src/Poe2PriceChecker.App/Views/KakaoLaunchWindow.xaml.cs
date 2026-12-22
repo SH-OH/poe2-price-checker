@@ -24,7 +24,8 @@ public partial class KakaoLaunchWindow : Window
     private static readonly TimeSpan StarterAppearTimeout = TimeSpan.FromSeconds(20);
 
     /// <summary>스타터가 꺼진 뒤 이 시간 안에 게임이 보이지 않으면 실패로 본다.</summary>
-    private static readonly TimeSpan AfterStarterExitTimeout = TimeSpan.FromSeconds(8);
+    /// 보안 확인용 스타터는 1초쯤 돌고 꺼진 뒤, 완료 화면의 게임 시작 버튼을 누르면 다시 열리므로 여유를 둔다.
+    private static readonly TimeSpan AfterStarterExitTimeout = TimeSpan.FromSeconds(15);
 
     /// <summary>사용자가 할 일이 없는데도 이 시간 안에 진행이 없으면 화면을 펼쳐 보여 준다.</summary>
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(40);
@@ -199,7 +200,14 @@ public partial class KakaoLaunchWindow : Window
             if (action != "wait")
             {
                 Log.Write($"[게임 실행] 대신 누름: {action}");
-                SetStatus("카카오 로그인 중이에요...", "저장된 카카오 계정으로 로그인하고 있어요.");
+                if (action == "game-start")
+                {
+                    SetStatus("게임 시작을 눌렀어요...", "카카오게임즈 스타터가 곧 게임을 켭니다.");
+                }
+                else
+                {
+                    SetStatus("카카오 로그인 중이에요...", "저장된 카카오 계정으로 로그인하고 있어요.");
+                }
                 return true;
             }
 
@@ -389,29 +397,20 @@ public partial class KakaoLaunchWindow : Window
 
         try
         {
-            // 이 프로그램은 게임 키 입력 때문에 관리자 권한으로 돈다. 그대로 넘기면 스타터도 관리자 권한을 물려받는데,
-            // 그러면 스타터가 게임을 켜지 않고 바로 꺼졌다(2026-12-23 기록). 브라우저처럼 보통 권한으로 넘기려고
-            // 윈도우 탐색기(보통 권한으로 이미 떠 있는 것)에게 대신 열게 한다. 스타터가 필요하면 스스로 권한을 묻는다.
+            // 스타터는 바로 연다(관리자 권한을 물려받는다). v1.3.5에서 탐색기를 거쳐 보통 권한으로 열어 봤지만
+            // 권한 확인 창만 늘고 나아지지 않았다. 막힌 곳은 보안 확인 뒤 완료 화면의 게임 시작 버튼으로 보인다.
             var elevated = Native.Elevation.OfCurrentProcess() == true;
-            var how = elevated ? "탐색기를 거쳐 보통 권한으로" : "바로";
-            if (elevated)
+            using (Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true }))
             {
-                var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-                start.ArgumentList.Add(e.Uri);
-                using var _ = Process.Start(start);
-            }
-            else
-            {
-                using var _ = Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
             }
 
             starterOpenedAt = DateTime.Now;
             starterLastSeen = null;
             starterSeenText = null;
             reported = false;
-            Log.Write($"[게임 실행] {scheme} 스타터 실행, {how} (주소 {KakaoLaunchPages.DescribeStarterUri(e.Uri)}, 이 프로그램 관리자 권한: {(elevated ? "예" : "아니오")})");
+            Log.Write($"[게임 실행] {scheme} 스타터 실행 (주소 {KakaoLaunchPages.DescribeStarterUri(e.Uri)}, 이 프로그램 관리자 권한: {(elevated ? "예" : "아니오")})");
             Collapse("게임을 켜는 중이에요...",
-                "카카오게임즈 스타터가 게임을 켜고 있어요. '이 앱이 디바이스를 변경하도록 허용하시겠어요?' 창이 뜨면 '예'를 눌러 주세요. 게임이 뜨면 이 창은 저절로 닫혀요.");
+                "카카오게임즈 스타터가 게임을 켜고 있어요. 게임이 뜨면 이 창은 저절로 닫혀요.");
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
