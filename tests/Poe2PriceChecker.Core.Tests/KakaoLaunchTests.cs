@@ -44,4 +44,13 @@ public sealed class KakaoLaunchTests
     [InlineData("SteamStarter", false)]
     public void RecognizesStarterProcesses(string name, bool expected) =>
         Assert.Equal(expected, Core.Launch.KakaoLaunchPages.IsStarterProcess(name));
+
+    [Fact]
+    public void DescribesStarterUriWithoutValues()
+    {
+        var text = Core.Launch.KakaoLaunchPages.DescribeStarterUri("kakaogamesstarter://launch?game=poe2&token=SECRET123");
+
+        Assert.Equal("kakaogamesstarter:// 52자, 항목 game(4자), token(9자)", text);
+        Assert.DoesNotContain("SECRET", text);
+    }
 }

@@ -112,6 +112,24 @@ public static class KakaoLaunchPages
         return colon > 0 && StarterSchemes.Contains(uri[..colon].ToLowerInvariant());
     }
 
+    /// <summary>
+    /// 기록용으로 스타터 주소의 모양만 적는다. 로그인 값이 들어 있으므로 값은 적지 않고 이름과 길이만 남긴다.
+    /// 예: "kakaogamesstarter:// 433자, 항목 gameCode, token(120자)".
+    /// </summary>
+    public static string DescribeStarterUri(string uri)
+    {
+        var colon = uri.IndexOf(':');
+        var scheme = colon > 0 ? uri[..colon] : "?";
+        var rest = colon > 0 ? uri[(colon + 1)..] : uri;
+        var question = rest.IndexOf('?');
+        var query = question >= 0 ? rest[(question + 1)..] : string.Empty;
+        var parts = query.Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => part.Split('=', 2))
+            .Select(pair => pair.Length == 2 ? $"{pair[0]}({pair[1].Length}자)" : pair[0]);
+        var slashes = rest.StartsWith("//", StringComparison.Ordinal) ? "//" : string.Empty;
+        return $"{scheme}:{slashes} {uri.Length}자, 항목 {(query.Length == 0 ? "없음" : string.Join(", ", parts))}";
+    }
+
     /// <summary>카카오게임즈 스타터 프로세스 이름인지. 예: KakaogamesStarter, DaumGameStarter.</summary>
     public static bool IsStarterProcess(string processName) =>
         processName.Contains("Starter", StringComparison.OrdinalIgnoreCase)

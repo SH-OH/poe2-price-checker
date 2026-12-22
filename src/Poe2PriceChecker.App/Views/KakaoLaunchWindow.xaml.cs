@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using Poe2PriceChecker.Core.Launch;
 
 namespace Poe2PriceChecker.App.Views;
@@ -32,6 +33,8 @@ public partial class KakaoLaunchWindow : Window
     private const int MaxStartRequests = 4;
 
     private readonly string userDataFolder;
+    private readonly List<WebView2> popups = [];
+    private CoreWebView2Environment? environment;
     private readonly DispatcherTimer watchdog = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DateTime opened = DateTime.Now;
     private DateTime? starterOpenedAt;
@@ -52,6 +55,11 @@ public partial class KakaoLaunchWindow : Window
         Closed += (_, _) =>
         {
             watchdog.Stop();
+            foreach (var popup in popups)
+            {
+                popup.Dispose();
+            }
+
             Browser.Dispose();
         };
         watchdog.Tick += (_, _) => OnWatchdog();
@@ -64,7 +72,7 @@ public partial class KakaoLaunchWindow : Window
     {
         try
         {
-            var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
+            environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder);
             await Browser.EnsureCoreWebView2Async(environment);
         }
         catch (WebView2RuntimeNotFoundException)
@@ -84,25 +92,32 @@ public partial class KakaoLaunchWindow : Window
         }
 
         var core = Browser.CoreWebView2;
-        core.Settings.AreDevToolsEnabled = false;
-        core.Settings.IsStatusBarEnabled = false;
-        core.NavigationCompleted += OnNavigationCompleted;
-        core.NewWindowRequested += OnNewWindowRequested;
-        core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
+        Hook(core);
         Log.Write("[게임 실행] 카카오게임즈 공식 사이트 여는 중");
         core.Navigate(KakaoLaunchPages.HomeUrl);
         watchdog.Start();
     }
 
+    /// <summary>화면(본 화면이나 팝업) 하나에 이벤트를 단다.</summary>
+    private void Hook(CoreWebView2 core)
+    {
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.NavigationCompleted += OnNavigationCompleted;
+        core.NewWindowRequested += OnNewWindowRequested;
+        core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
+    }
+
     private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
-        if (finished || Browser.CoreWebView2 is not { } core || !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri))
+        if (finished || sender is not CoreWebView2 core || !Uri.TryCreate(core.Source, UriKind.Absolute, out var uri))
         {
             return;
         }
 
         var page = KakaoLaunchPages.Classify(uri);
-        Log.Write($"[게임 실행] 페이지 {uri.Host}{uri.AbsolutePath} ({page}, {(e.IsSuccess ? "성공" : e.WebErrorStatus.ToString())})");
+        var where = ReferenceEquals(core, Browser.CoreWebView2) ? string.Empty : $" [팝업 {popups.Count}]";
+        Log.Write($"[게임 실행] 페이지{where} {uri.Host}{uri.AbsolutePath} ({page}, {(e.IsSuccess ? "성공" : e.WebErrorStatus.ToString())})");
 
         if (!e.IsSuccess)
         {
@@ -128,7 +143,7 @@ public partial class KakaoLaunchWindow : Window
             case KakaoPage.Security:
                 Expand("카카오게임즈 보안 확인이 필요해요.", "아래 화면의 안내를 따라 주세요. 끝나면 게임을 켭니다.");
                 break;
-            case KakaoPage.Home when starterOpenedAt is null:
+            case KakaoPage.Home when starterOpenedAt is null && ReferenceEquals(core, Browser.CoreWebView2):
                 await RequestStartAsync(core);
                 break;
             case KakaoPage.Other when !expanded:
@@ -181,14 +196,52 @@ public partial class KakaoLaunchWindow : Window
         }
     }
 
-    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    /// <summary>
+    /// 사이트가 새 창을 열 때(GAME START 창, 로그인 창 등). 진짜 팝업으로 열어야 사이트가 원래 창(opener)과
+    /// 주고받는 신호가 이어진다. 같은 화면으로 옮겨 열면 보안 확인 뒤 게임 실행 신호가 끊길 수 있다.
+    /// 팝업은 이 창 안에 겹쳐 보여 주고, 사이트가 닫으면 없앤다.
+    /// </summary>
+    private async void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        // 새 창(로그인 팝업 등)은 같은 화면에서 연다.
-        e.Handled = true;
-        if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || environment is null)
         {
+            e.Handled = true;
+            return;
+        }
+
+        var deferral = e.GetDeferral();
+        try
+        {
+            var popup = new WebView2();
+            BrowserLayers.Children.Add(popup);
+            popups.Add(popup);
+            await popup.EnsureCoreWebView2Async(environment);
+            var core = popup.CoreWebView2;
+            Hook(core);
+            core.WindowCloseRequested += (_, _) => ClosePopup(popup);
+            e.NewWindow = core;
+            e.Handled = true;
+            Log.Write($"[게임 실행] 팝업 열림: {uri.Host}{uri.AbsolutePath}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or ArgumentException)
+        {
+            // 팝업을 못 만들면 예전처럼 같은 화면에서 연다.
+            Log.Write($"[게임 실행] 팝업을 만들지 못해 같은 화면에서 엶: {ex.Message}");
+            e.Handled = true;
             Browser.CoreWebView2?.Navigate(e.Uri);
         }
+        finally
+        {
+            deferral.Complete();
+        }
+    }
+
+    private void ClosePopup(WebView2 popup)
+    {
+        Log.Write("[게임 실행] 팝업 닫힘");
+        popups.Remove(popup);
+        BrowserLayers.Children.Remove(popup);
+        popup.Dispose();
     }
 
     private void OnLaunchingExternalUriScheme(object? sender, CoreWebView2LaunchingExternalUriSchemeEventArgs e)
@@ -209,7 +262,7 @@ public partial class KakaoLaunchWindow : Window
             starterLastSeen = null;
             starterSeenText = null;
             reported = false;
-            Log.Write($"[게임 실행] {scheme} 스타터 실행 (주소 {e.Uri.Length}자, 이 프로그램 관리자 권한: {(Native.Elevation.OfCurrentProcess() == true ? "예" : "아니오")})");
+            Log.Write($"[게임 실행] {scheme} 스타터 실행 (주소 {KakaoLaunchPages.DescribeStarterUri(e.Uri)}, 이 프로그램 관리자 권한: {(Native.Elevation.OfCurrentProcess() == true ? "예" : "아니오")})");
             Collapse("게임을 켜는 중이에요...", "카카오게임즈 스타터가 게임을 켜고 있어요. 게임이 뜨면 이 창은 저절로 닫혀요.");
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)

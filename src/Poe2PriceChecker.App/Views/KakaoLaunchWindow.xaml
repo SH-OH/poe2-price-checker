@@ -31,8 +31,11 @@
     </Border>
 
     <!-- 카카오게임즈 공식 사이트. 로그인이나 보안 확인처럼 직접 해야 할 일이 있을 때만 펼친다. -->
+    <!-- 사이트가 새 창(팝업)을 열면 같은 자리 위에 겹쳐 보여 준다. 팝업이 닫히면 원래 화면으로 돌아온다. -->
     <Border x:Name="BrowserArea" Height="0" Background="White">
-      <wv2:WebView2 x:Name="Browser" />
+      <Grid x:Name="BrowserLayers">
+        <wv2:WebView2 x:Name="Browser" />
+      </Grid>
     </Border>
   </DockPanel>
 </Window>
