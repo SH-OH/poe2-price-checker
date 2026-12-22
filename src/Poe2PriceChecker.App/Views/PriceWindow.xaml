@@ -1,4 +1,5 @@
 <Window x:Class="Poe2PriceChecker.App.Views.PriceWindow"
+        Icon="pack://application:,,,/Assets/app.ico"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="POE2 시세"

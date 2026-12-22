@@ -10,6 +10,8 @@
     <AssemblyName>Poe2PriceChecker</AssemblyName>
     <RootNamespace>Poe2PriceChecker.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 실행 파일 아이콘. tools/make_icon.py 로 다시 만들 수 있다. -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <!-- WPF 앱이라 DPI 설정은 manifest(PerMonitorV2)로 한다. 트레이 아이콘용 WinForms 경고는 끈다. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
@@ -18,6 +20,12 @@
     <!-- WPF와 WinForms 이름이 겹치지 않도록 WinForms 전역 using은 뺀다. 트레이 아이콘에만 WinForms를 쓴다. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 트레이 아이콘은 내장 리소스로, 창 아이콘은 WPF 리소스로 읽는다. -->
+    <EmbeddedResource Include="Assets\app.ico" LogicalName="Poe2PriceChecker.app.ico" />
+    <Resource Include="Assets\app.ico" />
   </ItemGroup>
 
   <ItemGroup>

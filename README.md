@@ -128,5 +128,6 @@ dotnet build src/Poe2PriceChecker.App             # 빌드는 어느 OS에서나
 - `src/Poe2PriceChecker.Core`: 아이템 텍스트 읽기, 거래소 옵션 맞추기, 검색 요청, 요청 제한, poe.ninja (운영체제와 무관)
 - `src/Poe2PriceChecker.App`: WPF 트레이 앱, 전역 단축키, 시세 창, 화폐 시세표 창, 설정 창. 색과 버튼 모양은 `App.xaml`에 모아 두었다(Sidekick처럼 어두운 돌색 바탕, 보라색 강조, 아이템 희귀도 색).
 - `tests/Poe2PriceChecker.Core.Tests`: 단위 테스트
+- `tools/make_icon.py`: 앱 아이콘(`src/Poe2PriceChecker.App/Assets/app.ico`)을 만드는 스크립트. 어두운 바탕에 보라색 돋보기, 그 안에 금빛 오브. `python3 tools/make_icon.py <출력 폴더>` (Pillow 필요)
 
 참고한 오픈소스와 가져온 자료는 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)에 있다.

@@ -78,12 +78,21 @@ public partial class App : Application
 
         tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = LoadTrayIcon(),
             Text = "POE2 시세 확인",
             ContextMenuStrip = menu,
             Visible = true,
         };
         tray.DoubleClick += (_, _) => OpenSettings();
+    }
+
+    /// <summary>프로그램 아이콘(돋보기 속 금빛 오브)을 트레이 크기로 읽는다. 없으면 윈도우 기본 아이콘.</summary>
+    private static System.Drawing.Icon LoadTrayIcon()
+    {
+        using var stream = typeof(App).Assembly.GetManifestResourceStream("Poe2PriceChecker.app.ico");
+        return stream is null
+            ? System.Drawing.SystemIcons.Application
+            : new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
     }
 
     private void RegisterHotkey()
