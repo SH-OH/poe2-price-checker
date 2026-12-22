@@ -53,7 +53,13 @@ public sealed class PriceCheckResult
 public sealed record InstantPrice(NinjaReference? Reference, string? ReferenceCurrencyName, PriceCheckResult? Cached);
 
 /// <summary>클립보드 텍스트를 받아 검색 계획을 세우고 거래소에서 시세를 가져온다.</summary>
-public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, NinjaPriceClient? ninja = null, TimeProvider? clock = null)
+/// <remarks>kakaoPrices가 있으면 카카오 서버에서 확인한 화폐 시세를 화폐 시세표용으로 모아 둔다(요청을 더 하지 않는다).</remarks>
+public sealed class PriceCheckService(
+    TradeApiClient api,
+    TradeDataStore store,
+    NinjaPriceClient? ninja = null,
+    TimeProvider? clock = null,
+    KakaoPriceBook? kakaoPrices = null)
 {
     public const int ListingsToShow = 10;
 
@@ -112,31 +118,11 @@ public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, 
         if (plan.Mode == PriceCheckMode.Exchange)
         {
             var response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken);
-            var listings = new List<PriceListing>();
-            foreach (var entry in response.GetResults())
+            var listings = ExchangeListings(response, catalog, ListingsToShow);
+            if (kakaoPrices is not null && api.Server.Server == GameServer.Kakao
+                && plan.ExchangeWant is { } want && kakaoPrices.Estimate(listings) is { } estimate)
             {
-                var listing = entry.Listing;
-                var offer = listing?.Offers.FirstOrDefault();
-                if (offer?.Exchange?.Currency is not { } currency || offer.Item is null)
-                {
-                    continue;
-                }
-
-                listings.Add(new PriceListing(
-                    offer.Exchange.Amount,
-                    currency,
-                    catalog.CurrencyName(currency),
-                    listing!.Account?.LastCharacterName ?? listing.Account?.Name,
-                    listing.Account?.Online is not null,
-                    listing.Account?.Online?.Status == "afk",
-                    listing.Indexed,
-                    offer.Item.Amount,
-                    offer.Item.Stock));
-
-                if (listings.Count >= ListingsToShow)
-                {
-                    break;
-                }
+                kakaoPrices.Record(want.Id, estimate.Value, KakaoPriceBook.FromCheck, estimate.SampleSize);
             }
 
             result = new PriceCheckResult
@@ -192,6 +178,39 @@ public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, 
         }
 
         return final;
+    }
+
+    /// <summary>화폐 교환 응답을 싼 순서의 매물 목록으로 바꾼다.</summary>
+    public static List<PriceListing> ExchangeListings(ExchangeResponse response, TradeCatalog catalog, int max)
+    {
+        var listings = new List<PriceListing>();
+        foreach (var entry in response.GetResults())
+        {
+            var listing = entry.Listing;
+            var offer = listing?.Offers.FirstOrDefault();
+            if (offer?.Exchange?.Currency is not { } currency || offer.Item is null)
+            {
+                continue;
+            }
+
+            listings.Add(new PriceListing(
+                offer.Exchange.Amount,
+                currency,
+                catalog.CurrencyName(currency),
+                listing!.Account?.LastCharacterName ?? listing.Account?.Name,
+                listing.Account?.Online is not null,
+                listing.Account?.Online?.Status == "afk",
+                listing.Indexed,
+                offer.Item.Amount,
+                offer.Item.Stock));
+
+            if (listings.Count >= max)
+            {
+                break;
+            }
+        }
+
+        return listings;
     }
 
     /// <summary>화폐 id를 화면에 보일 이름으로 바꾼다. 예: exalted → 엑잘티드 오브.</summary>

@@ -72,15 +72,17 @@ public partial class CurrencyTableWindow : Window
     /// <summary>사용자가 정렬을 바꿨을 때. (열 이름, 내림차순 여부)</summary>
     public event Action<string, bool>? SortChanged;
 
-    /// <summary>표 내용을 바꾼다. names는 거래소 화폐 id → 한글 이름(카카오) 또는 영어 이름이다.</summary>
-    public void SetRows(IReadOnlyList<CurrencyRow> source, Func<string, string> names, DateTimeOffset? fetchedAt, string? league, bool kakao, bool loading)
+    /// <summary>"카카오 서버" / "해외 서버"를 눌렀을 때. kakao가 true면 카카오.</summary>
+    public event Action<bool>? SourceChanged;
+
+    /// <summary>"카카오 시세 받기"를 눌렀을 때.</summary>
+    public event Action? CollectRequested;
+
+    /// <summary>표 내용을 바꾼다.</summary>
+    public void SetContent(TableContent content)
     {
         rows.Clear();
-        foreach (var row in source)
-        {
-            var name = names(row.Id);
-            rows.Add(new Row(row, string.IsNullOrWhiteSpace(name) || name == row.Id ? row.EnglishName : name, TypeLabel(row.Type)));
-        }
+        rows.AddRange(content.Rows);
 
         var selected = TypeCombo.SelectedItem as string ?? AllTypes;
         TypeCombo.Items.Clear();
@@ -93,29 +95,56 @@ public partial class CurrencyTableWindow : Window
         TypeCombo.SelectedItem = TypeCombo.Items.Contains(selected) ? selected : AllTypes;
         view.Refresh();
 
-        KakaoNotice.Visibility = kakao ? Visibility.Visible : Visibility.Collapsed;
-        var age = fetchedAt is { } at ? Age(DateTimeOffset.Now - at) : null;
-        SourceText.Text = (age is null ? "poe.ninja 해외 서버 평균" : $"poe.ninja 해외 서버 평균 · {age} 기준")
-            + (league is null ? string.Empty : $" · {league}")
-            + (loading ? " · 새 시세 받는 중..." : string.Empty);
+        SourcePanel.Visibility = content.ShowSourceToggle ? Visibility.Visible : Visibility.Collapsed;
+        CollectButton.Visibility = content.KakaoMode ? Visibility.Visible : Visibility.Collapsed;
+        KakaoInfo.Visibility = content.KakaoMode ? Visibility.Visible : Visibility.Collapsed;
+        KakaoNotice.Visibility = content.InternationalNotice ? Visibility.Visible : Visibility.Collapsed;
+        MarkSource(content.KakaoMode);
+        LastColumn.Header = content.LastColumnHeader;
+        SourceText.Text = content.SourceText;
         UpdateFooter();
 
-        if (rows.Count == 0)
-        {
-            EmptyText.Text = loading
-                ? "시세표를 받는 중입니다. 잠시만 기다려 주세요."
-                : $"시세표를 받지 못했습니다. 인터넷 연결을 확인하거나, poe.ninja에 이 리그({league})의 시세가 있는지 확인해 주세요.";
-            EmptyText.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            EmptyText.Visibility = Visibility.Collapsed;
-        }
+        EmptyText.Text = content.EmptyText;
+        EmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    /// <summary>"카카오 시세 받기" 진행 상황을 보여 준다. status가 null이면 숨긴다.</summary>
+    public void SetCollectState(bool running, string? status)
+    {
+        CollectButton.IsEnabled = !running;
+        CollectButton.Content = running ? "받는 중..." : "카카오 시세 받기";
+        CollectStatus.Text = status ?? string.Empty;
+        CollectStatus.Visibility = status is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void MarkSource(bool kakao)
+    {
+        var accent = (Brush)FindResource("Accent");
+        var plain = (Brush)FindResource("PanelRaised");
+        KakaoSourceButton.Background = kakao ? accent : plain;
+        InternationalSourceButton.Background = kakao ? plain : accent;
+    }
+
+    private void OnKakaoSourceClick(object sender, RoutedEventArgs e) => SourceChanged?.Invoke(true);
+
+    private void OnInternationalSourceClick(object sender, RoutedEventArgs e) => SourceChanged?.Invoke(false);
+
+    private void OnCollectClick(object sender, RoutedEventArgs e) => CollectRequested?.Invoke();
+
+    /// <summary>poe.ninja 종류 이름(또는 거래소 분류 id)을 화면용 한글로.</summary>
+    public static string TypeLabel(string type) => TypeLabels.TryGetValue(type, out var label) ? label : "화폐";
+
+    public static string Age(TimeSpan age) => age.TotalMinutes switch
+    {
+        < 1 => "방금",
+        < 60 => $"{(int)age.TotalMinutes}분 전",
+        < 60 * 24 => $"{(int)age.TotalHours}시간 전",
+        _ => $"{(int)age.TotalDays}일 전",
+    };
 
     private void UpdateFooter()
     {
-        FooterText.Text = $"{view.Count}개 표시 / 전체 {rows.Count}개 · 열 제목을 누르면 정렬 · 엑잘티드·디바인은 1개 가격 · 7일 변동은 지난 일주일 사이 가격 변화 · Esc로 닫기";
+        FooterText.Text = $"{view.Count}개 표시 / 전체 {rows.Count}개 · 열 제목을 누르면 정렬 · 엑잘티드·디바인은 1개 가격 · Esc로 닫기";
     }
 
     private bool Matches(object item)
@@ -200,15 +229,8 @@ public partial class CurrencyTableWindow : Window
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
-    private static string TypeLabel(string type) => TypeLabels.TryGetValue(type, out var label) ? label : type;
-
-    private static string Age(TimeSpan age) => age.TotalMinutes switch
-    {
-        < 1 => "방금",
-        < 60 => $"{(int)age.TotalMinutes}분 전",
-        < 60 * 24 => $"{(int)age.TotalHours}시간 전",
-        _ => $"{(int)age.TotalDays}일 전",
-    };
+    /// <summary>마지막 열 한 칸. Tone: 1 오름(초록), -1 내림(빨강), 0 보통.</summary>
+    public sealed record LastCell(string Text, double Sort, int Tone, string? Tip);
 
     private static Brush Freeze(SolidColorBrush brush)
     {
@@ -217,30 +239,40 @@ public partial class CurrencyTableWindow : Window
     }
 
     /// <summary>표 한 줄. 정렬 키(Name, TypeLabel, Exalted, Divine, ChangeSort)는 SortKeys와 같아야 한다.</summary>
-    public sealed class Row(CurrencyRow source, string name, string typeLabel)
+    /// <param name="Extra">마지막 열. 해외 서버는 7일 변동(%), 카카오 서버는 받은 때.</param>
+    public sealed class Row(string name, string englishName, string typeLabel, string? iconPath, double exalted, double? divine, LastCell extra)
     {
         private ImageSource? icon;
         private bool iconLoaded;
 
         public string Name { get; } = name;
-        public string EnglishName { get; } = source.EnglishName;
+        public string EnglishName { get; } = englishName;
         public string TypeLabel { get; } = typeLabel;
-        public double Exalted { get; } = source.ExaltedValue;
-        public double Divine { get; } = source.DivineValue;
-        public double ChangeSort { get; } = source.Change ?? 0;
+        public double Exalted { get; } = exalted;
+        public double Divine { get; } = divine ?? 0;
+        public double ChangeSort { get; } = extra.Sort;
         public string ExaltedText => Format(Exalted);
-        public string DivineText => Format(Divine);
+        public string DivineText => divine is { } value ? Format(value) : "-";
+        public string ChangeText { get; } = extra.Text;
+        public string? ChangeTip { get; } = extra.Tip;
 
-        public string ChangeText => source.Change is { } change
-            ? (change > 0 ? "+" : string.Empty) + change.ToString("0.#", CultureInfo.InvariantCulture) + "%"
-            : "-";
-
-        public Brush ChangeBrush => source.Change switch
+        public Brush ChangeBrush { get; } = extra.Tone switch
         {
-            > 0.5 => UpBrush,
-            < -0.5 => DownBrush,
+            > 0 => UpBrush,
+            < 0 => DownBrush,
             _ => FlatBrush,
         };
+
+        /// <summary>해외 서버(poe.ninja) 한 줄.</summary>
+        public static Row International(CurrencyRow source, string name)
+        {
+            var text = source.Change is { } change
+                ? (change > 0 ? "+" : string.Empty) + change.ToString("0.#", CultureInfo.InvariantCulture) + "%"
+                : "-";
+            var tone = source.Change switch { > 0.5 => 1, < -0.5 => -1, _ => 0 };
+            return new Row(name, source.EnglishName, CurrencyTableWindow.TypeLabel(source.Type), source.Icon,
+                source.ExaltedValue, source.DivineValue, new LastCell(text, source.Change ?? 0, tone, "지난 7일 사이 가격 변화"));
+        }
 
         /// <summary>아이콘은 처음 화면에 보일 때 받는다. 실패하면 비워 둔다.</summary>
         public ImageSource? Icon
@@ -250,7 +282,7 @@ public partial class CurrencyTableWindow : Window
                 if (!iconLoaded)
                 {
                     iconLoaded = true;
-                    icon = LoadIcon(source.Icon);
+                    icon = LoadIcon(iconPath);
                 }
 
                 return icon;
@@ -298,3 +330,16 @@ public partial class CurrencyTableWindow : Window
         };
     }
 }
+
+/// <summary>시세표 창에 보여 줄 내용.</summary>
+/// <param name="KakaoMode">카카오 서버 시세를 보고 있는지 ("카카오 시세 받기" 버튼과 안내가 보인다).</param>
+/// <param name="ShowSourceToggle">카카오 서버/해외 서버 고르기를 보여 줄지 (카카오 서버 설정일 때만).</param>
+/// <param name="InternationalNotice">"카카오 서버 시세가 아닙니다" 경고를 보여 줄지.</param>
+public sealed record TableContent(
+    IReadOnlyList<CurrencyTableWindow.Row> Rows,
+    string SourceText,
+    bool KakaoMode,
+    bool ShowSourceToggle,
+    bool InternationalNotice,
+    string EmptyText,
+    string LastColumnHeader);

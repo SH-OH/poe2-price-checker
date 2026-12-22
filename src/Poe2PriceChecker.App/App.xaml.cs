@@ -48,7 +48,7 @@ public partial class App : Application
 
         settings = SettingsStore.Load();
         hotkeys = new HotkeyManager();
-        controller = new PriceCheckController(hotkeys, SaveTableSort);
+        controller = new PriceCheckController(hotkeys, UpdateSettings);
         controller.Apply(settings);
         CreateTray();
 
@@ -132,18 +132,17 @@ public partial class App : Application
         }
     }
 
-    /// <summary>시세표에서 바꾼 정렬을 설정 파일에 저장해 다음에 열 때 그대로 보여 준다.</summary>
-    private void SaveTableSort(string key, bool descending)
+    /// <summary>시세표에서 바꾼 정렬, 고른 서버를 설정 파일에 저장해 다음에 열 때 그대로 보여 준다.</summary>
+    private void UpdateSettings(Action<AppSettings> change)
     {
-        settings.CurrencyTableSort = key;
-        settings.CurrencyTableDescending = descending;
+        change(settings);
         try
         {
             SettingsStore.Save(settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Log.Write($"[시세표] 정렬 저장 실패: {ex.Message}");
+            Log.Write($"[설정] 저장 실패: {ex.Message}");
         }
     }
 

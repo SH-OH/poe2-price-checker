@@ -141,6 +141,9 @@ public sealed class TradeCatalog
     public ExchangeItem? FindExchangeItem(string text) => exchangeByText.GetValueOrDefault(text.Trim());
 
     /// <summary>"exalted" 같은 화폐 id를 "엑잘티드 오브"처럼 화면용 이름으로 바꾼다.</summary>
+    /// <summary>거래소 화폐 id로 환전 아이템을 찾는다. 없으면 null.</summary>
+    public ExchangeItem? FindExchangeById(string id) => exchangeById.GetValueOrDefault(id);
+
     public string CurrencyName(string id) => exchangeById.TryGetValue(id, out var item) ? item.Text : id;
 
     private void LoadStats(string json)
