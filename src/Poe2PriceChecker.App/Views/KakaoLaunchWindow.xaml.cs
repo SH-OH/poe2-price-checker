@@ -185,7 +185,7 @@ public partial class KakaoLaunchWindow : Window
             string result;
             try
             {
-                result = await core.ExecuteScriptAsync(KakaoLaunchPages.AutoLoginScript);
+                result = await RunAsUserAsync(core, KakaoLaunchPages.AutoLoginScript);
             }
             catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException)
             {
@@ -239,7 +239,7 @@ public partial class KakaoLaunchWindow : Window
             string action;
             try
             {
-                action = (await core.ExecuteScriptAsync(KakaoLaunchPages.SecurityScript)).Trim('"');
+                action = (await RunAsUserAsync(core, KakaoLaunchPages.SecurityScript)).Trim('"');
             }
             catch (Exception ex) when (ex is InvalidOperationException or COMException)
             {
@@ -286,6 +286,35 @@ public partial class KakaoLaunchWindow : Window
         }
     }
 
+    /// <summary>
+    /// 버튼을 누르는 스크립트를 "사용자가 누른 것"으로 돌린다. 브라우저 엔진은 사용자가 누르지 않은 스크립트가
+    /// 외부 프로그램(스타터)을 두 번째로 여는 것을 조용히 막는다(2026-12-23 기록: 보안 확인 뒤 게임 시작 버튼을
+    /// 눌렀지만 스타터가 다시 열리지 않음). 개발자 도구 명령(Runtime.evaluate, userGesture)으로 돌리면 사용자가
+    /// 누른 것처럼 취급된다. 이 명령을 쓸 수 없으면 보통 스크립트로 돌린다. 돌려주는 값은 스크립트의 글자 결과다.
+    /// </summary>
+    private static async Task<string> RunAsUserAsync(CoreWebView2 core, string script)
+    {
+        try
+        {
+            var request = System.Text.Json.JsonSerializer.Serialize(new { expression = script, userGesture = true, returnByValue = true });
+            var reply = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", request);
+            using var document = System.Text.Json.JsonDocument.Parse(reply);
+            if (document.RootElement.TryGetProperty("result", out var result)
+                && result.TryGetProperty("value", out var value)
+                && value.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                return value.GetString() ?? string.Empty;
+            }
+
+            return string.Empty;
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or System.Text.Json.JsonException)
+        {
+            Log.Write($"[게임 실행] 사용자 입력으로 돌리지 못해 보통 스크립트로 돌림: {ex.Message}");
+            return (await core.ExecuteScriptAsync(script)).Trim('"');
+        }
+    }
+
     private static async Task<string> ButtonsAsync(CoreWebView2 core)
     {
         try
@@ -319,7 +348,7 @@ public partial class KakaoLaunchWindow : Window
         {
             for (var attempt = 0; attempt < 8 && !finished; attempt++)
             {
-                var result = await core.ExecuteScriptAsync(KakaoLaunchPages.StartScript);
+                var result = await RunAsUserAsync(core, KakaoLaunchPages.StartScript);
                 Log.Write($"[게임 실행] GAME START 시도 {startRequests}-{attempt + 1}: {result}");
                 if (result.Contains("launch", StringComparison.Ordinal) || result.Contains("click", StringComparison.Ordinal))
                 {
