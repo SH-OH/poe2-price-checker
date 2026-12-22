@@ -155,6 +155,34 @@ public sealed class NinjaPriceClient : IDisposable
             : null;
     }
 
+    /// <summary>
+    /// 화폐 1개가 엑잘티드 오브 몇 개인지. 매물 가격을 한 화폐로 바꿀 때 쓴다. 시세표에 없으면 null.
+    /// </summary>
+    public double? ExaltedPerUnit(string currencyId)
+    {
+        var current = table;
+        if (current is null || !current.Rates.TryGetValue("exalted", out var exaltedPerDivine) || exaltedPerDivine <= 0)
+        {
+            return currencyId == "exalted" ? 1 : null;
+        }
+
+        if (currencyId == "exalted")
+        {
+            return 1;
+        }
+
+        if (currencyId == "divine")
+        {
+            return exaltedPerDivine;
+        }
+
+        return current.Types.TryGetValue("Currency", out var currencies)
+               && currencies.TryGetValue(currencyId, out var entry)
+               && entry.CurrencyId == "divine"
+            ? entry.Value * exaltedPerDivine
+            : null;
+    }
+
     /// <summary>시세표가 없거나 30분이 지났으면 뒤에서 새로 받는다. 이미 받는 중이면 아무것도 하지 않는다.</summary>
     public void RefreshInBackgroundIfStale()
     {

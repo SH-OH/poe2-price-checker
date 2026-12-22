@@ -19,12 +19,21 @@ public sealed class AppSettings
     /// <summary>희귀·마법 아이템도 바로 검색할지. 끄면 조건을 먼저 보여 주고 Enter로 검색한다.</summary>
     public bool AutoSearchRareAndMagic { get; set; }
 
+    /// <summary>시세 창 위치. Inventory: 인벤토리(오른쪽 패널) 왼쪽 가장자리에 붙인다. Cursor: 마우스 옆.</summary>
+    public PopupPosition PopupPosition { get; set; } = PopupPosition.Inventory;
+
     /// <summary>거래소에 보내는 User-Agent에 넣을 연락처(선택). GGG 정책이 연락처를 권한다.</summary>
     public string? Contact { get; set; }
 
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
     public PriceCheckOptions ToOptions() => new(League ?? "Standard", ListingStatus, Math.Clamp(StatMinPercent, 1, 100));
+}
+
+public enum PopupPosition
+{
+    Inventory,
+    Cursor,
 }
 
 internal static class AppPaths

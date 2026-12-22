@@ -52,7 +52,8 @@ public static class PriceCheckPlanner
                 Category = category,
                 RarityOption = "unique",
                 Stats = stats,
-                UnmatchedMods = unmatched,
+                // 고유 아이템은 이름으로 찾으므로, 옵션으로 못 바꾼 줄(대개 배경 이야기 글)은 보여 주지 않는다.
+                UnmatchedMods = [],
             };
         }
 

@@ -93,8 +93,9 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         busy = true;
         try
         {
+            var gameHandle = NativeMethods.GetForegroundWindow();
             var copy = await ItemCopier.CopyHoveredItemAsync();
-            var popup = ShowWindowNearCursor();
+            var popup = ShowWindow(gameHandle);
             UnregisterEnter();
             if (copy.Text is not { } text)
             {
@@ -183,7 +184,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         }
     }
 
-    private PriceWindow ShowWindowNearCursor()
+    private PriceWindow ShowWindow(IntPtr gameHandle)
     {
         if (window is null || !window.IsLoaded)
         {
@@ -214,7 +215,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
             };
         }
 
-        PlaceNearCursor(window);
+        Place(window, gameHandle);
         if (!window.IsVisible)
         {
             window.Show();
@@ -224,26 +225,77 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys) : IDisposable
         return window;
     }
 
-    private void PlaceNearCursor(Window popup)
+    /// <summary>
+    /// 게임 화면에서 인벤토리는 오른쪽, 창고는 왼쪽 패널에 뜬다. 패널 너비는 게임 화면 높이에 비례한다
+    /// (800x600에서 370px, Exiled Exchange 2와 같은 계산). 마우스가 인벤토리 위면 패널 왼쪽 가장자리에,
+    /// 창고 위면 오른쪽 가장자리에 붙인다. 그 밖이거나 설정이 "커서 옆"이면 마우스 옆에 띄운다.
+    /// </summary>
+    private void Place(PriceWindow popup, IntPtr gameHandle)
     {
+        const double PanelWidthPerHeight = 370.0 / 600.0;
         NativeMethods.GetCursorPos(out var cursor);
-        var screen = Forms.Screen.FromPoint(new System.Drawing.Point(cursor.X, cursor.Y)).WorkingArea;
         var toDip = hotkeys.Source.CompositionTarget.TransformFromDevice;
         var point = toDip.Transform(new Point(cursor.X, cursor.Y));
-        var topLeft = toDip.Transform(new Point(screen.Left, screen.Top));
-        var bottomRight = toDip.Transform(new Point(screen.Right, screen.Bottom));
-
         var width = popup.Width;
-        var height = double.IsNaN(popup.ActualHeight) || popup.ActualHeight < 100 ? 360 : popup.ActualHeight;
-        var left = point.X + 24;
-        if (left + width > bottomRight.X)
+        var height = double.IsNaN(popup.ActualHeight) || popup.ActualHeight < 100 ? 420 : popup.ActualHeight;
+
+        if (settings.PopupPosition == PopupPosition.Inventory && TryGetGameArea(gameHandle, out var game))
         {
-            left = point.X - width - 24;
+            var topLeft = toDip.Transform(new Point(game.Left, game.Top));
+            var bottomRight = toDip.Transform(new Point(game.Right, game.Bottom));
+            var panel = (bottomRight.Y - topLeft.Y) * PanelWidthPerHeight;
+            double? left = point.X >= bottomRight.X - panel ? bottomRight.X - panel - width
+                : point.X <= topLeft.X + panel ? topLeft.X + panel
+                : null;
+
+            if (left is { } dockedLeft)
+            {
+                popup.Left = Math.Max(topLeft.X, dockedLeft);
+                popup.TopLimit = topLeft.Y;
+                popup.BottomLimit = bottomRight.Y;
+                popup.Top = Math.Max(topLeft.Y, Math.Min(point.Y - 60, bottomRight.Y - height));
+                return;
+            }
         }
 
-        var top = Math.Min(point.Y - 40, bottomRight.Y - height);
-        popup.Left = Math.Max(topLeft.X, left);
-        popup.Top = Math.Max(topLeft.Y, top);
+        var screen = Forms.Screen.FromPoint(new System.Drawing.Point(cursor.X, cursor.Y)).WorkingArea;
+        var screenTopLeft = toDip.Transform(new Point(screen.Left, screen.Top));
+        var screenBottomRight = toDip.Transform(new Point(screen.Right, screen.Bottom));
+        var nearLeft = point.X + 24;
+        if (nearLeft + width > screenBottomRight.X)
+        {
+            nearLeft = point.X - width - 24;
+        }
+
+        popup.Left = Math.Max(screenTopLeft.X, nearLeft);
+        popup.TopLimit = screenTopLeft.Y;
+        popup.BottomLimit = screenBottomRight.Y;
+        popup.Top = Math.Max(screenTopLeft.Y, Math.Min(point.Y - 40, screenBottomRight.Y - height));
+    }
+
+    /// <summary>게임 창의 화면 안쪽(제목 표시줄 제외) 영역을 화면 좌표(픽셀)로 구한다.</summary>
+    private static bool TryGetGameArea(IntPtr handle, out NativeMethods.RECT area)
+    {
+        area = default;
+        if (handle == IntPtr.Zero || !GameWindow.IsGameWindow(handle) || !NativeMethods.GetClientRect(handle, out var client))
+        {
+            return false;
+        }
+
+        var origin = new NativeMethods.POINT();
+        if (!NativeMethods.ClientToScreen(handle, ref origin) || client.Right <= 0 || client.Bottom <= 0)
+        {
+            return false;
+        }
+
+        area = new NativeMethods.RECT
+        {
+            Left = origin.X,
+            Top = origin.Y,
+            Right = origin.X + client.Right,
+            Bottom = origin.Y + client.Bottom,
+        };
+        return true;
     }
 
     private void RegisterEscape()

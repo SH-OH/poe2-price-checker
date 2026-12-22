@@ -31,6 +31,22 @@ public sealed class PriceCheckResult
 
     /// <summary>최근 같은 검색 결과를 다시 쓴 경우, 그 검색을 한 시각.</summary>
     public DateTimeOffset? CachedAt { get; init; }
+
+    /// <summary>검색한 매물 종류(securable, online, any).</summary>
+    public string Status { get; init; } = ListingStatus.Securable;
+
+    /// <summary>"보통 얼마"와 "가장 싼 매물" 결론. 매물이 없으면 null.</summary>
+    public PriceSummary? Summary { get; init; }
+
+    /// <summary>Summary의 보통 가격 화폐 이름.</summary>
+    public string? SummaryCurrencyName { get; init; }
+
+    /// <summary>
+    /// 거래소는 찾은 매물이 아주 많으면 10,000에서 세기를 멈춘다. 그래서 10,000은 "10,000개 이상"이다.
+    /// </summary>
+    public const int TotalCap = 10_000;
+
+    public bool TotalIsCapped => Total >= TotalCap;
 }
 
 /// <summary>단축키를 누르자마자 보여 줄 수 있는 것. 시세표 가격과 최근 같은 검색 결과.</summary>
@@ -156,6 +172,7 @@ public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, 
             };
         }
 
+        var summary = PriceSummary.From(result.Listings, ninja is not null && api.Server.HasPoeNinja ? ninja.ExaltedPerUnit : null);
         var final = new PriceCheckResult
         {
             Mode = result.Mode,
@@ -164,6 +181,9 @@ public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, 
             TradePage = result.TradePage,
             Reference = reference,
             ReferenceCurrencyName = reference is null ? null : catalog.CurrencyName(reference.CurrencyId),
+            Status = plan.Mode == PriceCheckMode.Exchange ? ListingStatus.Online : plan.Status,
+            Summary = summary,
+            SummaryCurrencyName = summary is null ? null : catalog.CurrencyName(summary.TypicalCurrencyId),
         };
 
         lock (resultsGate)
@@ -173,6 +193,10 @@ public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, 
 
         return final;
     }
+
+    /// <summary>화폐 id를 화면에 보일 이름으로 바꾼다. 예: exalted → 엑잘티드 오브.</summary>
+    public async Task<string> CurrencyNameAsync(string currencyId, CancellationToken cancellationToken = default) =>
+        (await store.GetCatalogAsync(cancellationToken: cancellationToken)).CurrencyName(currencyId);
 
     /// <summary>시세표에서 이 아이템의 가격을 찾는다. 해외 서버의 화폐류, 고유 아이템만 있다.</summary>
     public NinjaReference? FindReference(PriceCheckPlan plan)
@@ -240,6 +264,9 @@ public sealed class PriceCheckService(TradeApiClient api, TradeDataStore store, 
                 Reference = entry.Result.Reference,
                 ReferenceCurrencyName = entry.Result.ReferenceCurrencyName,
                 CachedAt = entry.At,
+                Status = entry.Result.Status,
+                Summary = entry.Result.Summary,
+                SummaryCurrencyName = entry.Result.SummaryCurrencyName,
             };
         }
     }

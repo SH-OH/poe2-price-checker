@@ -3,18 +3,29 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Pricing;
 
 namespace Poe2PriceChecker.App.Views;
 
-/// <summary>커서 옆에 뜨는 시세 창.</summary>
+/// <summary>
+/// 시세 창. 맨 위에 "예상 시세" 결론을 크게 보여 주고, 그 아래에 근거가 되는 매물 목록과 검색 조건을 둔다.
+/// 처음 쓰는 사람도 읽을 수 있게 숫자마다 무슨 뜻인지 한 줄씩 붙인다.
+/// </summary>
 public partial class PriceWindow : Window
 {
+    private static readonly Brush ValueBrush = Brush("#FFE0C48A");
+    private static readonly Brush PlainBrush = Brush("#FFE8E6E3");
+
     private readonly List<(StatFilter Filter, CheckBox Check, TextBox Min)> statControls = [];
+    private readonly DispatcherTimer searchTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private PriceCheckPlan? plan;
     private Uri? tradePage;
     private bool showingResult;
+    private DateTime searchStarted;
 
     public PriceWindow()
     {
@@ -27,7 +38,17 @@ public partial class PriceWindow : Window
                 Close();
             }
         };
+        Closed += (_, _) => searchTimer.Stop();
+        searchTimer.Tick += (_, _) =>
+            VerdictDetail.Text = $"{(int)(DateTime.Now - searchStarted).TotalSeconds}초 지남";
+        SizeChanged += (_, _) => KeepInsideBottom();
     }
+
+    /// <summary>창 아래쪽이 이 값(DIP)을 넘지 않게 위로 올린다. 위치를 정할 때 함께 정한다.</summary>
+    public double BottomLimit { get; set; } = double.PositiveInfinity;
+
+    /// <summary>창 위쪽이 이 값(DIP)보다 위로 가지 않게 한다.</summary>
+    public double TopLimit { get; set; } = double.NegativeInfinity;
 
     /// <summary>
     /// "검색"이나 Enter를 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.
@@ -38,33 +59,225 @@ public partial class PriceWindow : Window
     /// <summary>Enter 단축키에서 부른다. "검색" 버튼을 누른 것과 같다.</summary>
     public Task RequestSearchAsync() => SearchAsync();
 
+    public void KeepInsideBottom()
+    {
+        if (double.IsInfinity(BottomLimit) || ActualHeight <= 0)
+        {
+            return;
+        }
+
+        if (Top + ActualHeight > BottomLimit)
+        {
+            Top = Math.Max(TopLimit, BottomLimit - ActualHeight);
+        }
+    }
+
+    /// <summary>복사 실패 등 알림만 보여 준다.</summary>
     public void ShowMessage(string title, string message)
     {
+        searchTimer.Stop();
+        plan = null;
         ItemNameText.Text = title;
+        ItemNameText.Foreground = ValueBrush;
         ItemInfoText.Text = string.Empty;
-        FilterPanel.Visibility = Visibility.Collapsed;
-        ResultList.Visibility = Visibility.Collapsed;
+        SetVerdict("알림", message, null, null, big: false);
+        FilterExpander.Visibility = Visibility.Collapsed;
+        ListingsPanel.Visibility = Visibility.Collapsed;
         ReferenceText.Visibility = Visibility.Collapsed;
         SearchButton.IsEnabled = false;
         OpenTradeButton.IsEnabled = false;
-        StatusText.Text = message;
+        FooterText.Text = "Esc로 닫기";
         showingResult = false;
     }
 
     public void ShowPlan(PriceCheckPlan newPlan)
     {
+        searchTimer.Stop();
         plan = newPlan;
         tradePage = null;
+        showingResult = false;
         var item = newPlan.Item;
         ItemNameText.Text = item.DisplayName;
+        ItemNameText.Foreground = RarityBrush(item.Rarity);
         ItemInfoText.Text = DescribeItem(newPlan);
+        FooterText.Text = $"리그: {newPlan.League} · {StatusLabel(newPlan.Mode == PriceCheckMode.Exchange ? ListingStatus.Online : newPlan.Status)} 매물 기준 · Esc로 닫기";
 
+        BuildFilters(newPlan);
+
+        SearchButton.IsEnabled = true;
+        SearchButton.Content = "거래소에서 찾기 (Enter)";
+        OpenTradeButton.IsEnabled = false;
+        ListingsPanel.Visibility = Visibility.Collapsed;
+        ReferenceText.Visibility = Visibility.Collapsed;
+        VerdictWarning.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>거래소에 묻기 전. 시세표 가격이 있으면 그걸 결론 자리에 보여 준다.</summary>
+    public void ShowReady(InstantPrice instant)
+    {
+        if (plan is null)
+        {
+            return;
+        }
+
+        if (instant.Reference is { } reference)
+        {
+            SetVerdict(
+                "poe.ninja 시세 (해외 서버 평균)",
+                $"{FormatNumber(reference.Value)} {instant.ReferenceCurrencyName ?? reference.CurrencyId}",
+                $"{FormatAgo(reference.FetchedAt)} 기준 시세표입니다.",
+                "지금 올라온 실제 매물 가격을 보려면 Enter를 누르세요.",
+                big: true);
+            return;
+        }
+
+        var isRareOrMagic = plan.Item.Rarity is ItemRarity.Rare or ItemRarity.Magic;
+        SetVerdict(
+            "아직 검색 전",
+            "Enter를 누르면 시세를 찾습니다",
+            isRareOrMagic
+                ? "희귀·마법 아이템은 옵션에 따라 값이 크게 달라집니다. 아래 '검색 조건'에서 값어치가 있어 보이는 옵션만 남기고 찾으세요."
+                : null,
+            null,
+            big: false);
+        FilterExpander.IsExpanded = isRareOrMagic;
+    }
+
+    public void ShowSearching()
+    {
+        SearchButton.IsEnabled = false;
+        searchStarted = DateTime.Now;
+        SetVerdict(
+            "검색 중",
+            "거래소에서 찾는 중…",
+            "0초 지남",
+            "거래소 응답이 느리면 20초 가까이 걸릴 수 있습니다.",
+            big: false);
+        searchTimer.Start();
+    }
+
+    public void ShowResult(PriceCheckResult result)
+    {
+        searchTimer.Stop();
+        SearchButton.IsEnabled = true;
+        SearchButton.Content = "다시 검색";
+        showingResult = true;
+        tradePage = result.TradePage;
+        OpenTradeButton.IsEnabled = tradePage is not null;
+
+        var totalText = result.TotalIsCapped ? $"{PriceCheckResult.TotalCap:N0}개 이상" : $"{result.Total:N0}개";
+        var cached = result.CachedAt is { } cachedAt ? $" · {FormatAgo(cachedAt)} 검색한 결과를 다시 보여 줌" : string.Empty;
+
+        if (result.Summary is not { } summary)
+        {
+            SetVerdict(
+                "예상 시세",
+                "매물 없음",
+                $"{StatusLabel(result.Status)} 매물이 하나도 없습니다{cached}.",
+                "조건이 너무 좁을 수 있습니다. 아래 '검색 조건'에서 체크를 줄이거나 최솟값을 낮춘 뒤 '다시 검색'을 누르세요.",
+                big: true);
+            FilterExpander.IsExpanded = FilterExpander.Visibility == Visibility.Visible;
+            ListingsPanel.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            var cheapest = PriceText(summary.Cheapest, result.Mode);
+            var hint = $"가장 싼 매물 {summary.SampleSize}개의 가운데 가격입니다. 팔 때는 이 가격이나 조금 아래로 올리면 잘 팔리고, 살 때는 아래 목록의 위쪽부터 보세요.";
+            if (summary.Converted)
+            {
+                hint += " 화폐가 섞여 있어 poe.ninja 환율로 한 화폐로 바꿔 계산했습니다.";
+            }
+
+            SetVerdict(
+                "예상 시세 (보통 가격)",
+                $"{FormatNumber(summary.TypicalAmount)} {result.SummaryCurrencyName ?? summary.TypicalCurrencyId}",
+                $"가장 싼 매물 {cheapest} · {StatusLabel(result.Status)} 매물 {totalText}{cached}",
+                hint,
+                big: true);
+
+            ListingsTitle.Text = $"가장 싼 매물 {result.Listings.Count}개 (위쪽이 가장 쌈)";
+            ResultList.ItemsSource = result.Listings.Select(listing => new ResultRow(listing, result.Mode, result.Status)).ToList();
+            ListingsPanel.Visibility = Visibility.Visible;
+        }
+
+        ShowWarning(result);
+        ShowReference(result.Reference, result.ReferenceCurrencyName);
+    }
+
+    public void ShowError(string message)
+    {
+        searchTimer.Stop();
+        SearchButton.IsEnabled = plan is not null;
+        SearchButton.Content = "다시 검색";
+        SetVerdict("검색하지 못했습니다", message, null, null, big: false);
+    }
+
+    private void ShowWarning(PriceCheckResult result)
+    {
+        string? warning = null;
+        if (result.Total is > 0 and < 5)
+        {
+            warning = $"매물이 {result.Total}개뿐이라 시세가 정확하지 않을 수 있습니다.";
+        }
+        else if (plan is { Mode: PriceCheckMode.Search } current && current.Item.Rarity is ItemRarity.Rare or ItemRarity.Magic
+                 && !current.Stats.Any(stat => stat.Enabled))
+        {
+            warning = "옵션 조건 없이 찾은 결과입니다. 이 아이템의 옵션 값어치는 반영되지 않았습니다.";
+        }
+        else if (plan is { Mode: PriceCheckMode.Search } unique && unique.Item.Rarity == ItemRarity.Unique && !unique.Stats.Any(stat => stat.Enabled))
+        {
+            warning = "고유 아이템은 이름으로만 찾았습니다. 옵션 수치가 좋거나 타락 옵션이 있으면 더 비쌀 수 있습니다.";
+        }
+
+        VerdictWarning.Text = warning ?? string.Empty;
+        VerdictWarning.Visibility = warning is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SetVerdict(string label, string value, string? detail, string? hint, bool big)
+    {
+        VerdictLabel.Text = label;
+        VerdictValue.Text = value;
+        VerdictValue.FontSize = big ? 22 : 15;
+        VerdictValue.Foreground = big ? ValueBrush : PlainBrush;
+        VerdictDetail.Text = detail ?? string.Empty;
+        VerdictDetail.Visibility = string.IsNullOrEmpty(detail) ? Visibility.Collapsed : Visibility.Visible;
+        VerdictHint.Text = hint ?? string.Empty;
+        VerdictHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
+        VerdictWarning.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowReference(NinjaReference? reference, string? currencyName)
+    {
+        if (reference is null)
+        {
+            ReferenceText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ReferenceText.Text = $"참고: poe.ninja 시세 {FormatNumber(reference.Value)} {currencyName ?? reference.CurrencyId} ({FormatAgo(reference.FetchedAt)} 기준, 해외 서버 평균)";
+        ReferenceText.Visibility = Visibility.Visible;
+    }
+
+    private void BuildFilters(PriceCheckPlan newPlan)
+    {
         statControls.Clear();
         StatRows.Children.Clear();
+        var item = newPlan.Item;
         var isSearch = newPlan.Mode == PriceCheckMode.Search;
-        FilterPanel.Visibility = isSearch ? Visibility.Visible : Visibility.Collapsed;
+        FilterExpander.Visibility = isSearch ? Visibility.Visible : Visibility.Collapsed;
+        FilterExpander.IsExpanded = false;
+        if (!isSearch)
+        {
+            return;
+        }
+
+        FilterHelpText.Text = item.Rarity == ItemRarity.Unique
+            ? "고유 아이템은 이름으로 찾습니다. 옵션 수치까지 비슷한 매물만 보려면 옵션을 체크하세요. 오른쪽 칸은 최솟값으로, 이 값 이상인 매물만 찾습니다."
+            : "체크한 옵션이 붙은 매물만 찾습니다. 오른쪽 칸은 최솟값으로, 이 값 이상인 매물만 찾습니다(비우면 수치와 상관없이). 바꾼 뒤 '다시 검색'을 누르세요.";
+
         UseBaseTypeCheck.IsChecked = newPlan.UseBaseType;
         UseBaseTypeCheck.IsEnabled = newPlan.BaseType is not null && newPlan.Name is null;
+        UseBaseTypeCheck.Content = newPlan.BaseType is { } baseType ? $"같은 베이스만 ({baseType})" : "같은 베이스만";
         UseItemLevelCheck.IsChecked = newPlan.UseItemLevel;
         UseItemLevelCheck.IsEnabled = item.ItemLevel is not null;
         UseItemLevelCheck.Content = item.ItemLevel is { } level ? $"아이템 레벨 {level} 이상" : "아이템 레벨 이상";
@@ -74,16 +287,18 @@ public partial class PriceWindow : Window
             var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
             var min = new TextBox
             {
-                Width = 52,
+                Width = 56,
                 Text = filter.Min?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
-                ToolTip = "최솟값 (비우면 값 상관없이 검색)",
+                ToolTip = "최솟값: 이 값 이상인 매물만 찾습니다. 비우면 수치와 상관없이 찾습니다.",
                 VerticalContentAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
             };
             DockPanel.SetDock(min, Dock.Right);
             var check = new CheckBox
             {
                 IsChecked = filter.Enabled,
                 Content = new TextBlock { Text = $"{KindLabel(filter.Kind)}{filter.Text}", TextWrapping = TextWrapping.Wrap },
+                Margin = new Thickness(0, 0, 6, 0),
             };
             row.Children.Add(min);
             row.Children.Add(check);
@@ -91,83 +306,20 @@ public partial class PriceWindow : Window
             statControls.Add((filter, check, min));
         }
 
+        var enabled = newPlan.Stats.Count(stat => stat.Enabled);
+        FilterHeaderText.Text = newPlan.Stats.Count == 0
+            ? "검색 조건"
+            : $"검색 조건 (옵션 {newPlan.Stats.Count}개 중 {enabled}개 사용)";
+
         if (newPlan.UnmatchedMods.Count > 0)
         {
-            UnmatchedText.Text = "거래소 옵션과 맞추지 못한 줄: " + string.Join(" / ", newPlan.UnmatchedMods.Select(mod => mod.Text));
+            UnmatchedText.Text = "거래소 검색 조건으로 바꾸지 못한 옵션 (검색에 쓰지 않음): " + string.Join(" / ", newPlan.UnmatchedMods.Select(mod => mod.Text));
             UnmatchedText.Visibility = Visibility.Visible;
         }
         else
         {
             UnmatchedText.Visibility = Visibility.Collapsed;
         }
-
-        SearchButton.IsEnabled = true;
-        SearchButton.Content = "검색 (Enter)";
-        showingResult = false;
-        OpenTradeButton.IsEnabled = false;
-        ResultList.Visibility = Visibility.Collapsed;
-        ReferenceText.Visibility = Visibility.Collapsed;
-    }
-
-    /// <summary>거래소에 묻기 전에 보여 줄 것. 시세표 가격이 있으면 함께 보여 준다.</summary>
-    public void ShowReady(InstantPrice instant)
-    {
-        ShowReference(instant.Reference, instant.ReferenceCurrencyName);
-        StatusText.Text = instant.Reference is null
-            ? "조건을 확인하고 Enter나 '검색'을 누르면 거래소에서 찾습니다."
-            : "매물을 보려면 Enter나 '검색'을 누르세요.";
-    }
-
-    public void ShowSearching()
-    {
-        SearchButton.IsEnabled = false;
-        StatusText.Text = "거래소에서 찾는 중...";
-    }
-
-    public void ShowResult(PriceCheckResult result)
-    {
-        SearchButton.IsEnabled = true;
-        SearchButton.Content = "다시 검색";
-        showingResult = true;
-        tradePage = result.TradePage;
-        OpenTradeButton.IsEnabled = tradePage is not null;
-
-        StatusText.Text = (result.Total == 0
-            ? "매물이 없습니다. 옵션을 줄여 다시 검색해 보세요."
-            : $"매물 {result.Total:N0}개 중 싼 순서 {result.Listings.Count}개")
-            + (result.CachedAt is { } cachedAt ? $" · {FormatAgo(cachedAt)} 검색 결과" : string.Empty);
-
-        ResultList.ItemsSource = result.Listings.Select(listing => new ResultRow(listing, result.Mode)).ToList();
-        ResultList.Visibility = result.Listings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        ShowReference(result.Reference, result.ReferenceCurrencyName);
-    }
-
-    private void ShowReference(Core.Ninja.NinjaReference? reference, string? currencyName)
-    {
-        if (reference is null)
-        {
-            ReferenceText.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        ReferenceText.Text = $"poe.ninja 시세: {FormatNumber(reference.Value)} {currencyName ?? reference.CurrencyId} ({FormatAgo(reference.FetchedAt)} 기준)";
-        ReferenceText.Visibility = Visibility.Visible;
-    }
-
-    private static string FormatAgo(DateTimeOffset at)
-    {
-        var age = DateTimeOffset.UtcNow - at;
-        return age.TotalMinutes < 1 ? "방금"
-            : age.TotalHours < 1 ? $"{(int)age.TotalMinutes}분 전"
-            : age.TotalDays < 1 ? $"{(int)age.TotalHours}시간 전"
-            : $"{(int)age.TotalDays}일 전";
-    }
-
-    public void ShowError(string message)
-    {
-        SearchButton.IsEnabled = plan is not null;
-        StatusText.Text = message;
     }
 
     private void ApplyEdits()
@@ -220,10 +372,10 @@ public partial class PriceWindow : Window
     private static string DescribeItem(PriceCheckPlan plan)
     {
         var item = plan.Item;
-        var parts = new List<string>();
+        var parts = new List<string> { RarityLabel(item.Rarity) };
         if (plan.Mode == PriceCheckMode.Exchange)
         {
-            parts.Add("환전 시세");
+            parts.Add("화폐 거래소 시세");
         }
         else if (item.ItemClass is not null)
         {
@@ -231,11 +383,39 @@ public partial class PriceWindow : Window
         }
 
         if (item.ItemLevel is { } level) parts.Add($"아이템 레벨 {level}");
-        if (item.Corrupted) parts.Add(item.Language == Core.GameLanguage.Korean ? "타락" : "Corrupted");
-        if (item.Unidentified) parts.Add(item.Language == Core.GameLanguage.Korean ? "미확인" : "Unidentified");
-        parts.Add($"리그: {plan.League}");
+        if (item.Corrupted) parts.Add("타락");
+        if (item.Unidentified) parts.Add("미확인");
         return string.Join(" · ", parts);
     }
+
+    private static string RarityLabel(ItemRarity rarity) => rarity switch
+    {
+        ItemRarity.Unique => "고유",
+        ItemRarity.Rare => "희귀",
+        ItemRarity.Magic => "마법",
+        ItemRarity.Normal => "일반",
+        ItemRarity.Currency => "화폐",
+        ItemRarity.Gem => "젬",
+        ItemRarity.DivinationCard => "점술 카드",
+        _ => "아이템",
+    };
+
+    private static Brush RarityBrush(ItemRarity rarity) => rarity switch
+    {
+        ItemRarity.Unique => Brush("#FFD7853F"),
+        ItemRarity.Rare => Brush("#FFF2E36B"),
+        ItemRarity.Magic => Brush("#FF8E9CFF"),
+        ItemRarity.Gem => Brush("#FF2EB6A8"),
+        ItemRarity.Currency or ItemRarity.DivinationCard => Brush("#FFC8B88A"),
+        _ => PlainBrush,
+    };
+
+    internal static string StatusLabel(string status) => status switch
+    {
+        ListingStatus.Securable => "즉시 구매 가능",
+        ListingStatus.Online => "판매자 접속 중",
+        _ => "전체",
+    };
 
     private static string KindLabel(ModKind kind) => kind switch
     {
@@ -248,34 +428,48 @@ public partial class PriceWindow : Window
         _ => string.Empty,
     };
 
+    private static Brush Brush(string color)
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+        brush.Freeze();
+        return brush;
+    }
+
     internal static string FormatNumber(double value) =>
         value >= 100 ? value.ToString("N0", CultureInfo.InvariantCulture)
-        : value >= 1 ? value.ToString("0.##", CultureInfo.InvariantCulture)
-        : value.ToString("0.###", CultureInfo.InvariantCulture);
+        : value >= 1 ? value.ToString("0.#", CultureInfo.InvariantCulture)
+        : value.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string PriceText(PriceListing listing, PriceCheckMode mode) =>
+        mode == PriceCheckMode.Exchange && listing.ItemAmount is { } itemAmount && itemAmount != 1
+            ? $"{FormatNumber(listing.UnitPrice)} {listing.CurrencyName} (묶음 {FormatNumber(listing.Amount)}:{FormatNumber(itemAmount)})"
+            : $"{FormatNumber(listing.UnitPrice)} {listing.CurrencyName}";
+
+    internal static string FormatAgo(DateTimeOffset at)
+    {
+        var age = DateTimeOffset.UtcNow - at;
+        return age.TotalMinutes < 1 ? "방금"
+            : age.TotalHours < 1 ? $"{(int)age.TotalMinutes}분 전"
+            : age.TotalDays < 1 ? $"{(int)age.TotalHours}시간 전"
+            : $"{(int)age.TotalDays}일 전";
+    }
 
     /// <summary>결과 목록 한 줄.</summary>
-    public sealed class ResultRow(PriceListing listing, PriceCheckMode mode)
+    public sealed class ResultRow(PriceListing listing, PriceCheckMode mode, string status)
     {
-        public string Price { get; } = mode == PriceCheckMode.Exchange && listing.ItemAmount is { } itemAmount
-            ? $"{FormatNumber(listing.UnitPrice)} {listing.CurrencyName} ({FormatNumber(listing.Amount)}:{FormatNumber(itemAmount)})"
-            : $"{FormatNumber(listing.Amount)} {listing.CurrencyName}";
+        public string Price { get; } = PriceText(listing, mode);
 
-        public string Seller { get; } = (listing.IsAfk ? "[자리 비움] " : listing.IsOnline ? string.Empty : "[오프라인] ") + (listing.Seller ?? "-");
+        /// <summary>
+        /// 어떻게 살 수 있는지. "즉시 구매 가능" 매물은 판매자가 오프라인이어도 바로 살 수 있으므로 접속 상태를 보이지 않는다.
+        /// </summary>
+        public string Buy { get; } = status == ListingStatus.Securable ? "즉시 구매"
+            : listing.IsAfk ? "자리 비움"
+            : listing.IsOnline ? "접속 중"
+            : "오프라인";
 
-        public string Age { get; } = FormatAge(listing.Indexed);
+        public string Age { get; } = listing.Indexed is { } indexed ? FormatAgo(indexed) : "-";
 
-        private static string FormatAge(DateTimeOffset? indexed)
-        {
-            if (indexed is null)
-            {
-                return "-";
-            }
-
-            var age = DateTimeOffset.UtcNow - indexed.Value;
-            return age.TotalMinutes < 1 ? "방금"
-                : age.TotalHours < 1 ? $"{(int)age.TotalMinutes}분 전"
-                : age.TotalDays < 1 ? $"{(int)age.TotalHours}시간 전"
-                : $"{(int)age.TotalDays}일 전";
-        }
+        public string SellerTip { get; } = $"판매자: {listing.Seller ?? "-"}"
+            + (mode == PriceCheckMode.Exchange && listing.Stock is { } stock ? $" · 재고 {stock}개" : string.Empty);
     }
 }

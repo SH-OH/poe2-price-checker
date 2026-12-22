@@ -191,6 +191,21 @@ internal static class GameWindow
 
     public static bool IsForeground() => Describe().IsGame;
 
+    /// <summary>이 창이 POE2 게임 창인지.</summary>
+    public static bool IsGameWindow(IntPtr handle)
+    {
+        NativeMethods.GetWindowThreadProcessId(handle, out var processId);
+        try
+        {
+            using var process = Process.GetProcessById((int)processId);
+            return process.ProcessName.StartsWith("PathOfExile", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     public static Info Describe()
     {
         var handle = NativeMethods.GetForegroundWindow();
