@@ -73,7 +73,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## 카카오 게임 실행 방식 조사
 
 카카오게임즈 POE2 홈페이지의 GAME START 동작(`.btn_start`, `kgPoe.launch('poe2')`, 첫 방문 안내창, 카카오게임즈 스타터 주소 형식)은
-[POE2-unofficial-launcher](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher)(AGPL-3.0)의 공개 조사 기록에서 확인했다. 그 프로젝트의 코드는 가져오지 않았고, 사실 정보만 참고해 이 저장소에서 새로 작성했다.
+[POE2-unofficial-launcher](https://github.com/NERDHEAD-lab/POE2-unofficial-launcher)(AGPL-3.0)의 공개 조사 기록에서 확인했다. v1.3.3의 자동 로그인 버튼(게임 시작 창의 로그인 확인, 카카오게임즈 회원 로그인 버튼, 카카오 간편 로그인 계정 목록)의 페이지 구조와 문구도 같은 프로젝트에서 확인했다. 그 프로젝트의 코드는 가져오지 않았고, 사실 정보만 참고해 이 저장소에서 새로 작성했다.
 
 ## 국지 옵션 번호
 

@@ -62,6 +62,43 @@ public static class KakaoLaunchPages
         })();
         """;
 
+    /// <summary>
+    /// 이미 로그인되어 있을 때 사용자가 누르던 버튼을 대신 누르는 스크립트. 아이디나 비밀번호는 다루지 않는다.
+    /// - 게임 시작 창의 "로그인 하시겠습니까?" 확인 → "confirm"
+    /// - 카카오게임즈 회원 로그인의 "카카오 로그인" 버튼 → "kakao-login"
+    /// - 카카오 간편 로그인의 저장된 첫 계정 → "account"
+    /// 누를 것이 아직 안 보이면 "wait", 이 페이지에서 누를 것이 없으면 "none".
+    /// 페이지 구조(선택자, 문구)는 공개 런처 POE2-unofficial-launcher의 조사 기록에서 확인한 사실을 바탕으로 새로 작성했다.
+    /// </summary>
+    public const string AutoLoginScript = """
+        (function () {
+          var host = location.hostname, path = location.pathname;
+          function press(el) { if (!el) { return false; } el.click(); return true; }
+          if (host === 'pubsvc.kakaogames.com') {
+            var text = document.body ? document.body.innerText : '';
+            if (text.indexOf('로그인이 필요한 서비스') >= 0 || text.indexOf('로그인 하시겠습니까') >= 0) {
+              return press(document.querySelector('.popup__link--confirm')) ? 'confirm' : 'wait';
+            }
+            return 'none';
+          }
+          if (host === 'member.kakaogames.com' && path.indexOf('/login') >= 0) {
+            var button = document.querySelector('button.btn-common.btn-type--icon.btn-type__emph3');
+            if (!button) {
+              var all = document.querySelectorAll('button');
+              for (var i = 0; i < all.length; i++) {
+                var label = (all[i].textContent || '').replace(/\s+/g, ' ');
+                if (label.indexOf('카카오 로그인') >= 0 || all[i].querySelector('.icon-kakaocapri')) { button = all[i]; break; }
+              }
+            }
+            return press(button) ? 'kakao-login' : 'wait';
+          }
+          if (host === 'accounts.kakao.com' && path.indexOf('/login/simple') >= 0) {
+            return press(document.querySelector(".list_easy li:first-child a[role='button']")) ? 'account' : 'wait';
+          }
+          return 'none';
+        })();
+        """;
+
     public static KakaoPage Classify(Uri uri)
     {
         var host = uri.Host.ToLowerInvariant();

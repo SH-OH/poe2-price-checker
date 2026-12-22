@@ -53,4 +53,15 @@ public sealed class KakaoLaunchTests
         Assert.Equal("kakaogamesstarter:// 52자, 항목 game(4자), token(9자)", text);
         Assert.DoesNotContain("SECRET", text);
     }
+
+    [Fact]
+    public void AutoLoginScriptOnlyPressesButtons()
+    {
+        var script = Core.Launch.KakaoLaunchPages.AutoLoginScript;
+
+        Assert.Contains("로그인 하시겠습니까", script);
+        Assert.Contains(".list_easy li:first-child", script);
+        Assert.DoesNotContain("password", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".value", script, StringComparison.Ordinal);
+    }
 }

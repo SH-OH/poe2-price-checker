@@ -41,6 +41,13 @@ public partial class KakaoLaunchWindow : Window
     private DateTime? starterLastSeen;
     private string? starterSeenText;
     private bool reported;
+    private int navigationCount;
+
+    /// <summary>로그인 버튼을 대신 누르려고 기다리는 최대 시간. 그 안에 못 누르면 화면을 펼쳐 사용자에게 맡긴다.</summary>
+    private static readonly TimeSpan AutoLoginWait = TimeSpan.FromSeconds(6);
+
+    /// <summary>보안 확인 화면이 이 시간 넘게 그대로면 사용자가 할 일이 있는 것으로 보고 펼친다. 보통은 1초 안에 저절로 넘어간다.</summary>
+    private static readonly TimeSpan SecurityWait = TimeSpan.FromSeconds(6);
     private bool expanded;
     private bool finished;
     private bool starting;
@@ -116,6 +123,7 @@ public partial class KakaoLaunchWindow : Window
         }
 
         var page = KakaoLaunchPages.Classify(uri);
+        var navigation = ++navigationCount;
         var where = ReferenceEquals(core, Browser.CoreWebView2) ? string.Empty : $" [팝업 {popups.Count}]";
         Log.Write($"[게임 실행] 페이지{where} {uri.Host}{uri.AbsolutePath} ({page}, {(e.IsSuccess ? "성공" : e.WebErrorStatus.ToString())})");
 
@@ -137,11 +145,27 @@ public partial class KakaoLaunchWindow : Window
                 Expand("지금 카카오게임즈 점검 중이에요.", "점검이 끝난 뒤 다시 실행해 주세요.");
                 break;
             case KakaoPage.Login:
-                Expand("카카오게임즈에 로그인해 주세요.",
-                    "아래 공식 로그인 화면에서 로그인하면 바로 게임을 켭니다. 로그인 상태는 이 PC에 남아 다음부터는 버튼만 누르면 돼요. 비밀번호는 이 프로그램이 저장하지 않아요.");
+                // 카카오 계정이 기억돼 있으면 로그인 버튼과 계정 선택을 대신 누르고, 화면은 띄우지 않는다.
+                if (!await TryAutoLoginAsync(core, navigation))
+                {
+                    Expand("카카오게임즈에 로그인해 주세요.",
+                        "아래 공식 로그인 화면에서 로그인하면 바로 게임을 켭니다. '로그인 상태 유지'를 켜 두면 다음부터는 이 화면이 뜨지 않아요. 비밀번호는 이 프로그램이 저장하지 않아요.");
+                }
+
+                break;
+            case KakaoPage.Launcher when uri.Host == "pubsvc.kakaogames.com":
+                // 게임 시작 창의 "로그인 하시겠습니까?" 확인을 대신 누른다. 확인 창이 없으면 아무것도 하지 않는다.
+                await TryAutoLoginAsync(core, navigation);
                 break;
             case KakaoPage.Security:
-                Expand("카카오게임즈 보안 확인이 필요해요.", "아래 화면의 안내를 따라 주세요. 끝나면 게임을 켭니다.");
+                // 보안 확인은 대개 1초 안에 저절로 끝난다. 그대로 머물러 있을 때만 화면을 펼친다.
+                await Task.Delay(SecurityWait);
+                if (!finished && navigation == navigationCount && starterOpenedAt is null
+                    && Uri.TryCreate(core.Source, UriKind.Absolute, out var still) && KakaoLaunchPages.Classify(still) == KakaoPage.Security)
+                {
+                    Expand("카카오게임즈 보안 확인이 필요해요.", "아래 화면의 안내를 따라 주세요. 끝나면 게임을 켭니다.");
+                }
+
                 break;
             case KakaoPage.Home when starterOpenedAt is null && ReferenceEquals(core, Browser.CoreWebView2):
                 await RequestStartAsync(core);
@@ -150,6 +174,50 @@ public partial class KakaoLaunchWindow : Window
                 Expand("카카오게임즈 사이트에서 확인이 필요해요.", "아래 화면의 안내를 따라 주세요.");
                 break;
         }
+    }
+
+    /// <summary>
+    /// 로그인되어 있을 때 사용자가 누르던 버튼을 대신 누른다. 눌렀으면 true, 누를 것이 없거나 시간 안에 못 찾으면 false.
+    /// 다른 페이지로 넘어가면 그만둔다.
+    /// </summary>
+    private async Task<bool> TryAutoLoginAsync(CoreWebView2 core, int navigation)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!finished && navigation == navigationCount && watch.Elapsed < AutoLoginWait)
+        {
+            string result;
+            try
+            {
+                result = await core.ExecuteScriptAsync(KakaoLaunchPages.AutoLoginScript);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or COMException)
+            {
+                Log.Write($"[게임 실행] 자동 로그인 스크립트 실패: {ex.Message}");
+                return false;
+            }
+
+            var action = result.Trim('"');
+            if (action == "none")
+            {
+                return false;
+            }
+
+            if (action != "wait")
+            {
+                Log.Write($"[게임 실행] 대신 누름: {action}");
+                SetStatus("카카오 로그인 중이에요...", "저장된 카카오 계정으로 로그인하고 있어요.");
+                return true;
+            }
+
+            await Task.Delay(500);
+        }
+
+        if (navigation == navigationCount && !finished)
+        {
+            Log.Write($"[게임 실행] 대신 누를 버튼을 {AutoLoginWait.TotalSeconds:0}초 안에 못 찾음");
+        }
+
+        return navigation != navigationCount;
     }
 
     /// <summary>홈페이지에서 GAME START를 누른다. 페이지 스크립트가 준비될 때까지 몇 번 다시 해 본다.</summary>
