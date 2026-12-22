@@ -79,7 +79,8 @@ public static class KakaoLaunchPages
             if (text.indexOf('로그인이 필요한 서비스') >= 0 || text.indexOf('로그인 하시겠습니까') >= 0) {
               return press(document.querySelector('.popup__link--confirm')) ? 'confirm' : 'wait';
             }
-            return 'none';
+            // 게임 시작 창은 확인 창이 늦게 그려질 수 있다. 로그인되어 있으면 곧 다른 페이지로 넘어간다.
+            return path.indexOf('/gamestart/') >= 0 ? 'wait' : 'none';
           }
           if (host === 'member.kakaogames.com' && path.indexOf('/login') >= 0) {
             var button = document.querySelector('button.btn-common.btn-type--icon.btn-type__emph3');
@@ -96,6 +97,38 @@ public static class KakaoLaunchPages
             return press(document.querySelector(".list_easy li:first-child a[role='button']")) ? 'account' : 'wait';
           }
           return 'none';
+        })();
+        """;
+
+    /// <summary>
+    /// 카카오게임즈 보안 센터에서 사용자가 누르던 확인 버튼을 대신 누르는 스크립트.
+    /// "PC 정보 수집 안내"의 확인 버튼 → "pc-info", 그 밖의 확인 창 → "confirm".
+    /// 인증번호 입력이나 본인 확인처럼 직접 해야 하는 입력 칸이 보이면 "user"(누르지 않는다), 아직 없으면 "wait".
+    /// </summary>
+    public const string SecurityScript = """
+        (function () {
+          function visible(el) { return !!el && el.offsetParent !== null; }
+          var inputs = document.querySelectorAll('input[type="text"], input[type="tel"], input[type="number"], input[type="password"]');
+          for (var i = 0; i < inputs.length; i++) { if (visible(inputs[i])) { return 'user'; } }
+          var pcInfo = document.querySelector('[ganame="PC정보수집안내_확인_버튼"]') || document.querySelector('.btn-confirm');
+          if (visible(pcInfo)) { pcInfo.click(); return 'pc-info'; }
+          var confirm = document.querySelector('.popup__link--confirm');
+          if (visible(confirm)) { confirm.click(); return 'confirm'; }
+          return 'wait';
+        })();
+        """;
+
+    /// <summary>기록용: 화면에 보이는 버튼 글자만 모은다(입력값이나 본문은 읽지 않는다).</summary>
+    public const string ButtonsScript = """
+        (function () {
+          var names = [];
+          var all = document.querySelectorAll('button, a[role="button"], .btn-confirm, .popup__link--confirm');
+          for (var i = 0; i < all.length && names.length < 12; i++) {
+            if (all[i].offsetParent === null) { continue; }
+            var label = (all[i].textContent || '').replace(/\s+/g, ' ').trim();
+            if (label) { names.push(label.substring(0, 20)); }
+          }
+          return names.join(' | ');
         })();
         """;
 

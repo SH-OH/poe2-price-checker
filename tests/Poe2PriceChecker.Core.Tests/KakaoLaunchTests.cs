@@ -64,4 +64,14 @@ public sealed class KakaoLaunchTests
         Assert.DoesNotContain("password", script, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(".value", script, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SecurityScriptStopsAtUserInput()
+    {
+        var script = Core.Launch.KakaoLaunchPages.SecurityScript;
+
+        Assert.Contains("PC정보수집안내_확인_버튼", script);
+        Assert.True(script.IndexOf("'user'", StringComparison.Ordinal) < script.IndexOf("click()", StringComparison.Ordinal));
+        Assert.DoesNotContain(".value", Core.Launch.KakaoLaunchPages.ButtonsScript, StringComparison.Ordinal);
+    }
 }

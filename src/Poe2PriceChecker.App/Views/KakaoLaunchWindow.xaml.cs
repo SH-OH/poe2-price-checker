@@ -44,7 +44,7 @@ public partial class KakaoLaunchWindow : Window
     private int navigationCount;
 
     /// <summary>로그인 버튼을 대신 누르려고 기다리는 최대 시간. 그 안에 못 누르면 화면을 펼쳐 사용자에게 맡긴다.</summary>
-    private static readonly TimeSpan AutoLoginWait = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan AutoLoginWait = TimeSpan.FromSeconds(10);
 
     /// <summary>보안 확인 화면이 이 시간 넘게 그대로면 사용자가 할 일이 있는 것으로 보고 펼친다. 보통은 1초 안에 저절로 넘어간다.</summary>
     private static readonly TimeSpan SecurityWait = TimeSpan.FromSeconds(6);
@@ -158,14 +158,8 @@ public partial class KakaoLaunchWindow : Window
                 await TryAutoLoginAsync(core, navigation);
                 break;
             case KakaoPage.Security:
-                // 보안 확인은 대개 1초 안에 저절로 끝난다. 그대로 머물러 있을 때만 화면을 펼친다.
-                await Task.Delay(SecurityWait);
-                if (!finished && navigation == navigationCount && starterOpenedAt is null
-                    && Uri.TryCreate(core.Source, UriKind.Absolute, out var still) && KakaoLaunchPages.Classify(still) == KakaoPage.Security)
-                {
-                    Expand("카카오게임즈 보안 확인이 필요해요.", "아래 화면의 안내를 따라 주세요. 끝나면 게임을 켭니다.");
-                }
-
+                // 보안 확인은 대개 확인 버튼 하나로 끝난다. 대신 누르고, 직접 입력할 것이 있거나 그대로 머물 때만 화면을 펼친다.
+                await HandleSecurityAsync(core, navigation);
                 break;
             case KakaoPage.Home when starterOpenedAt is null && ReferenceEquals(core, Browser.CoreWebView2):
                 await RequestStartAsync(core);
@@ -214,10 +208,80 @@ public partial class KakaoLaunchWindow : Window
 
         if (navigation == navigationCount && !finished)
         {
-            Log.Write($"[게임 실행] 대신 누를 버튼을 {AutoLoginWait.TotalSeconds:0}초 안에 못 찾음");
+            Log.Write($"[게임 실행] 대신 누를 버튼을 {AutoLoginWait.TotalSeconds:0}초 안에 못 찾음. 보이는 버튼: {await ButtonsAsync(core)}");
         }
 
         return navigation != navigationCount;
+    }
+
+    /// <summary>보안 센터: 확인 버튼을 대신 누르고, 사용자 입력이 필요하거나 진행되지 않으면 화면을 펼친다.</summary>
+    private async Task HandleSecurityAsync(CoreWebView2 core, int navigation)
+    {
+        var watch = Stopwatch.StartNew();
+        var pressed = 0;
+        while (!finished && starterOpenedAt is null && navigation == navigationCount && watch.Elapsed < SecurityWait + SecurityWait)
+        {
+            string action;
+            try
+            {
+                action = (await core.ExecuteScriptAsync(KakaoLaunchPages.SecurityScript)).Trim('"');
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or COMException)
+            {
+                Log.Write($"[게임 실행] 보안 확인 스크립트 실패: {ex.Message}");
+                break;
+            }
+
+            if (action == "user")
+            {
+                Log.Write($"[게임 실행] 보안 확인에 직접 입력이 필요함. 보이는 버튼: {await ButtonsAsync(core)}");
+                Expand("카카오게임즈 보안 확인이 필요해요.", "아래 화면의 안내를 따라 주세요. 끝나면 게임을 켭니다.");
+                return;
+            }
+
+            if (action is "pc-info" or "confirm")
+            {
+                pressed++;
+                Log.Write($"[게임 실행] 보안 확인 대신 누름: {action} ({pressed}번째)");
+                SetStatus("카카오게임즈 보안 확인 중이에요...", "확인이 끝나면 게임을 켭니다.");
+
+                // 누른 뒤에는 사이트가 넘어갈 시간을 준다. 같은 버튼을 여러 번 누르지 않게 세 번까지만 누른다.
+                await Task.Delay(3000);
+                if (pressed >= 3)
+                {
+                    break;
+                }
+
+                continue;
+            }
+
+            if (starterOpenedAt is not null)
+            {
+                return;
+            }
+
+            await Task.Delay(500);
+        }
+
+        if (!finished && navigation == navigationCount && starterOpenedAt is null
+            && Uri.TryCreate(core.Source, UriKind.Absolute, out var still) && KakaoLaunchPages.Classify(still) == KakaoPage.Security)
+        {
+            Log.Write($"[게임 실행] 보안 확인이 {watch.Elapsed.TotalSeconds:0}초 동안 넘어가지 않음. 보이는 버튼: {await ButtonsAsync(core)}");
+            Expand("카카오게임즈 보안 확인이 필요해요.", "아래 화면의 안내를 따라 주세요. 끝나면 게임을 켭니다.");
+        }
+    }
+
+    private static async Task<string> ButtonsAsync(CoreWebView2 core)
+    {
+        try
+        {
+            var raw = await core.ExecuteScriptAsync(KakaoLaunchPages.ButtonsScript);
+            return System.Text.Json.JsonSerializer.Deserialize<string>(raw) ?? string.Empty;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or System.Text.Json.JsonException)
+        {
+            return "(읽지 못함)";
+        }
     }
 
     /// <summary>홈페이지에서 GAME START를 누른다. 페이지 스크립트가 준비될 때까지 몇 번 다시 해 본다.</summary>
