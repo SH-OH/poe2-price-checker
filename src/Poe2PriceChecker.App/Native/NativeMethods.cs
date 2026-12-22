@@ -28,6 +28,24 @@ internal static class NativeMethods
     public const int TokenElevation = 20;
     public const uint CF_UNICODETEXT = 13;
 
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    /// <summary>창 제목줄을 어둡게 한다 (윈도우 10 20H1 이상, 11). 안 되는 윈도우에서는 아무 일도 하지 않는다.</summary>
+    public static void UseDarkTitleBar(System.Windows.Window window)
+    {
+        try
+        {
+            var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            var on = 1;
+            const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+            DwmSetWindowAttribute(handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref on, sizeof(int));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+        }
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);

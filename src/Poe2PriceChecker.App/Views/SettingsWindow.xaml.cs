@@ -15,6 +15,7 @@ public partial class SettingsWindow : Window
     public SettingsWindow(AppSettings current)
     {
         InitializeComponent();
+        SourceInitialized += (_, _) => Native.NativeMethods.UseDarkTitleBar(this);
         settings = current.Clone();
 
         Select(ServerCombo, settings.Server.ToString());

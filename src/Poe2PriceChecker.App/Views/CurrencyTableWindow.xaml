@@ -19,14 +19,34 @@
         BorderThickness="1">
   <Window.Resources>
     <Style TargetType="DataGridColumnHeader">
-      <Setter Property="Background" Value="{StaticResource PanelRaised}" />
       <Setter Property="Foreground" Value="{StaticResource Muted}" />
-      <Setter Property="BorderBrush" Value="{StaticResource Line}" />
-      <Setter Property="BorderThickness" Value="0,0,0,1" />
-      <Setter Property="Padding" Value="8,6" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="ToolTip" Value="눌러서 정렬 (한 번 더 누르면 반대로)" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <!-- 기본 머리글은 윈도우 테마 색을 써서 직접 그린다. 정렬 중인 열에는 ▲▼를 붙인다. -->
+          <ControlTemplate TargetType="DataGridColumnHeader">
+            <Border x:Name="Box" Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="8,7">
+              <DockPanel>
+                <TextBlock x:Name="SortMark" DockPanel.Dock="Right" Margin="4,0,0,0" FontSize="10" VerticalAlignment="Center" Foreground="{StaticResource AccentHover}" />
+                <ContentPresenter VerticalAlignment="Center" />
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="SortDirection" Value="Ascending">
+                <Setter TargetName="SortMark" Property="Text" Value="▲" />
+              </Trigger>
+              <Trigger Property="SortDirection" Value="Descending">
+                <Setter TargetName="SortMark" Property="Text" Value="▼" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{StaticResource Line}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="DataGridCell">
       <Setter Property="BorderThickness" Value="0" />

@@ -29,3 +29,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## 디자인과 데이터
+
+- 화면 색(어두운 돌색 바탕, 보라색 강조)과 아이템 희귀도 색은 Sidekick의 화면을 참고해 정했다. Sidekick의 코드나 그림 파일은 가져오지 않았다.
+- 앱 아이콘은 이 저장소의 `tools/make_icon.py` 로 직접 그렸다.
+- 해외 서버 시세와 화폐 아이콘은 [poe.ninja](https://poe.ninja)에서 실행 중에 받아 쓴다(파일로 함께 배포하지 않는다). 아이템 그림의 권리는 Grinding Gear Games에 있다.

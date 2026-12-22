@@ -25,6 +25,15 @@
       <Setter Property="HorizontalContentAlignment" Value="Left" />
       <Setter Property="Padding" Value="6,3" />
       <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="GridViewColumnHeader">
+            <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="ListViewItem">
       <Setter Property="Foreground" Value="{StaticResource Text}" />
@@ -61,7 +70,7 @@
           <TextBlock x:Name="VerdictDetail" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="0,4,0,0" />
           <TextBlock x:Name="VerdictHint" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0" />
           <TextBlock x:Name="VerdictWarning" FontSize="11.5" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
-          <TextBlock x:Name="ReferenceText" FontSize="11.5" Foreground="#FF9FC4E8" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
+          <TextBlock x:Name="ReferenceText" FontSize="11.5" Foreground="#FFC4B5FD" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
         </StackPanel>
       </Border>
 
@@ -71,7 +80,7 @@
         <Button x:Name="OpenTradeButton" Content="웹 거래소에서 보기" Click="OnOpenTradeClick" IsEnabled="False"
                 ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 매물을 사려면 여기서 판매자에게 연락하세요." />
         <Button x:Name="CurrencyTableButton" Content="화폐 시세표" Click="OnCurrencyTableClick"
-                ToolTip="화폐, 룬, 에센스 등의 평균 시세를 표로 봅니다 (poe.ninja, 해외 서버 기준)." />
+                ToolTip="화폐, 룬, 에센스 등의 시세를 표로 봅니다. 카카오 서버는 직접 모은 카카오 시세와 해외 평균(poe.ninja) 중에서 고를 수 있습니다." />
       </WrapPanel>
 
       <!-- 매물 목록 -->

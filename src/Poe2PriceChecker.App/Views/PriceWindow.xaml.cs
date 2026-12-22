@@ -159,7 +159,7 @@ public partial class PriceWindow : Window
             "검색 중",
             "거래소에서 찾는 중…",
             "0초 지남",
-            "거래소 응답이 느리면 20초 가까이 걸릴 수 있습니다.",
+            "거래소 응답이 느리면 30초 넘게 걸릴 수 있습니다. 기다리는 동안 게임을 계속해도 됩니다.",
             big: false);
         searchTimer.Start();
     }

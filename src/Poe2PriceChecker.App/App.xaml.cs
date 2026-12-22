@@ -79,7 +79,7 @@ public partial class App : Application
         tray = new Forms.NotifyIcon
         {
             Icon = LoadTrayIcon(),
-            Text = "POE2 시세 확인",
+            Text = $"POE2 시세 확인 {Version}",
             ContextMenuStrip = menu,
             Visible = true,
         };
