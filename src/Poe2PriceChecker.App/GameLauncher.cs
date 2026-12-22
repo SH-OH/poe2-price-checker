@@ -73,6 +73,24 @@ internal sealed class GameLauncher(Action<string> notify)
         return false;
     }
 
+    /// <summary>지금 떠 있는 카카오게임즈 스타터 프로세스 이름(번호). 없으면 빈 목록.</summary>
+    public static IReadOnlyList<string> StarterProcesses()
+    {
+        var found = new List<string>();
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                if (KakaoLaunchPages.IsStarterProcess(process.ProcessName))
+                {
+                    found.Add($"{process.ProcessName}({process.Id})");
+                }
+            }
+        }
+
+        return found;
+    }
+
     public static bool IsGameRunning()
     {
         var running = false;

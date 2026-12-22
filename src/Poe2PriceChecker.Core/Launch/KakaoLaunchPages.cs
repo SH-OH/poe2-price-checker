@@ -112,6 +112,11 @@ public static class KakaoLaunchPages
         return colon > 0 && StarterSchemes.Contains(uri[..colon].ToLowerInvariant());
     }
 
+    /// <summary>카카오게임즈 스타터 프로세스 이름인지. 예: KakaogamesStarter, DaumGameStarter.</summary>
+    public static bool IsStarterProcess(string processName) =>
+        processName.Contains("Starter", StringComparison.OrdinalIgnoreCase)
+        && (processName.StartsWith("Kakao", StringComparison.OrdinalIgnoreCase) || processName.StartsWith("Daum", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>실행 중인 프로세스 이름이 POE2(또는 POE) 게임인지. 카카오 클라이언트는 PathOfExile_KG, PathOfExile_x64_KG.</summary>
     public static bool IsGameProcess(string processName) =>
         processName.StartsWith("PathOfExile", StringComparison.OrdinalIgnoreCase);

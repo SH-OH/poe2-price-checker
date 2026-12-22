@@ -36,4 +36,12 @@ public sealed class KakaoLaunchTests
     [InlineData("explorer", false)]
     public void RecognizesGameProcesses(string name, bool expected) =>
         Assert.Equal(expected, KakaoLaunchPages.IsGameProcess(name));
+
+    [Theory]
+    [InlineData("KakaogamesStarter", true)]
+    [InlineData("DaumGameStarter", true)]
+    [InlineData("PathOfExile_KG", false)]
+    [InlineData("SteamStarter", false)]
+    public void RecognizesStarterProcesses(string name, bool expected) =>
+        Assert.Equal(expected, Core.Launch.KakaoLaunchPages.IsStarterProcess(name));
 }

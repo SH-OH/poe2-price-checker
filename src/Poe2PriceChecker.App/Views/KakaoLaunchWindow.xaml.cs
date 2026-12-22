@@ -16,8 +16,14 @@ namespace Poe2PriceChecker.App.Views;
 /// </summary>
 public partial class KakaoLaunchWindow : Window
 {
-    /// <summary>스타터를 연 뒤 게임이 켜지기를 기다리는 최대 시간.</summary>
-    private static readonly TimeSpan StarterTimeout = TimeSpan.FromMinutes(2);
+    /// <summary>스타터를 연 뒤 게임이 켜지기를 기다리는 최대 시간. 패치가 있으면 게임이 늦게 뜰 수 있다.</summary>
+    private static readonly TimeSpan StarterTimeout = TimeSpan.FromSeconds(90);
+
+    /// <summary>스타터를 열었는데 이 시간 안에 스타터 프로세스가 보이지 않으면 실패로 본다.</summary>
+    private static readonly TimeSpan StarterAppearTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>스타터가 꺼진 뒤 이 시간 안에 게임이 보이지 않으면 실패로 본다.</summary>
+    private static readonly TimeSpan AfterStarterExitTimeout = TimeSpan.FromSeconds(8);
 
     /// <summary>사용자가 할 일이 없는데도 이 시간 안에 진행이 없으면 화면을 펼쳐 보여 준다.</summary>
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(40);
@@ -29,6 +35,9 @@ public partial class KakaoLaunchWindow : Window
     private readonly DispatcherTimer watchdog = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DateTime opened = DateTime.Now;
     private DateTime? starterOpenedAt;
+    private DateTime? starterLastSeen;
+    private string? starterSeenText;
+    private bool reported;
     private bool expanded;
     private bool finished;
     private bool starting;
@@ -197,7 +206,10 @@ public partial class KakaoLaunchWindow : Window
         {
             Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
             starterOpenedAt = DateTime.Now;
-            Log.Write($"[게임 실행] {scheme} 스타터 실행");
+            starterLastSeen = null;
+            starterSeenText = null;
+            reported = false;
+            Log.Write($"[게임 실행] {scheme} 스타터 실행 (주소 {e.Uri.Length}자, 이 프로그램 관리자 권한: {(Native.Elevation.OfCurrentProcess() == true ? "예" : "아니오")})");
             Collapse("게임을 켜는 중이에요...", "카카오게임즈 스타터가 게임을 켜고 있어요. 게임이 뜨면 이 창은 저절로 닫혀요.");
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
@@ -232,11 +244,9 @@ public partial class KakaoLaunchWindow : Window
             return;
         }
 
-        if (starterOpenedAt is { } at && DateTime.Now - at > StarterTimeout)
+        if (starterOpenedAt is { } at && !reported)
         {
-            starterOpenedAt = DateTime.Now;
-            Problem("게임이 켜지지 않았어요.",
-                "카카오게임즈 스타터나 권한 확인 창이 떠 있는지 확인해 주세요. 계속 안 되면 '공식 사이트 열기'로 브라우저에서 실행해 보세요.");
+            WatchStarter(at);
             return;
         }
 
@@ -244,6 +254,64 @@ public partial class KakaoLaunchWindow : Window
         {
             Expand("시간이 오래 걸리고 있어요.", "아래 공식 사이트 화면을 확인해 주세요. GAME START를 직접 눌러도 됩니다.");
         }
+    }
+
+    /// <summary>
+    /// 스타터를 연 뒤: 스타터가 뜨는지, 게임 없이 꺼지는지 지켜보고, 막히면 바로 알린다.
+    /// 브라우저에서 GAME START를 누르면 켜지는 경우가 있어서, 실패하면 브라우저로 실행하는 버튼을 앞에 둔다.
+    /// </summary>
+    private void WatchStarter(DateTime openedAt)
+    {
+        var now = DateTime.Now;
+
+        // 스타터가 트레이에 계속 떠 있는 경우도 있으므로, 전체 대기 시간은 스타터와 상관없이 센다.
+        if (now - openedAt > StarterTimeout)
+        {
+            Log.Write($"[게임 실행] {StarterTimeout.TotalSeconds:0}초 동안 게임이 켜지지 않음 (스타터: {starterSeenText ?? "못 봄"})");
+            ReportStartFailure("게임이 켜지지 않았어요.");
+            return;
+        }
+
+        var starters = GameLauncher.StarterProcesses();
+        if (starters.Count > 0)
+        {
+            var text = string.Join(", ", starters);
+            if (text != starterSeenText)
+            {
+                Log.Write($"[게임 실행] 스타터 떠 있음: {text} ({(now - openedAt).TotalSeconds:0}초 뒤)");
+                starterSeenText = text;
+            }
+
+            starterLastSeen = now;
+            return;
+        }
+
+        if (starterLastSeen is { } lastSeen)
+        {
+            if (now - lastSeen > AfterStarterExitTimeout)
+            {
+                Log.Write($"[게임 실행] 스타터가 게임을 켜지 않고 꺼짐 ({(lastSeen - openedAt).TotalSeconds:0}초 동안 떠 있었음)");
+                ReportStartFailure("카카오게임즈 스타터가 게임을 켜지 않고 꺼졌어요.");
+            }
+
+            return;
+        }
+
+        if (now - openedAt > StarterAppearTimeout)
+        {
+            Log.Write($"[게임 실행] 스타터 프로세스가 {StarterAppearTimeout.TotalSeconds:0}초 동안 보이지 않음");
+            ReportStartFailure("카카오게임즈 스타터가 켜지지 않았어요.");
+        }
+    }
+
+    /// <summary>게임 실행이 막혔다고 알리고 브라우저로 실행하는 버튼을 앞에 둔다. 그 뒤에 게임이 켜지면 그대로 닫힌다.</summary>
+    private void ReportStartFailure(string status)
+    {
+        reported = true;
+        Problem(status, "'브라우저로 실행'을 누르면 공식 사이트가 브라우저로 열려요. 거기서 GAME START를 눌러 주세요. 스타터 권한 확인 창이 떠 있다면 먼저 '예'를 눌러 주세요.");
+        OpenSiteButton.Content = "브라우저로 실행";
+        OpenSiteButton.Style = (Style)FindResource("PrimaryButton");
+        Activate();
     }
 
     private void SetStatus(string status, string detail)
