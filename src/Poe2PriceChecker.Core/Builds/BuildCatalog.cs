@@ -168,7 +168,8 @@ public sealed record Build(
     IReadOnlyList<BuildStage> Stages,
     IReadOnlyList<BuildTerm> Terms,
     IReadOnlyList<BuildGuide> Guides,
-    string? SourceNote = null)
+    string? SourceNote = null,
+    JsonElement? Planner = null)
 {
     /// <summary>이 레벨에 해당하는 구간의 번호.</summary>
     public int StageIndexFor(int level)
@@ -280,6 +281,11 @@ public sealed record BuildCatalog(
             }
 
             next = stage.To + 1;
+        }
+
+        if (build.Planner is { } planner && (planner.ValueKind != JsonValueKind.Object || !planner.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String))
+        {
+            throw new InvalidDataException($"빌드 '{build.Id}'의 플래너 파일 형식이 다릅니다.");
         }
 
         // 원문은 브라우저로 열기 때문에 https 주소만 받는다.

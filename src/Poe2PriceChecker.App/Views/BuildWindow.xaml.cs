@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -181,7 +182,7 @@ public partial class BuildWindow : Window
     {
         TitleText.Text = "빌드 찾기";
         SubtitleText.Text = "레벨과 빌드를 고르면 처음부터 엔드게임까지 순서대로 알려 줘요";
-        BackButton.Visibility = LevelStepper.Visibility = TabBar.Visibility = Visibility.Collapsed;
+        BackButton.Visibility = PlannerButton.Visibility = PlannerBox.Visibility = LevelStepper.Visibility = TabBar.Visibility = Visibility.Collapsed;
         BuildView.Visibility = Visibility.Collapsed;
         PickView.Visibility = Visibility.Visible;
 
@@ -201,6 +202,8 @@ public partial class BuildWindow : Window
         TitleText.Text = shown.Name;
         SubtitleText.Text = $"{shown.ClassName} · {shown.Ascendancy} · 패치 {Catalog.Patch.Version} 기준, {Catalog.CheckedOn:M월 d일} 확인";
         BackButton.Visibility = LevelStepper.Visibility = TabBar.Visibility = Visibility.Visible;
+        PlannerButton.Visibility = shown.Planner is null ? Visibility.Collapsed : Visibility.Visible;
+        PlannerBox.Visibility = Visibility.Collapsed;
         StepperText.Text = level.ToString();
         PickView.Visibility = Visibility.Collapsed;
         BuildView.Visibility = Visibility.Visible;
@@ -680,6 +683,62 @@ public partial class BuildWindow : Window
             Log.Write($"[빌드] 가이드를 열지 못함: {ex.Message}");
         }
     }
+
+    // ───────────────────────── 게임 안의 빌드 플래너 ─────────────────────────
+
+    private void OnPlannerClick(object sender, RoutedEventArgs e)
+    {
+        if (build is not { Planner: not null } shown)
+        {
+            return;
+        }
+
+        try
+        {
+            var gameFolder = PlannerFile.GameFolder;
+            var gameFolderFound = Directory.Exists(gameFolder);
+            var before = PlannerFile.StateOf(shown, gameFolder);
+            var file = PlannerFile.Save(shown, gameFolder);
+            Log.Write($"[빌드] 플래너 파일 저장: {file}");
+            ShowPlanner(true,
+                (before switch
+                {
+                    PlannerState.Saved => "이미 최신 플래너가 들어 있어요.",
+                    PlannerState.Outdated => "플래너를 새 내용으로 바꿨어요.",
+                    _ => "플래너를 게임에 넣었어요.",
+                }) + $"\n게임에서 P를 눌러 패시브 창을 열고, 왼쪽 위의 파란 빌드 플래너 아이콘을 눌러 \"{shown.Name}\" 빌드를 고르세요. 목록에 없으면 게임을 껐다 켜세요."
+                + (gameFolderFound ? string.Empty : "\n이 PC에서 게임의 설정 폴더를 찾지 못해 새로 만들었어요. 게임을 다시 켜도 목록에 없으면 게임이 다른 폴더를 쓰는 거예요."));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"[빌드] 플래너 파일을 저장하지 못함: {ex.Message}");
+            ShowPlanner(false, $"플래너 파일을 저장하지 못했어요. {ex.Message}");
+        }
+    }
+
+    private void ShowPlanner(bool saved, string text)
+    {
+        PlannerText.Text = text;
+        PlannerBox.Background = saved ? GoodBack : WarnBack;
+        PlannerBox.BorderBrush = saved ? GoodLine : WarnLine;
+        PlannerFolderButton.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+        PlannerBox.Visibility = Visibility.Visible;
+        Scroll.ScrollToTop();
+    }
+
+    private void OnPlannerFolderClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(PlannerFile.FolderIn(PlannerFile.GameFolder)) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            Log.Write($"[빌드] 플래너 폴더를 열지 못함: {ex.Message}");
+        }
+    }
+
+    private void OnPlannerBoxCloseClick(object sender, RoutedEventArgs e) => PlannerBox.Visibility = Visibility.Collapsed;
 
     private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
     {

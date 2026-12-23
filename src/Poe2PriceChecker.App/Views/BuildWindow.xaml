@@ -315,6 +315,8 @@
             Padding="16,10" MouseLeftButtonDown="OnHeaderMouseDown">
       <DockPanel>
         <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource IconButton}" Click="OnCloseClick" ToolTip="닫기 (Esc)" VerticalAlignment="Top" />
+        <Button x:Name="PlannerButton" DockPanel.Dock="Right" Content="플래너 받기" Click="OnPlannerClick" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed"
+                ToolTip="이 빌드를 게임 안의 빌드 플래너에 넣어요. 게임의 패시브 창, 젬 창, 장비 칸에서 바로 보면서 따라 할 수 있어요." />
         <StackPanel x:Name="LevelStepper" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,12,0" Visibility="Collapsed">
           <TextBlock Text="지금 레벨" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <RepeatButton x:Name="LevelDown" Content="−" Width="28" Height="26" Click="OnLevelDownClick" AutomationProperties.Name="레벨 내리기" Style="{StaticResource StepButton}" />
@@ -374,6 +376,17 @@
         <!-- 어느 패치 기준인지 -->
         <Border x:Name="PatchBox" CornerRadius="8" BorderThickness="1" Padding="12,8">
           <TextBlock x:Name="PatchText" Style="{StaticResource Body}" />
+        </Border>
+
+        <!-- "플래너 받기"를 누른 결과 -->
+        <Border x:Name="PlannerBox" CornerRadius="8" BorderThickness="1" Padding="12,8" Margin="0,0,0,14" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock x:Name="PlannerText" Style="{StaticResource Body}" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,2">
+              <Button x:Name="PlannerFolderButton" Content="폴더 열기" Click="OnPlannerFolderClick" Margin="0,0,8,0" />
+              <Button Content="닫기" Click="OnPlannerBoxCloseClick" />
+            </StackPanel>
+          </StackPanel>
         </Border>
 
         <!-- 처음 화면: 레벨과 빌드 고르기 -->
