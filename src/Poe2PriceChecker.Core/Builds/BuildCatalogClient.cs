@@ -23,26 +23,48 @@ public sealed class BuildCatalogClient : IDisposable
     {
         this.clock = clock ?? TimeProvider.System;
         this.log = log ?? (_ => { });
-        file = Path.Combine(cacheRoot, "builds.json");
+        file = FileIn(cacheRoot);
         http = new HttpClient(handler ?? new SocketsHttpHandler { AutomaticDecompression = System.Net.DecompressionMethods.All })
         {
             Timeout = TimeSpan.FromSeconds(15),
             MaxResponseContentBufferSize = 2_000_000,
         };
         http.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
-        Current = Newest(Bundled(), LoadSaved());
+        Current = Newest(Bundled(), LoadSaved(file, this.log));
     }
 
     /// <summary>지금 쓰는 목록.</summary>
     public BuildCatalog Current { get; private set; }
 
     /// <summary>프로그램에 들어 있는 목록.</summary>
-    public static BuildCatalog Bundled()
+    public static BuildCatalog Bundled() => BuildCatalog.Parse(BundledJson());
+
+    /// <summary>
+    /// 프로그램에 든 가이드를 이 컴퓨터에 남긴다. 공개 릴리즈에는 가이드가 없어서, 그것으로 업데이트한 뒤에도 보려면 필요하다.
+    /// 저장된 목록이 더 새것이면 그대로 둔다.
+    /// </summary>
+    public static void KeepBundled(string cacheRoot, Action<string>? log = null) => Keep(BundledJson(), cacheRoot, log ?? (_ => { }));
+
+    internal static void Keep(string json, string cacheRoot, Action<string> log)
+    {
+        var bundled = BuildCatalog.Parse(json);
+        var file = FileIn(cacheRoot);
+        if (bundled.Builds.Count == 0 || LoadSaved(file, log)?.Revision > bundled.Revision)
+        {
+            return;
+        }
+
+        Save(file, json, log);
+    }
+
+    private static string FileIn(string cacheRoot) => Path.Combine(cacheRoot, "builds.json");
+
+    private static string BundledJson()
     {
         using var stream = typeof(BuildCatalogClient).Assembly.GetManifestResourceStream("Poe2PriceChecker.builds.json")
             ?? throw new InvalidOperationException("프로그램에 빌드 목록이 없습니다.");
         using var reader = new StreamReader(stream, Encoding.UTF8);
-        return BuildCatalog.Parse(reader.ReadToEnd());
+        return reader.ReadToEnd();
     }
 
     /// <summary>새 목록을 받는다. 확인했으면 true, 받지 못했으면 false이고 쓰던 목록을 그대로 쓴다.</summary>
@@ -61,7 +83,7 @@ public sealed class BuildCatalogClient : IDisposable
             if (downloaded.Revision > Current.Revision)
             {
                 Current = downloaded;
-                Save(json);
+                Save(file, json, log);
             }
 
             log($"[빌드] 목록 확인: {Current.Revision}판, 패치 {Current.Patch.Version}, 확인한 날 {Current.CheckedOn:yyyy-MM-dd}");
@@ -85,7 +107,7 @@ public sealed class BuildCatalogClient : IDisposable
     private static BuildCatalog Newest(BuildCatalog bundled, BuildCatalog? saved) =>
         saved is not null && saved.Revision > bundled.Revision ? saved : bundled;
 
-    private BuildCatalog? LoadSaved()
+    private static BuildCatalog? LoadSaved(string file, Action<string> log)
     {
         try
         {
@@ -98,7 +120,7 @@ public sealed class BuildCatalogClient : IDisposable
         }
     }
 
-    private void Save(string json)
+    private static void Save(string file, string json, Action<string> log)
     {
         try
         {

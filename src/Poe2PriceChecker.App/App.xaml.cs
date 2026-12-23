@@ -56,6 +56,7 @@ public partial class App : Application
         controller = new PriceCheckController(hotkeys, UpdateSettings);
         controller.Apply(settings);
         CreateTray();
+        _ = Task.Run(() => BuildCatalogClient.KeepBundled(AppPaths.CacheDirectory, Log.Write));
 
         if (string.IsNullOrEmpty(settings.League))
         {
