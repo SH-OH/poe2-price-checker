@@ -199,6 +199,13 @@ public partial class App : Application
     private void OpenSettings()
     {
         launcher ??= new GameLauncher(message => tray?.ShowBalloonTip(3000, "POE2 시세 확인", message, Forms.ToolTipIcon.Info));
+        // 설정 창에서 단축키를 새로 누를 때 지금 단축키가 가로채지 않게 잠시 풀어 둔다. 창을 닫으면 다시 건다.
+        if (hotkeyId is { } current)
+        {
+            hotkeys?.Unregister(current);
+            hotkeyId = null;
+        }
+
         var window = new SettingsWindow(settings, launcher);
         if (window.ShowDialog() == true && window.Result is { } updated)
         {

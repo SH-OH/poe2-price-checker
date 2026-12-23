@@ -23,17 +23,8 @@ public partial class SettingsWindow : Window
 
         Select(ServerCombo, settings.Server.ToString());
         LeagueCombo.Text = settings.League ?? string.Empty;
-        foreach (var preset in Hotkey.Presets)
-        {
-            HotkeyCombo.Items.Add(preset);
-        }
-
-        if (!HotkeyCombo.Items.Contains(settings.Hotkey))
-        {
-            HotkeyCombo.Items.Add(settings.Hotkey);
-        }
-
-        HotkeyCombo.SelectedItem = settings.Hotkey;
+        chosenHotkey = Hotkey.TryParse(settings.Hotkey, out var saved) ? saved : Hotkey.Default;
+        HotkeyBox.Text = chosenHotkey.ToString();
         Select(StatusCombo, settings.ListingStatus);
         StatPercentBox.Text = settings.StatMinPercent.ToString(CultureInfo.InvariantCulture);
         ContactBox.Text = settings.Contact ?? string.Empty;
@@ -49,6 +40,64 @@ public partial class SettingsWindow : Window
                 await LoadLeaguesAsync();
             }
         };
+    }
+
+    /// <summary>단축키 칸에서 고른 키.</summary>
+    private Hotkey chosenHotkey;
+
+    private void OnHotkeyBoxFocus(object sender, RoutedEventArgs e)
+    {
+        HotkeyBox.Text = "원하는 키를 누르세요...";
+        MessageText.Text = string.Empty;
+    }
+
+    private void OnHotkeyBoxBlur(object sender, RoutedEventArgs e) => HotkeyBox.Text = chosenHotkey.ToString();
+
+    /// <summary>단축키 칸에서 누른 키를 단축키로 고른다. Ctrl, Alt, Shift만 누른 동안은 기다린다.</summary>
+    private void OnHotkeyBoxKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        e.Handled = true;
+        var key = e.Key switch
+        {
+            System.Windows.Input.Key.System => e.SystemKey,
+            System.Windows.Input.Key.ImeProcessed => e.ImeProcessedKey,
+            _ => e.Key,
+        };
+
+        var modifiers = System.Windows.Input.Keyboard.Modifiers;
+        if (key is System.Windows.Input.Key.LeftCtrl or System.Windows.Input.Key.RightCtrl or System.Windows.Input.Key.LeftAlt
+            or System.Windows.Input.Key.RightAlt or System.Windows.Input.Key.LeftShift or System.Windows.Input.Key.RightShift
+            or System.Windows.Input.Key.LWin or System.Windows.Input.Key.RWin)
+        {
+            HotkeyBox.Text = new Hotkey(modifiers, System.Windows.Input.Key.None).ToString().Replace("+None", "+...").Replace("None", "...");
+            return;
+        }
+
+        if (key == System.Windows.Input.Key.Tab && modifiers == System.Windows.Input.ModifierKeys.None)
+        {
+            // Tab은 다음 칸으로 넘어가는 데 쓴다.
+            e.Handled = false;
+            return;
+        }
+
+        var candidate = new Hotkey(modifiers, key);
+        if (candidate.Problem() is { } problem)
+        {
+            MessageText.Text = $"{candidate}: {problem}";
+            HotkeyBox.Text = "원하는 키를 누르세요...";
+            return;
+        }
+
+        chosenHotkey = candidate;
+        HotkeyBox.Text = candidate.ToString();
+        MessageText.Text = string.Empty;
+    }
+
+    private void OnDefaultHotkeyClick(object sender, RoutedEventArgs e)
+    {
+        chosenHotkey = Hotkey.Default;
+        HotkeyBox.Text = chosenHotkey.ToString();
+        MessageText.Text = string.Empty;
     }
 
     /// <summary>저장을 누르면 채워진다.</summary>
@@ -94,22 +143,10 @@ public partial class SettingsWindow : Window
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        var hotkeyText = HotkeyCombo.SelectedItem as string ?? HotkeyCombo.Text;
-        if (!Hotkey.TryParse(hotkeyText, out var hotkey))
+        var hotkey = chosenHotkey;
+        if (hotkey.Problem() is { } problem)
         {
-            MessageText.Text = "단축키를 알아볼 수 없습니다.";
-            return;
-        }
-
-        if (hotkey.UsesMovementKey)
-        {
-            MessageText.Text = "W, A, S, D는 이동 키라서 단축키로 쓸 수 없습니다. 예: Alt+Z";
-            return;
-        }
-
-        if (hotkey == Hotkey.CurrencyTable)
-        {
-            MessageText.Text = "F3은 화폐 시세표 단축키라서 시세 확인 단축키로 쓸 수 없습니다. 예: Alt+Z";
+            MessageText.Text = $"{hotkey}: {problem}";
             return;
         }
 

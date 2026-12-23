@@ -115,7 +115,7 @@ internal static class ItemCopier
             await Task.Delay(KeyGapMs);
         }
 
-        // 고급 복사: Alt를 누르고 있지 않으면 눌렀다가 C를 뗀 뒤 다시 뗀다. 이미 누르고 있으면(Alt+Z) 그대로 쓴다.
+        // 고급 복사: Alt를 누르고 있지 않으면 눌렀다가 C를 뗀 뒤 다시 뗀다. 이미 누르고 있으면(Alt가 들어간 단축키) 그대로 쓴다.
         var altPressed = false;
         if (advanced && !IsDown(NativeMethods.VK_MENU))
         {

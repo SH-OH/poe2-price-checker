@@ -11,7 +11,15 @@ public sealed class AppSettings
 {
     public GameServer Server { get; set; } = GameServer.Kakao;
     public string? League { get; set; }
-    public string Hotkey { get; set; } = "Alt+Z";
+    public string Hotkey { get; set; } = "F2";
+
+    /// <summary>
+    /// 단축키 설정을 마지막으로 고친 판. 2: 기본값이 Alt+Z에서 F2로 바뀐 뒤.
+    /// 예전 설정 파일에는 이 값이 없어서 0으로 읽히고, 처음 읽을 때 한 번 고친다.
+    /// </summary>
+    public int HotkeyVersion { get; set; }
+
+    public const int CurrentHotkeyVersion = 2;
     public string ListingStatus { get; set; } = Core.Pricing.ListingStatus.Securable;
     public int StatMinPercent { get; set; } = 90;
     public bool OnlyWhenGameFocused { get; set; } = true;
@@ -98,10 +106,14 @@ internal static class SettingsStore
     /// 예전 설정을 고친다. 바꾼 것이 있으면 true.
     /// v0.4.0: 이동 키(W, A, S, D)를 쓰는 단축키(예전 기본값 Ctrl+D 등)는 Alt+Z로 바꾼다.
     /// v1.2.0: F3은 화폐 시세표 단축키가 되었으므로, 시세 확인 단축키가 F3이면 Alt+Z로 바꾼다.
+    /// v1.5.0: 기본값이 F2가 되고 Alt+Z는 없앴다. 예전 설정의 Alt+Z는 한 번만 F2로 바꾼다.
+    /// 그 밖에 쓸 수 없는 단축키(이동 키, F3 등)도 F2로 바꾼다.
     /// </summary>
     public static bool Migrate(AppSettings settings)
     {
         string reason;
+        var oldVersion = settings.HotkeyVersion < AppSettings.CurrentHotkeyVersion;
+        settings.HotkeyVersion = AppSettings.CurrentHotkeyVersion;
         if (!Native.Hotkey.TryParse(settings.Hotkey, out var hotkey))
         {
             reason = "읽을 수 없어서";
@@ -114,9 +126,17 @@ internal static class SettingsStore
         {
             reason = "화폐 시세표 단축키(F3)와 겹쳐서";
         }
+        else if (oldVersion && hotkey == new Native.Hotkey(System.Windows.Input.ModifierKeys.Alt, System.Windows.Input.Key.Z))
+        {
+            reason = "기본 단축키가 F2로 바뀌어서";
+        }
+        else if (hotkey.Problem() is { } problem)
+        {
+            reason = $"쓸 수 없는 키라서({problem})";
+        }
         else
         {
-            return false;
+            return oldVersion;
         }
 
         var previous = settings.Hotkey;
