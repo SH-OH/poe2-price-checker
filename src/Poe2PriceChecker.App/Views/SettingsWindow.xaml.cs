@@ -35,6 +35,7 @@ public partial class SettingsWindow : Window
         OnlyGameCheck.IsChecked = settings.OnlyWhenGameFocused;
         AutoSearchRareCheck.IsChecked = settings.AutoSearchRareAndMagic;
         AdvancedCopyCheck.IsChecked = settings.AdvancedCopy;
+        CheckUpdatesCheck.IsChecked = settings.CheckForUpdates;
         Select(PositionCombo, settings.PopupPosition.ToString());
 
         Loaded += async (_, _) =>
@@ -221,6 +222,7 @@ public partial class SettingsWindow : Window
         settings.OnlyWhenGameFocused = OnlyGameCheck.IsChecked == true;
         settings.AutoSearchRareAndMagic = AutoSearchRareCheck.IsChecked == true;
         settings.AdvancedCopy = AdvancedCopyCheck.IsChecked == true;
+        settings.CheckForUpdates = CheckUpdatesCheck.IsChecked == true;
         settings.PopupPosition = Enum.TryParse<PopupPosition>((PositionCombo.SelectedItem as ComboBoxItem)?.Tag as string, out var position)
             ? position
             : PopupPosition.Inventory;

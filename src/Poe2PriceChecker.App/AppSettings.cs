@@ -66,6 +66,9 @@ public sealed class AppSettings
     /// <summary>빌드 찾기에서 접어 둔 구역.</summary>
     public List<string> BuildFolded { get; set; } = [];
 
+    /// <summary>켤 때 GitHub 릴리즈에서 새 버전을 확인할지.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
     public PriceCheckOptions ToOptions() => new(League ?? "Standard", ListingStatus, Math.Clamp(StatMinPercent, 1, 100));

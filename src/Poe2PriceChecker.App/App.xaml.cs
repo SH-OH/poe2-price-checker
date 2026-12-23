@@ -16,6 +16,8 @@ namespace Poe2PriceChecker.App;
 public partial class App : Application
 {
     private Mutex? singleInstance;
+    private AppUpdater? updater;
+    private Forms.ToolStripMenuItem? updateItem;
     private Forms.NotifyIcon? tray;
     private HotkeyManager? hotkeys;
     private PriceCheckController? controller;
@@ -51,6 +53,7 @@ public partial class App : Application
         DispatcherUnhandledException += OnUnhandledException;
         Log.Write($"시작 {Version}, {Environment.OSVersion}, 관리자 권한: {Elevation.Describe(Elevation.OfCurrentProcess())}, 키보드 배열: 0x{(long)NativeMethods.GetKeyboardLayout(0):X}");
 
+        AppUpdater.CleanUpPreviousUpdate();
         settings = SettingsStore.Load();
         hotkeys = new HotkeyManager();
         controller = new PriceCheckController(hotkeys, UpdateSettings);
@@ -69,6 +72,66 @@ public partial class App : Application
         }
 
         tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"아이템에 마우스를 올리고 {settings.Hotkey}: 시세 확인\n{settings.TableHotkey}: 화폐 시세표, {settings.BuildHotkey}: 빌드 찾기", Forms.ToolTipIcon.Info);
+
+        updater = new AppUpdater(UserAgent(settings.Contact));
+        if (settings.CheckForUpdates)
+        {
+            _ = CheckForUpdateAsync(quiet: true, delay: TimeSpan.FromSeconds(10));
+        }
+    }
+
+    /// <summary>새 버전을 확인한다. 있으면 트레이 메뉴의 업데이트 항목을 바꾸고 알린다. quiet면 최신일 때 알리지 않는다.</summary>
+    private async Task CheckForUpdateAsync(bool quiet, TimeSpan delay = default)
+    {
+        if (updater is null)
+        {
+            return;
+        }
+
+        if (delay > TimeSpan.Zero)
+        {
+            await Task.Delay(delay);
+        }
+
+        var update = await updater.CheckAsync();
+        if (update is null)
+        {
+            if (!quiet)
+            {
+                tray?.ShowBalloonTip(3000, "POE2 시세 확인", $"최신 버전(v{Version})을 쓰고 있어요.", Forms.ToolTipIcon.Info);
+            }
+
+            return;
+        }
+
+        if (updateItem is not null)
+        {
+            updateItem.Text = $"{update.Tag}(으)로 업데이트";
+            updateItem.Font = new System.Drawing.Font(updateItem.Font, System.Drawing.FontStyle.Bold);
+        }
+
+        tray?.ShowBalloonTip(6000, "POE2 시세 확인 업데이트",
+            $"새 버전 {update.Tag}이(가) 있어요. 이 알림이나 트레이 메뉴의 '업데이트'를 누르세요.", Forms.ToolTipIcon.Info);
+    }
+
+    /// <summary>트레이의 업데이트 항목이나 알림을 눌렀을 때.</summary>
+    private async Task OnUpdateClickAsync()
+    {
+        if (updater is null)
+        {
+            return;
+        }
+
+        if (updater.Available is not { } update)
+        {
+            await CheckForUpdateAsync(quiet: false);
+            return;
+        }
+
+        if (await updater.ConfirmAndPrepareAsync(update, message => tray?.ShowBalloonTip(3000, "POE2 시세 확인 업데이트", message, Forms.ToolTipIcon.Info)))
+        {
+            Shutdown();
+        }
     }
 
     private void CreateTray()
@@ -83,6 +146,8 @@ public partial class App : Application
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
         menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
         menu.Items.Add("기록 폴더 열기", null, (_, _) => OpenLogFolder());
+        updateItem = new Forms.ToolStripMenuItem("업데이트 확인", null, async (_, _) => await OnUpdateClickAsync());
+        menu.Items.Add(updateItem);
         menu.Items.Add("거래소 속도 진단", null, async (_, _) => await RunDiagnosticsAsync());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("종료", null, (_, _) => Shutdown());
@@ -95,6 +160,13 @@ public partial class App : Application
             Visible = true,
         };
         tray.DoubleClick += (_, _) => OpenSettings();
+        tray.BalloonTipClicked += async (_, _) =>
+        {
+            if (updater?.Available is not null)
+            {
+                await OnUpdateClickAsync();
+            }
+        };
     }
 
     /// <summary>프로그램 아이콘(돋보기 속 금빛 오브)을 트레이 크기로 읽는다. 없으면 윈도우 기본 아이콘.</summary>
@@ -336,6 +408,7 @@ public partial class App : Application
         controller?.Dispose();
         builds?.Dispose();
         hotkeys?.Dispose();
+        updater?.Dispose();
         if (tray is not null)
         {
             tray.Visible = false;
