@@ -47,6 +47,9 @@ public sealed class AppSettings
     /// <summary>카카오 서버 설정에서 화폐 시세표가 카카오 시세(true)를 보여 줄지, 해외 시세(false)를 보여 줄지.</summary>
     public bool CurrencyTableKakao { get; set; } = true;
 
+    /// <summary>켤 때 GitHub 릴리즈에서 새 버전을 확인할지.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
     public PriceCheckOptions ToOptions() => new(League ?? "Standard", ListingStatus, Math.Clamp(StatMinPercent, 1, 100));

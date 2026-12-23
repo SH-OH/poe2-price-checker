@@ -76,6 +76,9 @@
         <CheckBox x:Name="AdvancedCopyCheck" Margin="0,4,0,4"
                   Content="옵션 수치 범위(최소~최대) 보기 (고급 복사 Ctrl+Alt+C 사용)"
                   ToolTip="켜면 게임의 고급 복사로 읽어서, 검색 조건에 옵션마다 나올 수 있는 최소~최대 수치를 보여 줍니다. 복사가 잘 안 되면 끄세요." />
+        <CheckBox x:Name="CheckUpdatesCheck" Margin="0,4,0,4"
+                  Content="켤 때 새 버전 확인"
+                  ToolTip="켜면 프로그램을 켤 때 GitHub에 새 버전이 있는지 확인하고 알려 줍니다. 업데이트는 직접 '업데이트'를 눌러야 합니다." />
       </StackPanel>
 
       <TextBlock Grid.Row="8" Text="시세 창 위치" VerticalAlignment="Center" Margin="0,4" />
