@@ -39,24 +39,6 @@ public sealed class BuildCatalogClient : IDisposable
     /// <summary>프로그램에 들어 있는 목록.</summary>
     public static BuildCatalog Bundled() => BuildCatalog.Parse(BundledJson());
 
-    /// <summary>
-    /// 프로그램에 든 가이드를 이 컴퓨터에 남긴다. 공개 릴리즈에는 가이드가 없어서, 그것으로 업데이트한 뒤에도 보려면 필요하다.
-    /// 저장된 목록이 더 새것이면 그대로 둔다.
-    /// </summary>
-    public static void KeepBundled(string cacheRoot, Action<string>? log = null) => Keep(BundledJson(), cacheRoot, log ?? (_ => { }));
-
-    internal static void Keep(string json, string cacheRoot, Action<string> log)
-    {
-        var bundled = BuildCatalog.Parse(json);
-        var file = FileIn(cacheRoot);
-        if (bundled.Builds.Count == 0 || LoadSaved(file, log)?.Revision > bundled.Revision)
-        {
-            return;
-        }
-
-        Save(file, json, log);
-    }
-
     private static string FileIn(string cacheRoot) => Path.Combine(cacheRoot, "builds.json");
 
     private static string BundledJson()

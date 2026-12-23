@@ -218,27 +218,6 @@ public sealed class BuildCatalogTests : IDisposable
     }
 
     [Fact]
-    public void KeepsGuidesForAnUpdateWithoutThem()
-    {
-        var file = Path.Combine(cacheRoot, "builds.json");
-        // 가이드가 없는 실행 파일은 남기지 않는다.
-        BuildCatalogClient.Keep("""{"revision":999,"patch":{"version":"1","released":"2026-12-17"},"checkedOn":"2026-12-23","basics":[],"quests":[],"trials":[],"endgame":[],"builds":[]}""", cacheRoot, _ => { });
-        Assert.False(File.Exists(file));
-
-        BuildCatalogClient.Keep(Json(revision: 100), cacheRoot, _ => { });
-        using (var client = new BuildCatalogClient("test", cacheRoot, new FakeHandler()))
-        {
-            Assert.Equal(100, client.Current.Revision);
-        }
-
-        // 더 새 목록은 덮어쓰지 않고, 같은 판이면 새로 받은 실행 파일의 것으로 바꾼다.
-        BuildCatalogClient.Keep(Json(revision: 99), cacheRoot, _ => { });
-        Assert.Contains("\"revision\":100", File.ReadAllText(file));
-        BuildCatalogClient.Keep(Json(revision: 100, supports: "\"원소 병기 II\""), cacheRoot, _ => { });
-        Assert.Contains("원소 병기 II", File.ReadAllText(file));
-    }
-
-    [Fact]
     public async Task KeepsCurrentListWhenDownloadFailsOrIsOlder()
     {
         var bundled = BuildCatalogClient.Bundled().Revision;

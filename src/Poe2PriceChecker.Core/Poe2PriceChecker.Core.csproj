@@ -6,9 +6,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 빌드 찾기 목록. data/builds.json은 저장소에 올리지 않으므로, 없으면 빈 목록을 넣는다. -->
-    <EmbeddedResource Include="..\..\data\builds.json" LogicalName="Poe2PriceChecker.builds.json" Condition="Exists('..\..\data\builds.json')" />
-    <EmbeddedResource Include="..\..\data\builds.empty.json" LogicalName="Poe2PriceChecker.builds.json" Condition="!Exists('..\..\data\builds.json')" />
+    <!-- 빌드 찾기 목록 -->
+    <EmbeddedResource Include="..\..\data\builds.json" LogicalName="Poe2PriceChecker.builds.json" />
     <EmbeddedResource Include="..\..\data\passive-tree.json" LogicalName="Poe2PriceChecker.passive-tree.json" />
     <EmbeddedResource Include="..\..\data\ascendancy-tree.json" LogicalName="Poe2PriceChecker.ascendancy-tree.json" />
     <EmbeddedResource Include="..\..\data\passive-text.json" LogicalName="Poe2PriceChecker.passive-text.json" />
