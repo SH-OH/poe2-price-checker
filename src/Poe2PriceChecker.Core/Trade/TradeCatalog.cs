@@ -225,6 +225,9 @@ public sealed class TradeCatalog
         return null;
     }
 
+    /// <summary>거래소에 있는 고유 아이템 이름.</summary>
+    public IReadOnlyCollection<string> UniqueNames => uniquesByName.Keys;
+
     public UniqueItem? FindUnique(string name) => uniquesByName.GetValueOrDefault(name);
 
     public ExchangeItem? FindExchangeItem(string text) => exchangeByText.GetValueOrDefault(text.Trim());

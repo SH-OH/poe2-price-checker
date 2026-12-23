@@ -23,8 +23,12 @@ public partial class SettingsWindow : Window
 
         Select(ServerCombo, settings.Server.ToString());
         LeagueCombo.Text = settings.League ?? string.Empty;
-        chosenHotkey = Hotkey.TryParse(settings.Hotkey, out var saved) ? saved : Hotkey.Default;
-        HotkeyBox.Text = chosenHotkey.ToString();
+        hotkeyRows =
+        [
+            new HotkeyRow("시세 확인", PriceHotkeyBox, Hotkey.Default, settings.Hotkey),
+            new HotkeyRow("화폐 시세표", TableHotkeyBox, Hotkey.CurrencyTable, settings.TableHotkey),
+            new HotkeyRow("빌드 찾기", BuildHotkeyBox, Hotkey.Builds, settings.BuildHotkey),
+        ];
         Select(StatusCombo, settings.ListingStatus);
         StatPercentBox.Text = settings.StatMinPercent.ToString(CultureInfo.InvariantCulture);
         ContactBox.Text = settings.Contact ?? string.Empty;
@@ -42,21 +46,58 @@ public partial class SettingsWindow : Window
         };
     }
 
-    /// <summary>단축키 칸에서 고른 키.</summary>
-    private Hotkey chosenHotkey;
+    /// <summary>단축키 칸 하나와, 그 칸에서 고른 키.</summary>
+    private sealed class HotkeyRow
+    {
+        public HotkeyRow(string name, TextBox box, Hotkey standard, string? saved)
+        {
+            Name = name;
+            Box = box;
+            Default = standard;
+            Choose(Hotkey.TryParse(saved, out var parsed) ? parsed : standard);
+        }
+
+        public string Name { get; }
+        public TextBox Box { get; }
+        public Hotkey Default { get; }
+        public Hotkey Chosen { get; private set; }
+
+        public void Choose(Hotkey hotkey)
+        {
+            Chosen = hotkey;
+            Box.Text = hotkey.ToString();
+        }
+    }
+
+    private readonly HotkeyRow[] hotkeyRows;
+
+    private HotkeyRow RowOf(object sender) =>
+        hotkeyRows.First(row => (row.Box.Tag as string) == ((FrameworkElement)sender).Tag as string);
+
+    /// <summary>쓸 수 없는 키이거나 다른 기능이 이미 쓰는 키면 이유를 돌려준다.</summary>
+    private string? ProblemFor(HotkeyRow row, Hotkey candidate) =>
+        candidate.Problem()
+        ?? (hotkeyRows.FirstOrDefault(other => other != row && other.Chosen == candidate) is { } taken
+            ? $"'{taken.Name}'에서 쓰고 있습니다. 다른 키를 고르거나 '{taken.Name}' 키를 먼저 바꿔 주세요."
+            : null);
 
     private void OnHotkeyBoxFocus(object sender, RoutedEventArgs e)
     {
-        HotkeyBox.Text = "원하는 키를 누르세요...";
+        RowOf(sender).Box.Text = "원하는 키를 누르세요...";
         MessageText.Text = string.Empty;
     }
 
-    private void OnHotkeyBoxBlur(object sender, RoutedEventArgs e) => HotkeyBox.Text = chosenHotkey.ToString();
+    private void OnHotkeyBoxBlur(object sender, RoutedEventArgs e)
+    {
+        var row = RowOf(sender);
+        row.Choose(row.Chosen);
+    }
 
     /// <summary>단축키 칸에서 누른 키를 단축키로 고른다. Ctrl, Alt, Shift만 누른 동안은 기다린다.</summary>
     private void OnHotkeyBoxKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         e.Handled = true;
+        var row = RowOf(sender);
         var key = e.Key switch
         {
             System.Windows.Input.Key.System => e.SystemKey,
@@ -69,7 +110,7 @@ public partial class SettingsWindow : Window
             or System.Windows.Input.Key.RightAlt or System.Windows.Input.Key.LeftShift or System.Windows.Input.Key.RightShift
             or System.Windows.Input.Key.LWin or System.Windows.Input.Key.RWin)
         {
-            HotkeyBox.Text = new Hotkey(modifiers, System.Windows.Input.Key.None).ToString().Replace("+None", "+...").Replace("None", "...");
+            row.Box.Text = new Hotkey(modifiers, System.Windows.Input.Key.None).ToString().Replace("+None", "+...").Replace("None", "...");
             return;
         }
 
@@ -81,22 +122,27 @@ public partial class SettingsWindow : Window
         }
 
         var candidate = new Hotkey(modifiers, key);
-        if (candidate.Problem() is { } problem)
+        if (ProblemFor(row, candidate) is { } problem)
         {
             MessageText.Text = $"{candidate}: {problem}";
-            HotkeyBox.Text = "원하는 키를 누르세요...";
+            row.Box.Text = "원하는 키를 누르세요...";
             return;
         }
 
-        chosenHotkey = candidate;
-        HotkeyBox.Text = candidate.ToString();
+        row.Choose(candidate);
         MessageText.Text = string.Empty;
     }
 
     private void OnDefaultHotkeyClick(object sender, RoutedEventArgs e)
     {
-        chosenHotkey = Hotkey.Default;
-        HotkeyBox.Text = chosenHotkey.ToString();
+        var row = RowOf(sender);
+        if (ProblemFor(row, row.Default) is { } problem)
+        {
+            MessageText.Text = $"{row.Default}: {problem}";
+            return;
+        }
+
+        row.Choose(row.Default);
         MessageText.Text = string.Empty;
     }
 
@@ -143,11 +189,13 @@ public partial class SettingsWindow : Window
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        var hotkey = chosenHotkey;
-        if (hotkey.Problem() is { } problem)
+        foreach (var row in hotkeyRows)
         {
-            MessageText.Text = $"{hotkey}: {problem}";
-            return;
+            if (ProblemFor(row, row.Chosen) is { } problem)
+            {
+                MessageText.Text = $"{row.Name} {row.Chosen}: {problem}";
+                return;
+            }
         }
 
         if (string.IsNullOrWhiteSpace(LeagueCombo.Text))
@@ -164,7 +212,9 @@ public partial class SettingsWindow : Window
 
         settings.Server = SelectedServer;
         settings.League = LeagueCombo.Text.Trim();
-        settings.Hotkey = hotkey.ToString();
+        settings.Hotkey = hotkeyRows[0].Chosen.ToString();
+        settings.TableHotkey = hotkeyRows[1].Chosen.ToString();
+        settings.BuildHotkey = hotkeyRows[2].Chosen.ToString();
         settings.ListingStatus = (StatusCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? settings.ListingStatus;
         settings.StatMinPercent = percent;
         settings.Contact = string.IsNullOrWhiteSpace(ContactBox.Text) ? null : ContactBox.Text.Trim();

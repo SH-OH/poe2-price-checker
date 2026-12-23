@@ -11,7 +11,15 @@ public sealed class AppSettings
 {
     public GameServer Server { get; set; } = GameServer.Kakao;
     public string? League { get; set; }
+
+    /// <summary>시세 확인 단축키.</summary>
     public string Hotkey { get; set; } = "F2";
+
+    /// <summary>화폐 시세표 단축키.</summary>
+    public string TableHotkey { get; set; } = "F3";
+
+    /// <summary>빌드 찾기 단축키.</summary>
+    public string BuildHotkey { get; set; } = "F4";
 
     /// <summary>
     /// 단축키 설정을 마지막으로 고친 판. 2: 기본값이 Alt+Z에서 F2로 바뀐 뒤.
@@ -46,6 +54,17 @@ public sealed class AppSettings
 
     /// <summary>카카오 서버 설정에서 화폐 시세표가 카카오 시세(true)를 보여 줄지, 해외 시세(false)를 보여 줄지.</summary>
     public bool CurrencyTableKakao { get; set; } = true;
+
+    /// <summary>빌드 찾기에서 고른 빌드와 레벨. 아직 안 골랐으면 null.</summary>
+    public string? BuildId { get; set; }
+
+    public int BuildLevel { get; set; } = 1;
+
+    /// <summary>빌드 찾기에서 체크한 할 일.</summary>
+    public List<string> BuildDone { get; set; } = [];
+
+    /// <summary>빌드 찾기에서 접어 둔 구역.</summary>
+    public List<string> BuildFolded { get; set; } = [];
 
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
@@ -107,9 +126,48 @@ internal static class SettingsStore
     /// v0.4.0: 이동 키(W, A, S, D)를 쓰는 단축키(예전 기본값 Ctrl+D 등)는 Alt+Z로 바꾼다.
     /// v1.2.0: F3은 화폐 시세표 단축키가 되었으므로, 시세 확인 단축키가 F3이면 Alt+Z로 바꾼다.
     /// v1.5.0: 기본값이 F2가 되고 Alt+Z는 없앴다. 예전 설정의 Alt+Z는 한 번만 F2로 바꾼다.
-    /// 그 밖에 쓸 수 없는 단축키(이동 키, F3 등)도 F2로 바꾼다.
+    /// 그 밖에 쓸 수 없는 단축키(이동 키 등)도 F2로 바꾼다.
+    /// v1.8.0: 화폐 시세표와 빌드 찾기 단축키도 고를 수 있다. 시세 확인에 F3이나 F4를 쓰고 있었다면
+    /// 그대로 두고, 나중에 생긴 쪽을 비어 있는 키로 옮긴다.
     /// </summary>
     public static bool Migrate(AppSettings settings)
+    {
+        var changed = MigratePriceHotkey(settings);
+        var used = new HashSet<Native.Hotkey> { Native.Hotkey.TryParse(settings.Hotkey, out var price) ? price : Native.Hotkey.Default };
+        var table = Usable(settings.TableHotkey, Native.Hotkey.CurrencyTable, used);
+        var builds = Usable(settings.BuildHotkey, Native.Hotkey.Builds, used);
+        if (table.ToString() != settings.TableHotkey || builds.ToString() != settings.BuildHotkey)
+        {
+            Log.Write($"[설정] 겹치거나 쓸 수 없는 단축키를 고쳤습니다: 화폐 시세표 {settings.TableHotkey} -> {table}, 빌드 찾기 {settings.BuildHotkey} -> {builds}");
+            settings.TableHotkey = table.ToString();
+            settings.BuildHotkey = builds.ToString();
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    /// <summary>저장된 키를 쓸 수 있으면 그대로, 아니면 기본값, 그것도 쓰고 있으면 비어 있는 F키를 고른다.</summary>
+    private static Native.Hotkey Usable(string? saved, Native.Hotkey fallback, HashSet<Native.Hotkey> used)
+    {
+        // F1(성능 표시)과 F8(스크린샷)은 게임이 쓰므로 자동으로 고르지 않는다.
+        System.Windows.Input.Key[] spare =
+        [
+            System.Windows.Input.Key.F4, System.Windows.Input.Key.F5, System.Windows.Input.Key.F6, System.Windows.Input.Key.F7,
+            System.Windows.Input.Key.F9, System.Windows.Input.Key.F10,
+        ];
+        var candidates = spare.Select(key => new Native.Hotkey(System.Windows.Input.ModifierKeys.None, key)).Prepend(fallback);
+        if (Native.Hotkey.TryParse(saved, out var parsed) && parsed.Problem() is null)
+        {
+            candidates = candidates.Prepend(parsed);
+        }
+
+        var chosen = candidates.First(candidate => !used.Contains(candidate));
+        used.Add(chosen);
+        return chosen;
+    }
+
+    private static bool MigratePriceHotkey(AppSettings settings)
     {
         string reason;
         var oldVersion = settings.HotkeyVersion < AppSettings.CurrentHotkeyVersion;
@@ -121,10 +179,6 @@ internal static class SettingsStore
         else if (hotkey.UsesMovementKey)
         {
             reason = "이동 키(W, A, S, D)와 겹쳐서";
-        }
-        else if (hotkey == Native.Hotkey.CurrencyTable)
-        {
-            reason = "화폐 시세표 단축키(F3)와 겹쳐서";
         }
         else if (oldVersion && hotkey == new Native.Hotkey(System.Windows.Input.ModifierKeys.Alt, System.Windows.Input.Key.Z))
         {

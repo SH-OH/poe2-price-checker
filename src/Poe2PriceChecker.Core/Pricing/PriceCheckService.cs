@@ -87,6 +87,20 @@ public sealed class PriceCheckService(
         return PriceCheckPlanner.Create(item, catalog, strings, options);
     }
 
+    /// <summary>이름만 아는 고유 아이템의 검색 계획. 거래소 데이터에 그 이름이 없으면 null.</summary>
+    public async Task<PriceCheckPlan?> PlanUniqueAsync(string name, PriceCheckOptions options, CancellationToken cancellationToken = default)
+    {
+        var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
+        if (catalog.FindUnique(name) is not { } unique)
+        {
+            return null;
+        }
+
+        var language = api.Server.Language;
+        var item = new ParsedItem { Language = language, RawText = string.Empty, Rarity = ItemRarity.Unique, Name = unique.Name, TypeLine = unique.Type };
+        return PriceCheckPlanner.Create(item, catalog, language == GameLanguage.Korean ? ClientStrings.Korean : ClientStrings.English, options);
+    }
+
     /// <summary>
     /// 시세표 가격과 5분 안의 같은 검색 결과를 찾는다. 거래소에 요청하지 않는다.
     /// </summary>

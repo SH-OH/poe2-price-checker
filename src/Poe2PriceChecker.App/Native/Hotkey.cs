@@ -8,8 +8,11 @@ public readonly record struct Hotkey(ModifierKeys Modifiers, Key Key)
     /// <summary>시세 확인 기본 단축키. v1.5.0부터 F2(예전에는 Alt+Z).</summary>
     public static Hotkey Default { get; } = new(ModifierKeys.None, Key.F2);
 
-    /// <summary>화폐 시세표를 여는 단축키. 고정이다.</summary>
+    /// <summary>화폐 시세표 기본 단축키.</summary>
     public static Hotkey CurrencyTable { get; } = new(ModifierKeys.None, Key.F3);
+
+    /// <summary>빌드 찾기 기본 단축키. 게임이 기본으로 쓰지 않는 키다.</summary>
+    public static Hotkey Builds { get; } = new(ModifierKeys.None, Key.F4);
 
     /// <summary>게임에서 이동에 쓰는 키. 수정키와 같이 눌러도 이동이 끊기므로 단축키로 쓰지 않는다.</summary>
     public static IReadOnlySet<Key> MovementKeys { get; } = new HashSet<Key> { Key.W, Key.A, Key.S, Key.D };
@@ -29,7 +32,7 @@ public readonly record struct Hotkey(ModifierKeys Modifiers, Key Key)
             or Key.Apps or Key.Capital or Key.NumLock or Key.PrintScreen or Key.Tab;
 
     /// <summary>
-    /// 시세 확인 단축키로 쓸 수 있는지 본다. 쓸 수 없으면 이유를, 쓸 수 있으면 null을 돌려준다.
+    /// 단축키로 쓸 수 있는지 본다. 쓸 수 없으면 이유를, 쓸 수 있으면 null을 돌려준다.
     /// 전역 단축키로 잡힌 키는 게임에 전달되지 않으므로, 채팅·이동·복사에 쓰는 키는 막는다.
     /// </summary>
     public string? Problem()
@@ -42,11 +45,6 @@ public readonly record struct Hotkey(ModifierKeys Modifiers, Key Key)
         if (UsesMovementKey)
         {
             return "W, A, S, D는 이동 키라서 단축키로 쓸 수 없습니다.";
-        }
-
-        if (this == CurrencyTable)
-        {
-            return "F3은 화폐 시세표 단축키라서 쓸 수 없습니다.";
         }
 
         if (Key is Key.Escape or Key.Enter && (Modifiers & ~ModifierKeys.Shift) == ModifierKeys.None)

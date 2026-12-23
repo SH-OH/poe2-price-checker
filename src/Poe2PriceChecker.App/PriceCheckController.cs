@@ -4,6 +4,7 @@ using System.Windows.Input;
 using Poe2PriceChecker.App.Native;
 using Poe2PriceChecker.App.Views;
 using Poe2PriceChecker.Core;
+using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Pricing;
@@ -114,7 +115,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     }
 
     /// <summary>
-    /// F3을 눌렀을 때. 시세표가 앞에 있으면 닫고, 아니면 연다.
+    /// 화폐 시세표 단축키를 눌렀을 때. 시세표가 앞에 있으면 닫고, 아니면 연다.
     /// "POE2 창이 앞에 있을 때만" 설정이 켜져 있으면 게임이나 이 프로그램 창이 앞에 있을 때만 동작한다.
     /// </summary>
     public async Task OnCurrencyTableHotkeyAsync()
@@ -128,7 +129,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         var ours = Application.Current.Windows.OfType<Window>().Any(window => window.IsActive);
         if (settings.OnlyWhenGameFocused && !ours && !GameWindow.IsForeground())
         {
-            Log.Write($"[단축키] F3: 앞 창이 POE2가 아니라 무시: {GameWindow.Describe().Summary}");
+            Log.Write($"[단축키] 화폐 시세표: 앞 창이 POE2가 아니라 무시: {GameWindow.Describe().Summary}");
             return;
         }
 
@@ -455,25 +456,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 return;
             }
 
-            lastPlan = plan;
-            popup.ShowPlan(plan);
-            var instant = await service.GetInstantAsync(plan, token);
-            var searchNow = PriceCheckService.ShouldSearchImmediately(plan, instant, settings.AutoSearchRareAndMagic);
-            Log.Write($"[즉시] 시세표 {(instant.Reference is null ? "없음" : "있음")}, 최근 결과 {(instant.Cached is null ? "없음" : "있음")}, 바로 검색 {(searchNow ? "예" : "아니오")}");
-
-            if (instant.Cached is { } cached)
-            {
-                popup.ShowResult(cached);
-            }
-            else if (searchNow)
-            {
-                await RunAsync(popup, plan, token, useCache: true);
-            }
-            else
-            {
-                popup.ShowReady(instant);
-                RegisterEnter();
-            }
+            await ShowPlanAsync(popup, plan, token);
         }
         catch (OperationCanceledException)
         {
@@ -487,6 +470,88 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         finally
         {
             busy = false;
+        }
+    }
+
+    /// <summary>빌드 찾기의 "시세 보기". 게임에서 복사하지 않고 고유 아이템 이름으로 시세를 찾는다.</summary>
+    public async Task ShowUniquePriceAsync(BuildItem item)
+    {
+        if (busy || service is null)
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var popup = ShowWindow(IntPtr.Zero);
+            UnregisterEnter();
+            var name = item.NameFor(ServerInfo.For(settings.Server).Language);
+            popup.ShowMessage(name, "거래소 데이터를 준비하고 있습니다...");
+            running?.Cancel();
+            running = new CancellationTokenSource();
+            var token = running.Token;
+            if (string.IsNullOrEmpty(settings.League))
+            {
+                popup.ShowMessage(name, "먼저 설정에서 서버와 리그를 골라 주세요.");
+                return;
+            }
+
+            var plan = await service.PlanUniqueAsync(name, settings.ToOptions(), token);
+            if (plan is null)
+            {
+                Log.Write($"[빌드] 거래소 데이터에 고유 아이템 '{name}'이 없음");
+                popup.ShowMessage(name, "거래소에서 이 아이템을 찾지 못했습니다. 트레이 메뉴의 '거래소 데이터 새로 받기'를 누른 뒤 다시 해 보세요.");
+                return;
+            }
+
+            await ShowPlanAsync(popup, plan, token);
+        }
+        catch (TradeApiException ex)
+        {
+            window?.ShowMessage("거래소 데이터를 받지 못했습니다", ex.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            // 새 검색이 시작되어 이전 검색을 멈췄다.
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[빌드] 시세 보기 중 오류: {ex}");
+            window?.ShowError($"알 수 없는 오류가 났습니다. 기록 폴더의 log.txt를 확인하세요. ({ex.Message})");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    /// <summary>검색 계획을 시세 창에 보여 주고, 바로 찾을지 Enter를 기다릴지 정한다.</summary>
+    private async Task ShowPlanAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token)
+    {
+        if (service is null)
+        {
+            return;
+        }
+
+        lastPlan = plan;
+        popup.ShowPlan(plan);
+        var instant = await service.GetInstantAsync(plan, token);
+        var searchNow = PriceCheckService.ShouldSearchImmediately(plan, instant, settings.AutoSearchRareAndMagic);
+        Log.Write($"[즉시] 시세표 {(instant.Reference is null ? "없음" : "있음")}, 최근 결과 {(instant.Cached is null ? "없음" : "있음")}, 바로 검색 {(searchNow ? "예" : "아니오")}");
+
+        if (instant.Cached is { } cached)
+        {
+            popup.ShowResult(cached);
+        }
+        else if (searchNow)
+        {
+            await RunAsync(popup, plan, token, useCache: true);
+        }
+        else
+        {
+            popup.ShowReady(instant);
+            RegisterEnter();
         }
     }
 

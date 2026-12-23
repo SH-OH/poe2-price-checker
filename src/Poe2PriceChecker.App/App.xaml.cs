@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Threading;
 using Poe2PriceChecker.App.Native;
 using Poe2PriceChecker.App.Views;
+using Poe2PriceChecker.Core.Builds;
 using Forms = System.Windows.Forms;
 
 namespace Poe2PriceChecker.App;
@@ -19,10 +20,12 @@ public partial class App : Application
     private HotkeyManager? hotkeys;
     private PriceCheckController? controller;
     private GameLauncher? launcher;
+    private BuildCatalogClient? builds;
+    private BuildSeenStore? seenBuilds;
+    private BuildWindow? buildWindow;
     private bool diagnosing;
     private AppSettings settings = new();
-    private int? hotkeyId;
-    private int? tableHotkeyId;
+    private readonly List<int> hotkeyIds = [];
 
     public static string Version { get; } =
         typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
@@ -61,10 +64,10 @@ public partial class App : Application
         }
         else
         {
-            RegisterHotkey();
+            RegisterHotkeys();
         }
 
-        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"게임에서 아이템에 마우스를 올리고 {settings.Hotkey}를 누르세요. 화폐 시세표는 F3.", Forms.ToolTipIcon.Info);
+        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"아이템에 마우스를 올리고 {settings.Hotkey}: 시세 확인\n{settings.TableHotkey}: 화폐 시세표, {settings.BuildHotkey}: 빌드 찾기", Forms.ToolTipIcon.Info);
     }
 
     private void CreateTray()
@@ -75,6 +78,7 @@ public partial class App : Application
         menu.Items.Add(launch);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("화폐 시세표", null, async (_, _) => await OpenCurrencyTableAsync());
+        menu.Items.Add("빌드 찾기", null, (_, _) => OpenBuilds());
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
         menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
         menu.Items.Add("기록 폴더 열기", null, (_, _) => OpenLogFolder());
@@ -101,54 +105,51 @@ public partial class App : Application
             : new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
     }
 
-    private void RegisterHotkey()
+    /// <summary>설정에 저장된 단축키 세 개를 모두 다시 건다. 다른 프로그램이 쓰는 키는 한꺼번에 알린다.</summary>
+    private void RegisterHotkeys()
     {
         if (hotkeys is null || controller is null)
         {
             return;
         }
 
-        if (hotkeyId is { } previous)
+        UnregisterHotkeys();
+        (string Name, string Saved, Hotkey Fallback, Action Run)[] all =
+        [
+            ("시세 확인", settings.Hotkey, Hotkey.Default, () => _ = controller.OnHotkeyAsync()),
+            ("화폐 시세표", settings.TableHotkey, Hotkey.CurrencyTable, () => _ = controller.OnCurrencyTableHotkeyAsync()),
+            ("빌드 찾기", settings.BuildHotkey, Hotkey.Builds, OnBuildHotkey),
+        ];
+        var failed = new List<string>();
+        foreach (var (name, saved, fallback, run) in all)
         {
-            hotkeys.Unregister(previous);
-            hotkeyId = null;
+            var hotkey = Hotkey.TryParse(saved, out var parsed) ? parsed : fallback;
+            try
+            {
+                hotkeyIds.Add(hotkeys.Register(hotkey, run));
+            }
+            catch (InvalidOperationException ex)
+            {
+                Log.Write($"[단축키] {name}({hotkey}) 등록 실패: {ex.Message}");
+                failed.Add($"{name}: {hotkey}");
+            }
         }
 
-        if (!Hotkey.TryParse(settings.Hotkey, out var hotkey))
+        if (failed.Count > 0)
         {
-            hotkey = Hotkey.Default;
+            tray?.ShowBalloonTip(6000, "쓸 수 없는 단축키가 있습니다",
+                $"{string.Join(", ", failed)}\n다른 프로그램이 이미 쓰고 있습니다. 설정에서 다른 키로 바꿔 주세요.", Forms.ToolTipIcon.Warning);
         }
-
-        try
-        {
-            hotkeyId = hotkeys.Register(hotkey, () => _ = controller.OnHotkeyAsync());
-        }
-        catch (InvalidOperationException ex)
-        {
-            Log.Write(ex.Message);
-            MessageBox.Show(ex.Message + "\n설정에서 다른 단축키를 고르세요.", "POE2 시세 확인");
-        }
-
-        RegisterTableHotkey();
     }
 
-    /// <summary>F3: 화폐 시세표를 연다. 다른 프로그램이 F3을 이미 쓰고 있으면 기록만 남기고 넘어간다(트레이 메뉴로 열 수 있다).</summary>
-    private void RegisterTableHotkey()
+    private void UnregisterHotkeys()
     {
-        if (hotkeys is null || controller is null || tableHotkeyId is not null)
+        foreach (var id in hotkeyIds)
         {
-            return;
+            hotkeys?.Unregister(id);
         }
 
-        try
-        {
-            tableHotkeyId = hotkeys.Register(Hotkey.CurrencyTable, () => _ = controller.OnCurrencyTableHotkeyAsync());
-        }
-        catch (InvalidOperationException ex)
-        {
-            Log.Write($"화폐 시세표 단축키(F3)를 등록하지 못했습니다. 다른 프로그램이 F3을 쓰고 있을 수 있습니다: {ex.Message}");
-            tray?.ShowBalloonTip(5000, "화폐 시세표 단축키(F3)를 쓸 수 없습니다", "다른 프로그램이 F3을 쓰고 있습니다. 트레이 메뉴의 '화폐 시세표'로 여세요.", Forms.ToolTipIcon.Warning);
-        }
+        hotkeyIds.Clear();
     }
 
     private void LaunchGame()
@@ -182,6 +183,58 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// 빌드 찾기 단축키를 눌렀을 때. 창이 앞에 있으면 닫고, 아니면 연다.
+    /// 화폐 시세표처럼 "POE2 창이 앞에 있을 때만" 설정을 따른다.
+    /// </summary>
+    private void OnBuildHotkey()
+    {
+        if (buildWindow is { IsActive: true } open)
+        {
+            open.Close();
+            return;
+        }
+
+        var ours = Windows.OfType<Window>().Any(window => window.IsActive);
+        if (settings.OnlyWhenGameFocused && !ours && !GameWindow.IsForeground())
+        {
+            Log.Write($"[단축키] 빌드 찾기: 앞 창이 POE2가 아니라 무시: {GameWindow.Describe().Summary}");
+            return;
+        }
+
+        OpenBuilds();
+    }
+
+    /// <summary>빌드 찾기 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
+    private void OpenBuilds()
+    {
+        try
+        {
+            if (buildWindow is null)
+            {
+                builds ??= new BuildCatalogClient(UserAgent(settings.Contact), AppPaths.CacheDirectory, log: Log.Write);
+                seenBuilds ??= new BuildSeenStore(Path.Combine(AppPaths.DataDirectory, "builds-seen.json"), Log.Write, BuildCatalog.FirstRevision);
+                buildWindow = new BuildWindow(builds, seenBuilds, settings.BuildId, settings.BuildLevel, settings.BuildDone, settings.BuildFolded);
+                buildWindow.SelectionChanged += (id, level) => UpdateSettings(saved =>
+                {
+                    saved.BuildId = id;
+                    saved.BuildLevel = level;
+                });
+                buildWindow.DoneChanged += done => UpdateSettings(saved => saved.BuildDone = done);
+                buildWindow.FoldedChanged += folded => UpdateSettings(saved => saved.BuildFolded = folded);
+                buildWindow.PriceRequested += item => _ = controller?.ShowUniquePriceAsync(item);
+                buildWindow.Closed += (_, _) => buildWindow = null;
+                buildWindow.Show();
+            }
+
+            buildWindow.Activate();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[빌드] 창을 열지 못함: {ex}");
+        }
+    }
+
     /// <summary>시세표에서 바꾼 정렬, 고른 서버를 설정 파일에 저장해 다음에 열 때 그대로 보여 준다.</summary>
     private void UpdateSettings(Action<AppSettings> change)
     {
@@ -200,11 +253,7 @@ public partial class App : Application
     {
         launcher ??= new GameLauncher(message => tray?.ShowBalloonTip(3000, "POE2 시세 확인", message, Forms.ToolTipIcon.Info));
         // 설정 창에서 단축키를 새로 누를 때 지금 단축키가 가로채지 않게 잠시 풀어 둔다. 창을 닫으면 다시 건다.
-        if (hotkeyId is { } current)
-        {
-            hotkeys?.Unregister(current);
-            hotkeyId = null;
-        }
+        UnregisterHotkeys();
 
         var window = new SettingsWindow(settings, launcher);
         if (window.ShowDialog() == true && window.Result is { } updated)
@@ -212,12 +261,12 @@ public partial class App : Application
             settings = updated;
             SettingsStore.Save(settings);
             controller?.Apply(settings);
-            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}");
+            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}, {settings.TableHotkey}, {settings.BuildHotkey}");
         }
 
         if (!string.IsNullOrEmpty(settings.League))
         {
-            RegisterHotkey();
+            RegisterHotkeys();
         }
     }
 
@@ -284,6 +333,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         controller?.Dispose();
+        builds?.Dispose();
         hotkeys?.Dispose();
         if (tray is not null)
         {
