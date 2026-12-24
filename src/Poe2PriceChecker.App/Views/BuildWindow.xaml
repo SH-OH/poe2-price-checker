@@ -686,8 +686,19 @@
             <WrapPanel Margin="0,8,0,0">
               <Ellipse Width="11" Height="11" Fill="#FFC09A66" /><TextBlock Text="이미 찍은 길" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
               <Ellipse Width="11" Height="11" Fill="#FFA78BFA" /><TextBlock Text="이번에 찍을 길" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
-              <Ellipse x:Name="SetLegend" Width="11" Height="11" Fill="#FF38BDF8" /><TextBlock x:Name="SetLegendText" Text="무기 세트에만 찍을 길" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
-              <Ellipse x:Name="RefundLegend" Width="11" Height="11" Fill="#FFF87171" /><TextBlock x:Name="RefundLegendText" Text="되돌릴 칸" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
+              <StackPanel x:Name="FirstSetLegend" Orientation="Horizontal">
+                <Ellipse Width="11" Height="11" Fill="#FFFF5A36" /><TextBlock Text="무기 세트 1에만 찍을 길" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
+              </StackPanel>
+              <StackPanel x:Name="SecondSetLegend" Orientation="Horizontal">
+                <Ellipse Width="11" Height="11" Fill="#FF34D35E" /><TextBlock Text="무기 세트 2에만 찍을 길" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
+              </StackPanel>
+              <StackPanel x:Name="SetDoneLegend" Orientation="Horizontal">
+                <Ellipse Width="11" Height="11" Fill="#FF9A3620" /><Ellipse Width="11" Height="11" Fill="#FF1F7A3A" Margin="3,0,0,0" />
+                <TextBlock Text="이미 찍은 무기 세트 1, 2" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
+              </StackPanel>
+              <StackPanel x:Name="RefundLegend" Orientation="Horizontal">
+                <Path Data="M1,1 L10,10 M10,1 L1,10" Stroke="#FFF5F5F4" StrokeThickness="2.4" Width="11" Height="11" VerticalAlignment="Center" /><TextBlock Text="되돌릴 칸" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
+              </StackPanel>
               <TextBlock Text="칸에 마우스를 올리면 설명이 떠요. 끌어서 옮기고, 휠로 확대해요" Foreground="{StaticResource Faint}" />
             </WrapPanel>
             </StackPanel>
@@ -716,7 +727,7 @@
                                 <CheckBox Style="{StaticResource TodoCheck}" IsChecked="{Binding Done, Mode=TwoWay}" Click="OnCheckClick" AutomationProperties.Name="{Binding Ko}">
                                   <StackPanel>
                                     <WrapPanel>
-                                      <TextBlock Text="{Binding Number}" FontWeight="Bold" Foreground="#FFA78BFA" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                      <TextBlock Text="{Binding Number}" FontWeight="Bold" Foreground="{Binding Brush}" Margin="0,0,7,0" VerticalAlignment="Center" />
                                       <TextBlock Text="{Binding Ko}" FontSize="15" FontWeight="SemiBold" />
                                       <TextBlock Text="{Binding En}" FontSize="12" Foreground="{StaticResource Faint}" VerticalAlignment="Center" Margin="7,1,0,0" />
                                     </WrapPanel>

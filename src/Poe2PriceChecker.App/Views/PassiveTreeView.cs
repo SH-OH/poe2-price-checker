@@ -12,7 +12,8 @@ namespace Poe2PriceChecker.App.Views;
 public sealed record PassiveMark(IReadOnlyList<int> Nodes, string Text, AscendancyState State, string Tip);
 
 /// <summary>
-/// 패시브 트리 지도. 이미 찍은 길은 금색, 이번에 찍을 길은 보라색(무기 세트 전용은 하늘색)으로 그리고
+/// 패시브 트리 지도. 이미 찍은 길은 금색, 이번에 찍을 길은 보라색으로 그린다. 무기 세트에만 찍는 길은
+/// 게임과 같이 1번은 다홍색, 2번은 초록색이고 이미 찍은 칸은 같은 색을 어둡게 쓴다. 되돌릴 칸은 흰색 점선과 X로 그린다.
 /// 주요 패시브에 찍는 순서를 적는다. 끌어서 옮기고 마우스 휠로 확대하며, 칸에 마우스를 올리면 이름과 효과가 뜬다.
 /// </summary>
 public sealed class PassiveTreeView : FrameworkElement
@@ -26,8 +27,11 @@ public sealed class PassiveTreeView : FrameworkElement
     private static readonly Brush NotableBrush = Frozen(0x78, 0x71, 0x6C);
     private static readonly Brush DoneBrush = Frozen(0xC0, 0x9A, 0x66);
     private static readonly Brush NextBrush = Frozen(0xA7, 0x8B, 0xFA);
-    private static readonly Brush SetBrush = Frozen(0x38, 0xBD, 0xF8);
-    private static readonly Brush RefundBrush = Frozen(0xF8, 0x71, 0x71);
+    private static readonly Brush FirstSetBrush = Frozen(0xFF, 0x5A, 0x36);
+    private static readonly Brush FirstSetDoneBrush = Frozen(0x9A, 0x36, 0x20);
+    private static readonly Brush SecondSetBrush = Frozen(0x34, 0xD3, 0x5E);
+    private static readonly Brush SecondSetDoneBrush = Frozen(0x1F, 0x7A, 0x3A);
+    private static readonly Brush RefundBrush = Frozen(0xF5, 0xF5, 0xF4);
     private static readonly Brush LabelBack = Frozen(0x1C, 0x19, 0x17, 0xE6);
     private static readonly Brush LabelText = Frozen(0xE7, 0xE5, 0xE4);
     private static readonly Brush SubtleBrush = Frozen(0xA8, 0xA2, 0x9E);
@@ -88,8 +92,8 @@ public sealed class PassiveTreeView : FrameworkElement
 
     protected override Visual GetVisualChild(int index) => visuals[index];
 
-    /// <summary>길을 새로 그린다. done은 이미 찍은 노드, groups는 이번 구간에 찍을 묶음이다.</summary>
-    public void Show(string className, IReadOnlySet<int> done, IReadOnlyList<BuildPassives> groups)
+    /// <summary>길을 새로 그린다. done은 앞 구간까지 찍은 것, groups는 이번 구간에 찍을 묶음이다.</summary>
+    public void Show(string className, TakenPassives done, IReadOnlyList<BuildPassives> groups)
     {
         marked.Clear();
         Draw(className, done, groups);
@@ -116,7 +120,9 @@ public sealed class PassiveTreeView : FrameworkElement
         BuildPassives Group(IEnumerable<int> route, IReadOnlyList<int>? refund = null) => new(string.Empty, [], route.ToList(), Refund: refund);
         IEnumerable<int> In(AscendancyState state) => marks.Where(mark => mark.State == state).SelectMany(mark => mark.Nodes);
         var refund = In(AscendancyState.Refund).ToList();
-        Draw(name, In(AscendancyState.Done).Concat(refund).ToHashSet(), [Group(In(AscendancyState.Now), refund)]);
+        var done = new TakenPassives();
+        done.Apply(Group(In(AscendancyState.Done).Concat(refund)));
+        Draw(name, done, [Group(In(AscendancyState.Now), refund)]);
     }
 
     private void DrawBase()
@@ -130,13 +136,13 @@ public sealed class PassiveTreeView : FrameworkElement
         context.DrawDrawing(background);
     }
 
-    private void Draw(string className, IReadOnlySet<int> done, IReadOnlyList<BuildPassives> groups)
+    private void Draw(string className, TakenPassives done, IReadOnlyList<BuildPassives> groups)
     {
         labels.Clear();
         Hover(null);
         this.className = className;
         doneNodes.Clear();
-        doneNodes.UnionWith(done);
+        doneNodes.UnionWith(done.All);
         nextNodes.Clear();
         refundNodes.Clear();
         foreach (var group in groups)
@@ -158,20 +164,34 @@ public sealed class PassiveTreeView : FrameworkElement
 
         using (var context = routeLayer.RenderOpen())
         {
-            var taken = new HashSet<int>(done);
+            var taken = new HashSet<int>(done.Shared);
             if (startId is { } first)
             {
                 taken.Add(first);
             }
 
+            // 무기 세트의 길은 공용 길에 이어지지만, 두 세트끼리는 이어지지 않는다.
+            var sets = new[] { 1, 2 }.ToDictionary(set => set, set => done.ActiveIn(set).Except(done.Shared).ToHashSet());
             DrawPath(context, taken, taken, DoneBrush, 26, 40);
+            foreach (var (set, own) in sets)
+            {
+                DrawPath(context, [.. taken, .. own], own, set == 1 ? FirstSetDoneBrush : SecondSetDoneBrush, 26, 40);
+            }
+
             var number = 0;
             foreach (var group in groups)
             {
-                var brush = group.WeaponSet is null ? NextBrush : SetBrush;
+                var brush = BrushOf(group);
                 if (group.Refund is { Count: > 0 } refund)
                 {
-                    DrawPath(context, taken, refund.ToHashSet(), RefundBrush, 40, 62);
+                    // 되돌린 뒤 이번 구간에 다시 찍는 칸은 새 색으로만 그린다.
+                    var gone = refund.Where(node => !nextNodes.ContainsKey(node)).ToHashSet();
+                    foreach (var own in sets.Values)
+                    {
+                        DrawRefund(context, [.. taken, .. own], gone);
+                        own.ExceptWith(refund);
+                    }
+
                     taken.ExceptWith(refund);
                     foreach (var spot in refund.Select(tree.Find).OfType<PassiveNode>())
                     {
@@ -182,6 +202,11 @@ public sealed class PassiveTreeView : FrameworkElement
                 var fresh = group.Route.ToHashSet();
                 var all = new HashSet<int>(taken);
                 all.UnionWith(fresh);
+                if (group.WeaponSet is { } weaponSet && sets.TryGetValue(weaponSet, out var before))
+                {
+                    all.UnionWith(before);
+                }
+
                 DrawPath(context, all, fresh, brush, 40, 62);
                 foreach (var notable in group.Notables)
                 {
@@ -232,6 +257,14 @@ public sealed class PassiveTreeView : FrameworkElement
         AscendancyState.Now => NextBrush,
         AscendancyState.Refund => RefundBrush,
         _ => SubtleBrush,
+    };
+
+    /// <summary>이번에 찍을 묶음의 색. 무기 세트마다 다르다.</summary>
+    internal static Brush BrushOf(BuildPassives group) => group.WeaponSet switch
+    {
+        null => NextBrush,
+        1 => FirstSetBrush,
+        _ => SecondSetBrush,
     };
 
     /// <summary>이번 구간의 길이 모두 보이게 맞춘다.</summary>
@@ -397,6 +430,33 @@ public sealed class PassiveTreeView : FrameworkElement
         }
     }
 
+    /// <summary>되돌릴 칸은 색을 몰라도 알아보도록 점선과 X로 그린다.</summary>
+    private void DrawRefund(DrawingContext context, HashSet<int> all, HashSet<int> gone)
+    {
+        var line = new Pen(RefundBrush, 22) { DashStyle = new DashStyle([2, 2], 0), DashCap = PenLineCap.Flat };
+        line.Freeze();
+        foreach (var (from, to) in tree.Edges)
+        {
+            var a = tree.Nodes[from];
+            var b = tree.Nodes[to];
+            if (all.Contains(a.Id) && all.Contains(b.Id) && (gone.Contains(a.Id) || gone.Contains(b.Id)))
+            {
+                context.DrawLine(line, new Point(a.X, a.Y), new Point(b.X, b.Y));
+            }
+        }
+
+        var cross = new Pen(RefundBrush, 36) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        cross.Freeze();
+        foreach (var node in gone.Where(all.Contains).Select(tree.Find).OfType<PassiveNode>())
+        {
+            var center = new Point(node.X, node.Y);
+            var arm = node.Kind == PassiveKind.Small ? 62.0 : 95.0;
+            context.DrawEllipse(Back, null, center, arm * 1.5, arm * 1.5);
+            context.DrawLine(cross, center + new Vector(-arm, -arm), center + new Vector(arm, arm));
+            context.DrawLine(cross, center + new Vector(-arm, arm), center + new Vector(arm, -arm));
+        }
+    }
+
     private static Drawing DrawBackground(PassiveTree tree)
     {
         var edges = new StreamGeometry();
@@ -524,7 +584,8 @@ public sealed class PassiveTreeView : FrameworkElement
         else if (nextNodes.TryGetValue(node.Id, out var group))
         {
             var set = group.WeaponSet is { } number ? $" (무기 세트 {number}에만)" : string.Empty;
-            panel.Children.Add(Line($"이번 구간에 찍을 칸이에요{set}", group.WeaponSet is null ? NextBrush : SetBrush, 12.5, bold: true, top: 7));
+            var again = refundNodes.Contains(node.Id) ? "되돌린 뒤 다시 찍을" : "찍을";
+            panel.Children.Add(Line($"이번 구간에 {again} 칸이에요{set}", BrushOf(group), 12.5, bold: true, top: 7));
         }
         else if (refundNodes.Contains(node.Id))
         {

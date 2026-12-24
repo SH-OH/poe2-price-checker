@@ -411,12 +411,12 @@ public partial class BuildWindow : Window
             }
         }
 
-        PassiveMap.Show(shown.ClassName, taken.All, selected.Passives);
+        PassiveMap.Show(shown.ClassName, taken, selected.Passives);
         var number = 0;
         PassiveList.ItemsSource = selected.Passives
             .Select(group => new PassiveGroupRow(
                 group,
-                group.Notables.Select((notable, index) => new NotableRow(notable, shown.PassiveKey(selected, notable), ++number, index == 0)
+                group.Notables.Select((notable, index) => new NotableRow(notable, shown.PassiveKey(selected, notable), ++number, index == 0, PassiveTreeView.BrushOf(group))
                 {
                     Done = done.Contains(shown.PassiveKey(selected, notable)),
                 }).ToList(),
@@ -425,8 +425,12 @@ public partial class BuildWindow : Window
                 $"{shown.Id}/{selected.From}/passive/{group.Name}"))
             .ToList();
         PassiveEmpty.Visibility = selected.Passives.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SetLegend.Visibility = SetLegendText.Visibility = selected.Passives.Any(group => group.WeaponSet is not null) ? Visibility.Visible : Visibility.Collapsed;
-        RefundLegend.Visibility = RefundLegendText.Visibility = selected.Passives.Any(group => group.Refund is { Count: > 0 }) ? Visibility.Visible : Visibility.Collapsed;
+        FirstSetLegend.Visibility = Shown(selected.Passives.Any(group => group.WeaponSet == 1));
+        SecondSetLegend.Visibility = Shown(selected.Passives.Any(group => group.WeaponSet == 2));
+        SetDoneLegend.Visibility = Shown(taken.All.Count > taken.Shared.Count);
+        RefundLegend.Visibility = Shown(selected.Passives.Any(group => group.Refund is { Count: > 0 }));
+
+        static Visibility Shown(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowQuests(Build shown)
@@ -851,9 +855,10 @@ public partial class BuildWindow : Window
         }.OfType<string>());
     }
 
-    private sealed class NotableRow(BuildNotable notable, string key, int number, bool first) : CheckRow(key, first, null)
+    private sealed class NotableRow(BuildNotable notable, string key, int number, bool first, Brush brush) : CheckRow(key, first, null)
     {
         public int Node { get; } = notable.Node;
+        public Brush Brush { get; } = brush;
         public string Number { get; } = $"{number}.";
         public string Ko { get; } = notable.Ko;
         public string En { get; } = notable.En;
