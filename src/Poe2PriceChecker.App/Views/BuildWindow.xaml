@@ -323,7 +323,7 @@
           <TextBlock x:Name="StepperText" Width="38" TextAlignment="Center" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Gold}" VerticalAlignment="Center" />
           <RepeatButton x:Name="LevelUp" Content="+" Width="28" Height="26" Click="OnLevelUpClick" AutomationProperties.Name="레벨 올리기" Style="{StaticResource StepButton}" />
         </StackPanel>
-        <Button x:Name="BackButton" DockPanel.Dock="Left" Content="다른 빌드" Click="OnBackClick" Margin="0,0,12,0" Visibility="Collapsed" />
+        <Button x:Name="BackButton" DockPanel.Dock="Left" Content="내 캐릭터" ToolTip="다른 캐릭터로 바꾸거나 새 캐릭터를 추가해요" Click="OnBackClick" Margin="0,0,12,0" Visibility="Collapsed" />
         <StackPanel>
           <TextBlock x:Name="TitleText" Text="빌드 찾기" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Gold}" TextTrimming="CharacterEllipsis" />
           <TextBlock x:Name="SubtitleText" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
@@ -389,10 +389,51 @@
           </StackPanel>
         </Border>
 
-        <!-- 처음 화면: 레벨과 빌드 고르기 -->
+        <!-- 처음 화면: 캐릭터 고르기, 새 캐릭터의 레벨과 빌드 고르기 -->
         <StackPanel x:Name="PickView">
+          <StackPanel x:Name="CharacterBox">
+            <TextBlock Style="{StaticResource Heading}" Text="키우는 캐릭터" />
+            <ItemsControl x:Name="CharacterList" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid Margin="0,0,0,8">
+                    <Button Style="{StaticResource ChoiceButton}" Click="OnCharacterClick" IsEnabled="{Binding Available}" Opacity="{Binding Opacity}" AutomationProperties.Name="{Binding Name}">
+                      <StackPanel Margin="0,0,160,0">
+                        <WrapPanel>
+                          <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                          <TextBlock Text="{Binding Level}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Gold}" VerticalAlignment="Center" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Sub}" Margin="0,2,0,0" />
+                      </StackPanel>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0" Visibility="{Binding NormalVisibility}">
+                      <Button Content="이름 바꾸기" Click="OnRenameClick" Margin="0,0,8,0" />
+                      <Button Content="삭제" Click="OnDeleteClick" />
+                    </StackPanel>
+                    <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource AccentHover}" BorderThickness="1" CornerRadius="8" Padding="14,0" Visibility="{Binding RenameVisibility}">
+                      <DockPanel VerticalAlignment="Center">
+                        <Button DockPanel.Dock="Right" Content="취소" Click="OnEditCancelClick" />
+                        <Button DockPanel.Dock="Right" Content="저장" Click="OnRenameSaveClick" Style="{StaticResource PrimaryButton}" Margin="10,0,8,0" />
+                        <TextBox Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}" MaxLength="30" IsVisibleChanged="OnNameBoxShown" KeyDown="OnNameBoxKeyDown" AutomationProperties.Name="캐릭터 이름" />
+                      </DockPanel>
+                    </Border>
+                    <Border Background="#FF2A2212" BorderBrush="{StaticResource Warn}" BorderThickness="1" CornerRadius="8" Padding="14,0" Visibility="{Binding DeleteVisibility}">
+                      <DockPanel VerticalAlignment="Center">
+                        <Button DockPanel.Dock="Right" Content="취소" Click="OnEditCancelClick" />
+                        <Button DockPanel.Dock="Right" Content="삭제" Click="OnDeleteConfirmClick" Margin="10,0,8,0" AutomationProperties.Name="삭제 확인" />
+                        <TextBlock VerticalAlignment="Center" TextWrapping="Wrap"><Run Text="{Binding Name, Mode=OneTime}" FontWeight="SemiBold" /><Run Text=": " /><Run Text="{Binding DeleteText, Mode=OneTime}" /></TextBlock>
+                      </DockPanel>
+                    </Border>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <Expander x:Name="NewSection" Style="{StaticResource Section}" Header="새 캐릭터 추가" Margin="0,14,0,18">
+          <StackPanel>
           <StackPanel x:Name="LevelBox">
-            <TextBlock Style="{StaticResource Heading}" Text="1. 지금 몇 레벨인가요?" />
+            <TextBlock Style="{StaticResource Heading}" Margin="0,4,0,8" Text="1. 지금 몇 레벨인가요?" />
             <DockPanel>
               <TextBlock x:Name="LevelText" DockPanel.Dock="Right" Width="52" TextAlignment="Right" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Gold}" />
               <Slider x:Name="LevelSlider" Style="{StaticResource LevelSliderStyle}" IsMoveToPointEnabled="True" Minimum="1" Maximum="100" SmallChange="1" LargeChange="5" IsSnapToTickEnabled="True" TickFrequency="1"
@@ -410,11 +451,14 @@
                     <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold" />
                     <TextBlock Text="{Binding Class}" Foreground="{StaticResource Muted}" Margin="0,1,0,5" />
                     <TextBlock Text="{Binding Summary}" Style="{StaticResource Body}" />
+                    <TextBlock Text="{Binding Owned}" Style="{StaticResource OptionalText}" Foreground="{StaticResource Gold}" FontSize="12.5" />
                   </StackPanel>
                 </Button>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          </StackPanel>
+          </Expander>
           <TextBlock x:Name="PausedText" Style="{StaticResource Sub}" Margin="0,4,0,0" Visibility="Collapsed" />
         </StackPanel>
 

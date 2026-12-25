@@ -10,7 +10,7 @@ using Poe2PriceChecker.Core.Builds;
 namespace Poe2PriceChecker.App.Views;
 
 /// <summary>
-/// 빌드 찾기. 레벨과 빌드를 고르면 시작 조건, 할 일, 스킬, 패시브, 장비, 퀘스트 보상, 엔드게임을 탭으로 보여 준다.
+/// 빌드 찾기. 키우는 캐릭터마다 레벨과 빌드를 기억하고, 시작 조건, 할 일, 스킬, 패시브, 장비, 퀘스트 보상, 엔드게임을 탭으로 보여 준다.
 /// 최신 패치 뒤에 갱신된 가이드가 있는 빌드만 보여 주고, 마지막으로 본 뒤 바뀐 곳에는 표시를 붙인다.
 /// </summary>
 public partial class BuildWindow : Window
@@ -43,11 +43,10 @@ public partial class BuildWindow : Window
 
     private readonly BuildCatalogClient client;
     private readonly BuildSeenStore seen;
-    private readonly HashSet<string> done;
+    private readonly List<BuildCharacter> characters;
     private readonly HashSet<string> folded;
     private Build? build;
-    private string? buildId;
-    private int level;
+    private BuildCharacter? character;
     private int stageIndex;
     private Tab tab;
     private IReadOnlyList<BuildChange> changes = [];
@@ -55,14 +54,18 @@ public partial class BuildWindow : Window
     private bool checking = true;
     private bool checkFailed;
 
-    public BuildWindow(BuildCatalogClient client, BuildSeenStore seen, string? buildId, int level, IEnumerable<string> done, IEnumerable<string>? folded = null)
+    public BuildWindow(BuildCatalogClient client, BuildSeenStore seen, IEnumerable<BuildCharacter> characters, string? characterId, IEnumerable<string>? folded = null)
     {
         InitializeComponent();
         this.client = client;
         this.seen = seen;
-        this.buildId = buildId;
-        this.level = Math.Clamp(level, 1, 100);
-        this.done = new HashSet<string>(done, StringComparer.Ordinal);
+        this.characters = [.. characters];
+        foreach (var item in this.characters)
+        {
+            item.Level = Math.Clamp(item.Level, 1, 100);
+        }
+
+        character = this.characters.Find(item => item.Id == characterId);
         this.folded = new HashSet<string>(folded ?? [], StringComparer.Ordinal);
         foreach (var section in Sections(this))
         {
@@ -71,26 +74,21 @@ public partial class BuildWindow : Window
 
         AddHandler(Expander.ExpandedEvent, new RoutedEventHandler(OnSectionToggled));
         AddHandler(Expander.CollapsedEvent, new RoutedEventHandler(OnSectionToggled));
-        tab = Tab.Todo;
-        LevelSlider.Value = this.level;
-        LevelText.Text = this.level.ToString();
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape)
+            // 이름을 바꾸거나 지울지 묻는 중이면 그것만 취소한다.
+            if (e.Key == Key.Escape && !CancelCharacterEdit())
             {
                 Close();
             }
         };
-        Closed += (_, _) => SaveSelection();
+        Closed += (_, _) => SaveCharacters();
         Loaded += async (_, _) => await RefreshAsync();
         Render();
     }
 
-    /// <summary>고른 빌드(없으면 null)와 레벨이 바뀌었을 때.</summary>
-    public event Action<string?, int>? SelectionChanged;
-
-    /// <summary>체크한 할 일이 바뀌었을 때.</summary>
-    public event Action<List<string>>? DoneChanged;
+    /// <summary>캐릭터의 레벨, 탭, 체크 등이나 보고 있는 캐릭터(없으면 null)가 바뀌었을 때.</summary>
+    public event Action<List<BuildCharacter>, string?>? CharactersChanged;
 
     /// <summary>접은 구역이 바뀌었을 때.</summary>
     public event Action<List<string>>? FoldedChanged;
@@ -114,9 +112,18 @@ public partial class BuildWindow : Window
         }
 
         checking = false;
-        if (Catalog.Revision != before)
+        // 이름을 쓰는 중에 목록을 다시 그리면 쓰던 것이 사라지므로, 그때는 다음에 그린다.
+        if (Catalog.Revision != before && !EditingCharacter)
         {
-            Render();
+            // 기다리는 사이 캐릭터 목록으로 돌아갔으면 목록에 머문다.
+            if (build is not null && PickView.Visibility == Visibility.Visible)
+            {
+                ShowPick();
+            }
+            else
+            {
+                Render();
+            }
         }
         else
         {
@@ -126,14 +133,16 @@ public partial class BuildWindow : Window
 
     private void Render()
     {
-        build = Catalog.CurrentBuilds.FirstOrDefault(candidate => candidate.Id == buildId);
-        if (build is null)
+        build = Catalog.CurrentBuilds.FirstOrDefault(candidate => candidate.Id == character?.BuildId);
+        if (build is null || character is null)
         {
             ShowPick();
         }
         else
         {
-            stageIndex = build.StageIndexFor(level);
+            // 예전 기록에서 옮겨 온 캐릭터는 본 탭이 없다. 이미 키우는 중이므로 할 일부터 보여 준다.
+            tab = Enum.TryParse<Tab>(character.Tab, out var last) && Enum.IsDefined(last) ? last : Tab.Todo;
+            stageIndex = build.StageIndexFor(character.Level);
             changes = seen.ChangesFor(Catalog, build);
             allChanges = false;
             ShowBuild(build);
@@ -175,20 +184,24 @@ public partial class BuildWindow : Window
         PatchBox.Margin = new Thickness(0, 0, 0, inBuild ? 14 : 0);
         FooterText.Text = checking ? "새 목록이 있는지 확인하는 중..."
             : checkFailed ? "인터넷에서 새 목록을 받지 못해서 저장된 목록을 보여 줘요."
-            : "고른 빌드와 체크한 내용은 이 컴퓨터에 저장돼요.";
+            : "캐릭터와 체크한 내용은 이 컴퓨터에 저장돼요.";
     }
 
     private void ShowPick()
     {
         TitleText.Text = "빌드 찾기";
-        SubtitleText.Text = "레벨과 빌드를 고르면 처음부터 엔드게임까지 순서대로 알려 줘요";
+        SubtitleText.Text = "캐릭터마다 레벨과 빌드를 고르면 처음부터 엔드게임까지 순서대로 알려 줘요";
         BackButton.Visibility = PlannerButton.Visibility = PlannerBox.Visibility = LevelStepper.Visibility = TabBar.Visibility = Visibility.Collapsed;
         BuildView.Visibility = Visibility.Collapsed;
         PickView.Visibility = Visibility.Visible;
 
         var current = Catalog.CurrentBuilds;
-        BuildList.ItemsSource = current.Select(item => new BuildChoice(item, item.Id == buildId)).ToList();
-        LevelBox.Visibility = PickHeading.Visibility = current.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        CharacterList.ItemsSource = characters.Select(item => new CharacterRow(item, BuildOf(item), current.Any(shown => shown.Id == item.BuildId), item == character)).ToList();
+        CharacterBox.Visibility = characters.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        BuildList.ItemsSource = current.Select(item => new BuildChoice(item, characters.Any(owned => owned.BuildId == item.Id))).ToList();
+        NewSection.Visibility = current.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        NewSection.IsExpanded = characters.Count == 0;
+        LevelSlider.Value = 1;
         var paused = Catalog.Builds.Where(item => !Catalog.IsCurrent(item)).Select(item => item.Name).ToList();
         PausedText.Margin = new Thickness(0, current.Count == 0 ? 14 : 4, 0, 0);
         PausedText.Text = paused.Count == 0 ? string.Empty : $"최신 가이드를 기다리는 빌드: {string.Join(", ", paused)}";
@@ -199,12 +212,13 @@ public partial class BuildWindow : Window
 
     private void ShowBuild(Build shown)
     {
-        TitleText.Text = shown.Name;
-        SubtitleText.Text = $"{shown.ClassName} · {shown.Ascendancy} · 패치 {Catalog.Patch.Version} 기준, {Catalog.CheckedOn:M월 d일} 확인";
+        var name = character!.DisplayName(shown.Name);
+        TitleText.Text = name;
+        SubtitleText.Text = $"{(name == shown.Name ? string.Empty : $"{shown.Name} · ")}{shown.ClassName} · {shown.Ascendancy} · 패치 {Catalog.Patch.Version} 기준, {Catalog.CheckedOn:M월 d일} 확인";
         BackButton.Visibility = LevelStepper.Visibility = TabBar.Visibility = Visibility.Visible;
         PlannerButton.Visibility = shown.Planner is null ? Visibility.Collapsed : Visibility.Visible;
         PlannerBox.Visibility = Visibility.Collapsed;
-        StepperText.Text = level.ToString();
+        StepperText.Text = character.Level.ToString();
         PickView.Visibility = Visibility.Collapsed;
         BuildView.Visibility = Visibility.Visible;
 
@@ -224,6 +238,7 @@ public partial class BuildWindow : Window
 
     private void ShowTab()
     {
+        character!.Tab = tab.ToString();
         TabList.ItemsSource = Tabs.Select(item => new TabChoice(item.Tab, item.Name, item.Tab == tab, changes.Any(change => TabOf(change.Section) == item.Tab))).ToList();
         StartPanel.Visibility = Shown(Tab.Start);
         TodoPanel.Visibility = Shown(Tab.Todo);
@@ -257,12 +272,13 @@ public partial class BuildWindow : Window
     {
         tab = next;
         ShowTab();
+        SaveCharacters();
         Scroll.ScrollToTop();
     }
 
     private void ShowStage(Build shown)
     {
-        var now = shown.StageIndexFor(level);
+        var now = shown.StageIndexFor(character!.Level);
         // 구간이 많으면 칸이 좁아서 "지금" 표시가 잘린다. 그때는 "레벨"을 뺀다.
         var narrow = shown.Stages.Count > 8;
         StageList.ItemsSource = shown.Stages
@@ -279,7 +295,7 @@ public partial class BuildWindow : Window
         TodoList.ItemsSource = selected.Todos
             .Select((todo, index) => new TodoRow(todo, shown.TodoKey(selected, todo), index == 0, MarkOf(BuildSection.Todo, todo.What, selected.From))
             {
-                Done = done.Contains(shown.TodoKey(selected, todo)),
+                Done = character.Done.Contains(shown.TodoKey(selected, todo)),
             })
             .ToList();
         FightList.ItemsSource = selected.Fight.Select(step => Note(BuildSection.Todo, BuildChanges.FightName(step), step, selected.From)).ToList();
@@ -418,11 +434,11 @@ public partial class BuildWindow : Window
                 group,
                 group.Notables.Select((notable, index) => new NotableRow(notable, shown.PassiveKey(selected, notable), ++number, index == 0, PassiveTreeView.BrushOf(group))
                 {
-                    Done = done.Contains(shown.PassiveKey(selected, notable)),
+                    Done = character!.Done.Contains(shown.PassiveKey(selected, notable)),
                 }).ToList(),
                 MarkOf(BuildSection.Passive, group.Name, selected.From),
                 this,
-                $"{shown.Id}/{selected.From}/passive/{group.Name}"))
+                $"{character!.Id}/{selected.From}/passive/{group.Name}"))
             .ToList();
         PassiveEmpty.Visibility = selected.Passives.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         FirstSetLegend.Visibility = Shown(selected.Passives.Any(group => group.WeaponSet == 1));
@@ -440,16 +456,16 @@ public partial class BuildWindow : Window
             var rows = act.Select((quest, index) => new QuestRow(
                 quest, shown.QuestPicks.GetValueOrDefault(quest.Id), shown.QuestKey(quest), index == 0, MarkOf(BuildSection.Quest, BuildChanges.QuestName(quest)))
             {
-                Done = done.Contains(shown.QuestKey(quest)),
+                Done = character!.Done.Contains(shown.QuestKey(quest)),
             }).ToList();
-            return new ActRow($"{act.Key}막", rows, this, $"{shown.Id}/quest/act{act.Key}");
+            return new ActRow($"{act.Key}막", rows, this, $"{character!.Id}/quest/act{act.Key}");
         }).ToList();
         QuestList.ItemsSource = acts;
         ShowQuestProgress(shown);
     }
 
     private void ShowQuestProgress(Build shown) =>
-        QuestProgress.Text = $"{Catalog.Quests.Count}개 중 {Catalog.Quests.Count(quest => done.Contains(shown.QuestKey(quest)))}개 받음";
+        QuestProgress.Text = $"{Catalog.Quests.Count}개 중 {Catalog.Quests.Count(quest => character!.Done.Contains(shown.QuestKey(quest)))}개 받음";
 
     // ───────────────────────── 바뀐 곳 ─────────────────────────
 
@@ -527,19 +543,19 @@ public partial class BuildWindow : Window
 
     // ───────────────────────── 누르기 ─────────────────────────
 
-    private void SaveSelection() => SelectionChanged?.Invoke(buildId, level);
+    private void SaveCharacters() => CharactersChanged?.Invoke([.. characters], character?.Id);
 
     private void OnLevelChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         // 창을 만드는 중에도 불린다.
-        if (client is null || LevelText is null)
+        if (LevelText is not null)
         {
-            return;
+            LevelText.Text = NewLevel.ToString();
         }
-
-        level = (int)Math.Round(e.NewValue);
-        LevelText.Text = level.ToString();
     }
+
+    /// <summary>새로 만들 캐릭터의 레벨.</summary>
+    private int NewLevel => (int)Math.Round(LevelSlider.Value);
 
     private void OnLevelDownClick(object sender, RoutedEventArgs e) => ChangeLevel(-1);
 
@@ -548,17 +564,17 @@ public partial class BuildWindow : Window
     /// <summary>레벨을 바꾼다. 다음 구간으로 넘어가면 그 구간을 보여 준다.</summary>
     private void ChangeLevel(int by)
     {
-        if (build is not { } shown)
+        if (build is not { } shown || character is not { } current)
         {
             return;
         }
 
-        var before = shown.StageIndexFor(level);
-        LevelSlider.Value = Math.Clamp(level + by, 1, 100);
-        StepperText.Text = level.ToString();
-        if (shown.StageIndexFor(level) != before)
+        var before = shown.StageIndexFor(current.Level);
+        current.Level = Math.Clamp(current.Level + by, 1, 100);
+        StepperText.Text = current.Level.ToString();
+        if (shown.StageIndexFor(current.Level) != before)
         {
-            stageIndex = shown.StageIndexFor(level);
+            stageIndex = shown.StageIndexFor(current.Level);
             ShowStage(shown);
         }
     }
@@ -567,15 +583,127 @@ public partial class BuildWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is BuildChoice choice)
         {
-            // 새로 고른 빌드는 시작 조건부터 보여 준다.
-            tab = choice.Id == buildId ? tab : Tab.Start;
-            buildId = choice.Id;
-            SaveSelection();
+            // 새 캐릭터는 시작 조건부터 보여 준다.
+            character = BuildCharacters.Add(characters, choice.Id, NewLevel);
+            character.Tab = Tab.Start.ToString();
+            SaveCharacters();
             Render();
         }
     }
 
-    private void OnBackClick(object sender, RoutedEventArgs e) => ShowPick();
+    private void OnBackClick(object sender, RoutedEventArgs e)
+    {
+        SaveCharacters();
+        ShowPick();
+    }
+
+    // ───────────────────────── 캐릭터 목록 ─────────────────────────
+
+    private IEnumerable<CharacterRow> CharacterRows => CharacterList.ItemsSource?.Cast<CharacterRow>() ?? [];
+
+    private bool EditingCharacter => PickView.Visibility == Visibility.Visible && CharacterRows.Any(row => row.Editing);
+
+    private Build? BuildOf(BuildCharacter item) => Catalog.Builds.FirstOrDefault(candidate => candidate.Id == item.BuildId);
+
+    /// <summary>이름 바꾸기나 삭제 확인을 취소한다. 하던 것이 없으면 false.</summary>
+    private bool CancelCharacterEdit()
+    {
+        if (!EditingCharacter)
+        {
+            return false;
+        }
+
+        foreach (var row in CharacterRows)
+        {
+            row.Mode = CharacterMode.Normal;
+        }
+
+        return true;
+    }
+
+    private void OnCharacterClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is CharacterRow { Available: true } row)
+        {
+            character = row.Character;
+            SaveCharacters();
+            Render();
+        }
+    }
+
+    private void OnRenameClick(object sender, RoutedEventArgs e) => StartEdit(sender, CharacterMode.Rename);
+
+    private void OnDeleteClick(object sender, RoutedEventArgs e) => StartEdit(sender, CharacterMode.Delete);
+
+    private void StartEdit(object sender, CharacterMode mode)
+    {
+        if ((sender as FrameworkElement)?.DataContext is CharacterRow row)
+        {
+            CancelCharacterEdit();
+            row.NewName = row.Name;
+            row.Mode = mode;
+        }
+    }
+
+    private void OnEditCancelClick(object sender, RoutedEventArgs e) => CancelCharacterEdit();
+
+    private void OnNameBoxShown(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is TextBox { IsVisible: true } box)
+        {
+            box.Focus();
+            box.SelectAll();
+        }
+    }
+
+    private void OnNameBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            OnRenameSaveClick(sender, e);
+        }
+    }
+
+    private void OnRenameSaveClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is CharacterRow row)
+        {
+            // 비워 두면 빌드 이름으로 돌아간다. 그대로 두었으면 이름을 짓지 않은 것으로 둔다.
+            var name = row.NewName.Trim();
+            if (name != row.Name)
+            {
+                row.Character.Name = name.Length == 0 ? null : name;
+                SaveCharacters();
+            }
+
+            ShowPick();
+        }
+    }
+
+    private void OnDeleteConfirmClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not CharacterRow row)
+        {
+            return;
+        }
+
+        characters.Remove(row.Character);
+        if (character == row.Character)
+        {
+            character = null;
+            build = null;
+        }
+
+        // 나중에 같은 빌드로 만든 캐릭터가 이 캐릭터의 접은 구역을 물려받지 않게 한다.
+        if (folded.RemoveWhere(key => key.StartsWith(row.Character.Id + "/", StringComparison.Ordinal)) > 0)
+        {
+            FoldedChanged?.Invoke([.. folded]);
+        }
+
+        SaveCharacters();
+        ShowPick();
+    }
 
     private void OnTabClick(object sender, RoutedEventArgs e)
     {
@@ -627,21 +755,21 @@ public partial class BuildWindow : Window
 
     private void SaveCheck(object sender)
     {
-        if ((sender as FrameworkElement)?.DataContext is not CheckRow row)
+        if ((sender as FrameworkElement)?.DataContext is not CheckRow row || character is null)
         {
             return;
         }
 
         if (row.Done)
         {
-            done.Add(row.Key);
+            character.Done.Add(row.Key);
         }
         else
         {
-            done.Remove(row.Key);
+            character.Done.Remove(row.Key);
         }
 
-        DoneChanged?.Invoke([.. done]);
+        SaveCharacters();
     }
 
     private void OnNotableClick(object sender, RoutedEventArgs e)
@@ -768,12 +896,67 @@ public partial class BuildWindow : Window
         BuildItem? Item { get; }
     }
 
-    private sealed record BuildChoice(string Id, string Name, string Class, string Summary, bool Selected)
+    private sealed record BuildChoice(string Id, string Name, string Class, string Summary, string Owned)
     {
-        public BuildChoice(Build build, bool selected)
-            : this(build.Id, build.Name, $"{build.ClassName} · {build.Ascendancy} · 시작 조건: {build.Start.Requirement}", build.Summary, selected)
+        /// <summary>누르는 상자 모양이 함께 쓰는 값. 새로 고르는 목록이라 미리 골라 둔 것이 없다.</summary>
+        public bool Selected => false;
+
+        public BuildChoice(Build build, bool owned)
+            : this(build.Id, build.Name, $"{build.ClassName} · {build.Ascendancy} · 시작 조건: {build.Start.Requirement}", build.Summary,
+                owned ? "이 빌드로 키우는 캐릭터가 이미 있어요. 누르면 하나 더 만들어요." : string.Empty)
         {
         }
+    }
+
+    private enum CharacterMode
+    {
+        Normal,
+        Rename,
+        Delete,
+    }
+
+    /// <summary>캐릭터 목록의 한 줄. 가이드가 없어진 빌드의 캐릭터도 기록은 남겨 둔다.</summary>
+    private sealed class CharacterRow(BuildCharacter character, Build? build, bool available, bool selected) : INotifyPropertyChanged
+    {
+        private CharacterMode mode;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public BuildCharacter Character { get; } = character;
+        public string Name { get; } = character.DisplayName(build?.Name ?? "지금 목록에 없는 빌드");
+        public string NewName { get; set; } = string.Empty;
+        public bool Selected { get; } = selected;
+        public bool Available { get; } = available;
+        public double Opacity { get; } = available ? 1 : 0.6;
+        public string Level { get; } = $"레벨 {character.Level}";
+        public string DeleteText { get; } = "삭제할까요? 체크한 내용도 지워져요.";
+
+        public string Detail { get; } = build is null || !available
+            ? "최신 가이드를 기다리는 중이에요. 기록은 그대로 있어요."
+            : string.Join(" · ", new[]
+            {
+                string.IsNullOrWhiteSpace(character.Name) ? null : build.Name,
+                build.ClassName,
+                build.Ascendancy,
+                build.Stages[build.StageIndexFor(character.Level)].Name,
+            }.OfType<string>());
+
+        public CharacterMode Mode
+        {
+            get => mode;
+            set
+            {
+                mode = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+            }
+        }
+
+        public bool Editing => mode != CharacterMode.Normal;
+        public Visibility NormalVisibility => Shown(CharacterMode.Normal);
+        public Visibility RenameVisibility => Shown(CharacterMode.Rename);
+        public Visibility DeleteVisibility => Shown(CharacterMode.Delete);
+
+        private Visibility Shown(CharacterMode shown) => mode == shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private sealed record StageChoice(int Index, string Levels, string Now, string Note, bool Selected);

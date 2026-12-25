@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Poe2PriceChecker.Core;
+using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Pricing;
 
 namespace Poe2PriceChecker.App;
@@ -55,13 +56,21 @@ public sealed class AppSettings
     /// <summary>카카오 서버 설정에서 화폐 시세표가 카카오 시세(true)를 보여 줄지, 해외 시세(false)를 보여 줄지.</summary>
     public bool CurrencyTableKakao { get; set; } = true;
 
-    /// <summary>빌드 찾기에서 고른 빌드와 레벨. 아직 안 골랐으면 null.</summary>
+    /// <summary>빌드 찾기에서 키우는 캐릭터들.</summary>
+    public List<BuildCharacter> BuildCharacters { get; set; } = [];
+
+    /// <summary>빌드 찾기에서 마지막으로 본 캐릭터.</summary>
+    public string? BuildCharacterId { get; set; }
+
+    /// <summary>v1.11.0까지 모든 빌드가 함께 쓰던 값. 처음 읽을 때 BuildCharacters로 옮기고 지운다.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? BuildId { get; set; }
 
-    public int BuildLevel { get; set; } = 1;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BuildLevel { get; set; }
 
-    /// <summary>빌드 찾기에서 체크한 할 일.</summary>
-    public List<string> BuildDone { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? BuildDone { get; set; }
 
     /// <summary>빌드 찾기에서 접어 둔 구역.</summary>
     public List<string> BuildFolded { get; set; } = [];
@@ -132,10 +141,11 @@ internal static class SettingsStore
     /// 그 밖에 쓸 수 없는 단축키(이동 키 등)도 F2로 바꾼다.
     /// v1.8.0: 화폐 시세표와 빌드 찾기 단축키도 고를 수 있다. 시세 확인에 F3이나 F4를 쓰고 있었다면
     /// 그대로 두고, 나중에 생긴 쪽을 비어 있는 키로 옮긴다.
+    /// v1.12.0: 빌드 찾기의 레벨과 체크를 캐릭터마다 따로 둔다.
     /// </summary>
     public static bool Migrate(AppSettings settings)
     {
-        var changed = MigratePriceHotkey(settings);
+        var changed = MigratePriceHotkey(settings) | MigrateCharacters(settings);
         var used = new HashSet<Native.Hotkey> { Native.Hotkey.TryParse(settings.Hotkey, out var price) ? price : Native.Hotkey.Default };
         var table = Usable(settings.TableHotkey, Native.Hotkey.CurrencyTable, used);
         var builds = Usable(settings.BuildHotkey, Native.Hotkey.Builds, used);
@@ -148,6 +158,26 @@ internal static class SettingsStore
         }
 
         return changed;
+    }
+
+    private static bool MigrateCharacters(AppSettings settings)
+    {
+        if (settings.BuildId is null && settings.BuildLevel is null && settings.BuildDone is null)
+        {
+            return false;
+        }
+
+        if (settings.BuildCharacters.Count == 0)
+        {
+            settings.BuildCharacters = Core.Builds.BuildCharacters.FromShared(settings.BuildId, settings.BuildLevel ?? 1, settings.BuildDone ?? []);
+            settings.BuildCharacterId = settings.BuildId;
+            Log.Write($"[설정] 빌드 찾기 기록을 캐릭터 {settings.BuildCharacters.Count}개로 나눴습니다.");
+        }
+
+        settings.BuildId = null;
+        settings.BuildLevel = null;
+        settings.BuildDone = null;
+        return true;
     }
 
     /// <summary>저장된 키를 쓸 수 있으면 그대로, 아니면 기본값, 그것도 쓰고 있으면 비어 있는 F키를 고른다.</summary>

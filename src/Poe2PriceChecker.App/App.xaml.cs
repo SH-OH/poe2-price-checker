@@ -286,13 +286,12 @@ public partial class App : Application
             {
                 builds ??= new BuildCatalogClient(UserAgent(settings.Contact), AppPaths.CacheDirectory, log: Log.Write);
                 seenBuilds ??= new BuildSeenStore(Path.Combine(AppPaths.DataDirectory, "builds-seen.json"), Log.Write, BuildCatalog.FirstRevision);
-                buildWindow = new BuildWindow(builds, seenBuilds, settings.BuildId, settings.BuildLevel, settings.BuildDone, settings.BuildFolded);
-                buildWindow.SelectionChanged += (id, level) => UpdateSettings(saved =>
+                buildWindow = new BuildWindow(builds, seenBuilds, settings.BuildCharacters, settings.BuildCharacterId, settings.BuildFolded);
+                buildWindow.CharactersChanged += (characters, id) => UpdateSettings(saved =>
                 {
-                    saved.BuildId = id;
-                    saved.BuildLevel = level;
+                    saved.BuildCharacters = characters;
+                    saved.BuildCharacterId = id;
                 });
-                buildWindow.DoneChanged += done => UpdateSettings(saved => saved.BuildDone = done);
                 buildWindow.FoldedChanged += folded => UpdateSettings(saved => saved.BuildFolded = folded);
                 buildWindow.PriceRequested += item => _ = controller?.ShowUniquePriceAsync(item);
                 buildWindow.Closed += (_, _) => buildWindow = null;
