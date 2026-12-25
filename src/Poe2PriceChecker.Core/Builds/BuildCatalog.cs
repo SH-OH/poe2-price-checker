@@ -213,7 +213,7 @@ public sealed record BuildCatalog(
     public const int StaleAfterDays = 14;
 
     /// <summary>처음 내놓은 가이드의 판. 그 전에 시험 삼아 만든 가이드와는 비교하지 않는다.</summary>
-    public const int FirstRevision = 7;
+    public const int FirstRevision = 8;
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 

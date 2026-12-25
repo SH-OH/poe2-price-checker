@@ -39,7 +39,7 @@ public sealed class BuildCatalogTests : IDisposable
     public void EveryPassiveNodeHasKoreanNameAndDescription()
     {
         var tree = PassiveTree.Bundled;
-        foreach (var className in new[] { "레인저", "위치", "머서너리" })
+        foreach (var className in new[] { "레인저", "위치", "머서너리", "헌트리스" })
         {
             Assert.All(tree.Nodes.Where(node => node.Kind != PassiveKind.ClassStart), node =>
             {

@@ -6,12 +6,12 @@ namespace Poe2PriceChecker.Core.Tests;
 public sealed class BundledGuideTests
 {
     [Fact]
-    public void BundledListHasTheThreeBuildsWithCurrentGuides()
+    public void BundledListHasEveryBuildWithACurrentGuide()
     {
         var catalog = BuildCatalogClient.Bundled();
         Assert.True(catalog.Revision >= BuildCatalog.FirstRevision);
 
-        Assert.Equal(["ice-shot-deadeye", "minion-infernalist", "spear-tactician"], catalog.CurrentBuilds.Select(build => build.Id));
+        Assert.Equal(["ice-shot-deadeye", "minion-infernalist", "spear-tactician", "minion-spirit-walker"], catalog.CurrentBuilds.Select(build => build.Id));
         Assert.All(catalog.Builds, build =>
         {
             Assert.Equal(100, build.Stages[^1].To);
@@ -144,6 +144,7 @@ public sealed class BundledGuideTests
     [Theory]
     [InlineData("spear-tactician", new[] { 1, 16, 33, 45, 54, 65, 80 })]
     [InlineData("minion-infernalist", new[] { 1, 16, 33, 45, 54, 61, 65, 74, 81, 87 })]
+    [InlineData("minion-spirit-walker", new[] { 1, 16, 22, 33, 45, 54, 65, 81, 92, 95 })]
     public void GuidesFollowTheLevelTabsOfTheirSource(string id, int[] levels)
     {
         var build = BuildCatalogClient.Bundled().Builds.Single(build => build.Id == id);
