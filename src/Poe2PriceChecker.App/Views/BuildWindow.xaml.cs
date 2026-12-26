@@ -303,7 +303,7 @@ public partial class BuildWindow : Window
             })
             .ToList();
         FightList.ItemsSource = selected.Fight.Select(step => Note(BuildSection.Todo, BuildChanges.FightName(step), step, selected.From)).ToList();
-        SkillList.ItemsSource = selected.Skills.Select(skill => new SkillRow(skill, MarkOf(BuildSection.Skill, skill.Ko, selected.From))).ToList();
+        SkillList.ItemsSource = selected.Skills.Select(skill => new SkillRow(skill, Catalog, MarkOf(BuildSection.Skill, skill.Ko, selected.From))).ToList();
         GearList.ItemsSource = selected.Gear.Select(gear => new GearRow(gear, MarkOf(BuildSection.Gear, gear.Slot, selected.From))).ToList();
         ShowPassives(shown, selected);
         ShowProgress();
@@ -1090,12 +1090,42 @@ public partial class BuildWindow : Window
         public string PriceTip => PriceChoice.TipOf(Prices);
     }
 
-    private sealed class SkillRow(BuildSkill skill, ChangeMark? change)
+    /// <summary>보조 젬 이름표. "빠른 공격 II (4)"처럼 필요한 미가공 보조 젬 레벨을 붙인다.</summary>
+    private sealed class SupportChip(string name, int? level)
+    {
+        public string Name { get; } = name;
+
+        public string Level { get; } = level switch
+        {
+            null => string.Empty,
+            0 => " (혈통)",
+            _ => $" ({level})",
+        };
+
+        public string? Tip { get; } = level switch
+        {
+            null => null,
+            0 => "혈통 보조 젬이에요. 미가공 보조 젬으로는 새길 수 없고, 지도나 보스에게서 얻거나 거래소에서 사요.",
+            _ => $"미가공 보조 젬 ({level}레벨) 이상으로 새겨요." + (DropsAt(level.Value) is { } area ? $" 레벨 {area}인 지역부터 떨어져요." : string.Empty),
+        };
+
+        /// <summary>그 레벨의 미가공 보조 젬이 떨어지기 시작하는 지역 레벨. 처음부터 떨어지는 1레벨과 모르는 레벨은 null.</summary>
+        private static int? DropsAt(int level) => level switch
+        {
+            2 => 16,
+            3 => 33,
+            4 => 45,
+            5 => 55,
+            _ => null,
+        };
+    }
+
+    private sealed class SkillRow(BuildSkill skill, BuildCatalog catalog, ChangeMark? change)
     {
         public string Ko { get; } = skill.Ko;
         public string En { get; } = skill.En;
         public string Use { get; } = skill.Use;
-        public IReadOnlyList<string> Supports { get; } = skill.Supports;
+        public IReadOnlyList<SupportChip> Supports { get; } = skill.Supports.Select(name => new SupportChip(name, catalog.SupportLevelOf(name))).ToList();
         public string SupportNote { get; } = skill.Supports.Count == 0 && !skill.FromItem ? "지금은 보조 젬 없이 써도 돼요." : string.Empty;
         public ChangeMark? Change { get; } = change;
         public string Before { get; } = change?.Before ?? string.Empty;

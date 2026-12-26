@@ -298,4 +298,17 @@ public sealed class BundledGuideTests
             });
         });
     }
+
+    [Fact]
+    public void EverySupportGemShowsTheLevelItNeeds()
+    {
+        var catalog = BuildCatalogClient.Bundled();
+        // 메타 젬 안에 넣는 스킬 젬이라 보조 젬 레벨이 없다.
+        string[] skillGems = ["원소 약화", "살아있는 폭탄", "시체 폭발", "신성 모독", "전기불꽃", "절망", "전염", "얼음 화살"];
+
+        var used = catalog.Builds.SelectMany(build => build.Stages).SelectMany(stage => stage.Skills).SelectMany(skill => skill.Supports).Distinct().ToList();
+        Assert.Equal(skillGems.Order(StringComparer.Ordinal), used.Where(name => catalog.SupportLevelOf(name) is null).Order(StringComparer.Ordinal));
+        Assert.All(used.Except(skillGems), name => Assert.InRange(catalog.SupportLevelOf(name)!.Value, 0, 5));
+        Assert.Equal((1, 2, 5, 0), (catalog.SupportLevelOf("원소 병기 I"), catalog.SupportLevelOf("원소 병기 II"), catalog.SupportLevelOf("충전된 징표"), catalog.SupportLevelOf("테크로드의 복수")));
+    }
 }

@@ -276,6 +276,11 @@
         <TextBlock Text="{Binding}" FontSize="12.5" />
       </Border>
     </DataTemplate>
+    <DataTemplate x:Key="SupportTemplate">
+      <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="5" Padding="8,2,8,3" Margin="0,5,6,0" ToolTip="{Binding Tip}">
+        <TextBlock FontSize="12.5"><Run Text="{Binding Name, Mode=OneTime}" /><Run Text="{Binding Level, Mode=OneTime}" Foreground="{StaticResource Gold}" /></TextBlock>
+      </Border>
+    </DataTemplate>
     <ItemsPanelTemplate x:Key="WrapItems">
       <WrapPanel />
     </ItemsPanelTemplate>
@@ -708,7 +713,7 @@
                 <TextBlock x:Name="SkillTitle" Style="{StaticResource SectionTitle}" />
               </Expander.Header>
             <StackPanel>
-            <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,10" Text="위에 있는 스킬일수록 중요해요. 보조 젬은 앞에 적힌 것부터 끼우고, 아직 없는 것은 비워 둬도 돼요." />
+            <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,10" Text="위에 있는 스킬일수록 중요해요. 보조 젬은 앞에 적힌 것부터 끼우고, 아직 없는 것은 비워 둬도 돼요. 괄호 안의 숫자는 그 보조 젬을 새기는 데 필요한 미가공 보조 젬 레벨이고, 더 높은 레벨로도 새길 수 있어요. 숫자가 없는 것은 함께 넣는 스킬 젬이에요." />
             <ItemsControl x:Name="SkillList" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -721,7 +726,7 @@
                         <ContentControl Content="{Binding Change}" Style="{StaticResource ChangeTag}" />
                       </WrapPanel>
                       <TextBlock Text="{Binding Use}" Style="{StaticResource Sub}" Margin="0,2,0,0" />
-                      <ItemsControl ItemsSource="{Binding Supports}" ItemTemplate="{StaticResource ChipTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                      <ItemsControl ItemsSource="{Binding Supports}" ItemTemplate="{StaticResource SupportTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
                       <TextBlock Text="{Binding SupportNote}" Style="{StaticResource OptionalText}" FontSize="12" Foreground="{StaticResource Faint}" />
                       <TextBlock Text="{Binding Before}" Style="{StaticResource ChangeBefore}" />
                     </StackPanel>

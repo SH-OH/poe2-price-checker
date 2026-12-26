@@ -210,8 +210,15 @@ public sealed record BuildCatalog(
     IReadOnlyList<BuildNote> Endgame,
     IReadOnlyList<Build> Builds,
     IReadOnlyList<BuildNote>? GearBasics = null,
-    BuildAtlas? Atlas = null)
+    BuildAtlas? Atlas = null,
+    IReadOnlyDictionary<string, int>? SupportLevels = null)
 {
+    /// <summary>
+    /// 보조 젬을 새기는 데 필요한 미가공 보조 젬의 레벨. 새길 수 없는 혈통 보조 젬이면 0,
+    /// 메타 젬에 넣는 스킬 젬처럼 보조 젬이 아니거나 모르면 null이다.
+    /// </summary>
+    public int? SupportLevelOf(string support) => SupportLevels is not null && SupportLevels.TryGetValue(support, out var level) ? level : null;
+
     /// <summary>이만큼 지나도록 목록을 확인하지 않았으면 새 패치가 나왔을 수 있다고 알린다.</summary>
     public const int StaleAfterDays = 14;
 
