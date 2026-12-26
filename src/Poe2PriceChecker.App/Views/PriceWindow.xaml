@@ -56,6 +56,8 @@
 
     <!-- 바닥: 리그, 매물 종류, 고지 -->
     <StackPanel DockPanel.Dock="Bottom" Margin="12,2,12,8">
+      <TextBlock x:Name="AllowanceText" FontSize="10.5" Foreground="{StaticResource Faint}" TextWrapping="Wrap" Visibility="Collapsed"
+                 ToolTip="거래소는 인터넷 주소마다 검색 횟수를 셉니다. 넘기면 길게는 30분 막히므로, 프로그램이 넘기기 전에 기다렸다가 이어서 찾습니다. 브라우저에서 찾은 것도 함께 셉니다." />
       <TextBlock x:Name="FooterText" FontSize="10.5" Foreground="{StaticResource Faint}" TextWrapping="Wrap" />
       <TextBlock FontSize="10.5" Foreground="{StaticResource Faint}" TextWrapping="Wrap"
                  Text="Grinding Gear Games, 카카오게임즈와 관련 없는 비공식 도구입니다." />

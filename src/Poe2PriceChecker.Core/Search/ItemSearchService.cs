@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Poe2PriceChecker.Core.Ninja;
+using Poe2PriceChecker.Core.Pricing;
 using Poe2PriceChecker.Core.Trade;
 
 namespace Poe2PriceChecker.Core.Search;
@@ -71,9 +72,19 @@ public sealed record MarketListing(
 /// <summary>검색 결과. "더 보기"를 누르면 같은 검색의 다음 매물이 Listings에 더해진다.</summary>
 public sealed class ItemSearchResult
 {
-    internal ItemSearchResult(ItemSearchQuery query) => Query = query;
+    internal ItemSearchResult(ItemSearchQuery query, DateTimeOffset foundAt)
+    {
+        Query = query;
+        FoundAt = foundAt;
+    }
 
     public ItemSearchQuery Query { get; }
+
+    /// <summary>거래소에서 받은 시각. 받아 둔 매물을 다시 쓴 결과면 처음 받은 시각이다.</summary>
+    public DateTimeOffset FoundAt { get; }
+
+    /// <summary>받아 둔 매물을 이 프로그램이 다시 정렬했는지. 화폐가 섞여 있으면 거래소가 아니라 poe.ninja 환율로 환산한 순서다.</summary>
+    public bool SortedHere { get; internal set; }
 
     public IReadOnlyList<MarketListing> Listings { get; internal set; } = [];
 
@@ -88,6 +99,12 @@ public sealed class ItemSearchResult
 
     public bool HasMore => PendingIds.Count > 0;
 
+    /// <summary>받은 매물 전부. 묶음 매물은 많아서 Listings에는 앞의 일부만 보여 준다.</summary>
+    internal IReadOnlyList<MarketListing> All { get; set; } = [];
+
+    /// <summary>거래소가 찾은 매물의 번호를 빠짐없이 받았는지. 그래야 다시 정렬하거나 좁혀도 빠진 매물이 없다.</summary>
+    internal bool HasEveryId { get; set; }
+
     internal string QueryId { get; set; } = string.Empty;
     internal Queue<string> PendingIds { get; } = new();
 }
@@ -95,6 +112,7 @@ public sealed class ItemSearchResult
 /// <summary>
 /// 이름이나 종류로 거래소 매물을 찾는다. 장비는 아이템 거래소(즉시 구입 + 직접 거래)에서,
 /// 화폐류는 화폐 거래소와 즉시 구입, 게임 안 화폐 거래소 평균까지 모아 한 목록으로 보여 준다.
+/// 거래소는 검색을 5분에 30번까지만 받으므로, 5분 안에 받은 매물로 답할 수 있으면 거래소에 묻지 않는다.
 /// </summary>
 public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore store, NinjaPriceClient? rates = null, Action<string>? log = null, TimeProvider? clock = null)
 {
@@ -106,10 +124,34 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
     private readonly TimeProvider clock = clock ?? TimeProvider.System;
 
-    /// <summary>요청 제한이 이 안에 풀리면 오류를 보여 주지 않고 기다렸다가 한 번 더 보낸다.</summary>
-    public static readonly TimeSpan MaxLimitWait = TimeSpan.FromSeconds(15);
+    /// <summary>받은 매물을 다시 쓰는 시간.</summary>
+    public static readonly TimeSpan ReuseFor = PriceCheckService.ResultCacheDuration;
+
+    /// <summary>방금 받은 것과 똑같은 검색은 새로 찾아 달라고 해도 이 시간 동안은 받은 것을 쓴다.</summary>
+    public static readonly TimeSpan MinRefresh = TimeSpan.FromSeconds(10);
 
     private readonly Action<string> log = log ?? (_ => { });
+    private readonly List<(string Key, ItemSearchResult Result)> recent = [];
+
+    /// <summary>찾을 대상에 맞는 거래소에서 몇 번 더 찾을 수 있는지. 아직 모르면 null.</summary>
+    public RequestAllowance? GetAllowance(SearchTarget? target) => api.GetAllowance(exchange: target?.Kind == SearchTargetKind.Exchange);
+
+    /// <summary>시세표에 있는 값. 거래소에 묻지 않는다. 화폐류와 고유 아이템만 있고, 없으면 null.</summary>
+    public async Task<InstantPrice?> GetReferenceAsync(SearchTarget target, CancellationToken cancellationToken = default)
+    {
+        var reference = target.Kind switch
+        {
+            SearchTargetKind.Exchange => rates?.FindExchange(target.Value),
+            SearchTargetKind.Unique => rates?.FindUnique(target.Value, target.Group),
+            _ => null,
+        };
+        return reference is null
+            ? null
+            : new InstantPrice(reference, (await store.GetCatalogAsync(cancellationToken: cancellationToken)).CurrencyName(reference.CurrencyId), null);
+    }
+
+    /// <summary>5분 안에 받은 매물로 이 검색에 답할 수 있는지.</summary>
+    public bool CanReuse(ItemSearchQuery query, string league) => FindExact(query, league) is not null || FindBase(query, league) is not null;
 
     /// <summary>자동 완성에 쓸 목록을 만든다.</summary>
     public async Task<ItemSearchIndex> CreateIndexAsync(CancellationToken cancellationToken = default)
@@ -119,10 +161,32 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         return new ItemSearchIndex(catalog, english);
     }
 
-    public async Task<ItemSearchResult> SearchAsync(ItemSearchQuery query, string league, CancellationToken cancellationToken = default)
+    /// <param name="refresh">받아 둔 매물이 있어도 거래소에서 새로 찾는다.</param>
+    /// <param name="wait">요청 제한에 닿아 기다리는 동안 남은 시간을 보려고 넘긴다. 넘기지 않아도 기다리기는 한다.</param>
+    public async Task<ItemSearchResult> SearchAsync(
+        ItemSearchQuery query, string league, CancellationToken cancellationToken = default, bool refresh = false, RequestWait? wait = null)
     {
+        wait ??= new RequestWait();
+        var exact = FindExact(query, league);
+        if (exact is not null && (!refresh || clock.GetUtcNow() - exact.FoundAt < MinRefresh))
+        {
+            log("[거래소 검색] 받아 둔 결과를 다시 씀");
+            return exact;
+        }
+
+        if (!refresh && FindBase(query, league) is { } known)
+        {
+            await LoadMoreAsync(known, cancellationToken, wait);
+            if (Reuse(known, query) is { } reused)
+            {
+                log("[거래소 검색] 받아 둔 매물 안에서 다시 정렬하거나 좁힘");
+                Remember(reused, league);
+                return reused;
+            }
+        }
+
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
-        var result = new ItemSearchResult(query);
+        var result = new ItemSearchResult(query, clock.GetUtcNow()) { HasEveryId = true };
         var listings = new List<MarketListing>();
         TradeApiException? failure = null;
 
@@ -136,9 +200,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
             try
             {
-                var response = await WaitOutLimitAsync(() => api.ExchangeAsync(league, query.BuildExchange(), cancellationToken), cancellationToken);
+                var response = await api.ExchangeAsync(league, query.BuildExchange(), cancellationToken, wait);
                 listings.AddRange(BulkListings(response, query, catalog));
                 result.Total += response.Total;
+                result.HasEveryId &= response.GetResults().Count >= response.Total;
                 result.ExchangePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.ExchangePage(league, response.Id);
             }
             catch (TradeApiException ex) when (query.UsesItemSearch)
@@ -152,7 +217,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         {
             try
             {
-                var response = await WaitOutLimitAsync(() => api.SearchAsync(league, query.BuildSearch(), cancellationToken), cancellationToken);
+                var response = await api.SearchAsync(league, query.BuildSearch(), cancellationToken, wait);
                 result.QueryId = response.Id;
                 foreach (var id in response.Result)
                 {
@@ -160,8 +225,9 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                 }
 
                 result.Total += response.Total;
+                result.HasEveryId &= response.Result.Count >= response.Total;
                 result.SearchPage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(league, response.Id);
-                listings.AddRange(await FetchNextAsync(result, catalog, cancellationToken));
+                listings.AddRange(await FetchNextAsync(result, catalog, wait, cancellationToken));
             }
             catch (TradeApiException ex) when (query.UsesExchange && failure is null)
             {
@@ -169,12 +235,90 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
         }
 
-        result.Listings = Arrange(listings, query);
+        Show(result, Arrange(listings, query));
+        if (result.Warning is null)
+        {
+            Remember(result, league);
+        }
+
         return result;
     }
 
+    private static void Show(ItemSearchResult result, IReadOnlyList<MarketListing> all)
+    {
+        result.All = all;
+        var bulk = 0;
+        result.Listings = all.Where(listing => listing.Venue != MarketVenue.Bulk || ++bulk <= MaxBulkListings).ToList();
+    }
+
+    private void Remember(ItemSearchResult result, string league)
+    {
+        var key = Key(result.Query, league);
+        lock (recent)
+        {
+            recent.RemoveAll(entry => entry.Key == key);
+            recent.Add((key, result));
+        }
+    }
+
+    private List<(string Key, ItemSearchResult Result)> Recent()
+    {
+        lock (recent)
+        {
+            var now = clock.GetUtcNow();
+            recent.RemoveAll(entry => now - entry.Result.FoundAt >= ReuseFor);
+            return [.. recent];
+        }
+    }
+
+    private ItemSearchResult? FindExact(ItemSearchQuery query, string league)
+    {
+        var key = Key(query, league);
+        return Recent().LastOrDefault(entry => entry.Key == key).Result;
+    }
+
+    /// <summary>
+    /// 정렬만 다르거나 이 검색보다 넓은 조건으로 받아 둔, 빠진 매물이 없는 결과. 덜 받은 매물은 한 번만 더 받으면 되는 것까지 쓴다.
+    /// </summary>
+    private ItemSearchResult? FindBase(ItemSearchQuery query, string league) =>
+        Recent().LastOrDefault(entry => entry.Result is { HasEveryId: true, PendingIds.Count: <= PageSize }
+            && query.IsWithin(entry.Result.Query)
+            && Key(query.Like(entry.Result.Query), league) == entry.Key
+            && Reuse(entry.Result, query) is not null).Result;
+
+    /// <summary>받아 둔 매물을 이 검색에 맞게 거르고 정렬한다. 환율을 몰라 값을 견줄 수 없으면 null.</summary>
+    private ItemSearchResult? Reuse(ItemSearchResult known, ItemSearchQuery query)
+    {
+        var kept = known.All.Where(query.Accepts).ToList();
+        var resort = query.Sort != known.Query.Sort;
+        if (resort && query.Sort != SearchSort.Newest && query.Target.Kind != SearchTargetKind.Exchange && kept.Any(listing => listing.HasPrice && listing.ExaltedValue is null))
+        {
+            return null;
+        }
+
+        var result = new ItemSearchResult(query, known.FoundAt)
+        {
+            // 거래소는 묶음 매물을 판매자 수로 센다. 걸러진 것이 없으면 거래소가 센 수를 그대로 쓴다.
+            Total = kept.Count == known.All.Count ? known.Total : kept.Count(listing => listing.Venue != MarketVenue.InGameExchange),
+            HasEveryId = true,
+            SortedHere = known.SortedHere || (resort && query.Sort != SearchSort.Newest),
+            SearchPage = query.UsesItemSearch ? known.SearchPage : null,
+            ExchangePage = query.UsesExchange ? known.ExchangePage : null,
+        };
+        Show(result, resort ? Sort(kept, query.Sort) : kept);
+        return result;
+    }
+
+    /// <summary>거래소에 보내는 내용이 같은 검색인지.</summary>
+    public static bool IsSame(ItemSearchQuery one, ItemSearchQuery other) => Key(one, string.Empty) == Key(other, string.Empty);
+
+    /// <summary>리그와 요청 본문이 같으면 같은 검색이다.</summary>
+    private static string Key(ItemSearchQuery query, string league) =>
+        string.Join('|', league, query.Target.Kind, query.Target.Value, query.Method, query.Sort, query.Quantity,
+            query.UsesItemSearch ? query.BuildSearch().ToJsonString() : null, query.UsesExchange ? query.BuildExchange().ToJsonString() : null);
+
     /// <summary>같은 검색의 다음 매물을 받아 목록에 더한다.</summary>
-    public async Task LoadMoreAsync(ItemSearchResult result, CancellationToken cancellationToken = default)
+    public async Task LoadMoreAsync(ItemSearchResult result, CancellationToken cancellationToken = default, RequestWait? wait = null)
     {
         if (!result.HasMore)
         {
@@ -182,14 +326,19 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         }
 
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
-        var next = await FetchNextAsync(result, catalog, cancellationToken);
-        result.Listings = Arrange([.. result.Listings, .. next], result.Query);
+        var next = await FetchNextAsync(result, catalog, wait ?? new RequestWait(), cancellationToken);
+        Show(result, Arrange([.. result.All, .. next], result.Query));
     }
 
-    private async Task<List<MarketListing>> FetchNextAsync(ItemSearchResult result, TradeCatalog catalog, CancellationToken cancellationToken)
+    private async Task<List<MarketListing>> FetchNextAsync(ItemSearchResult result, TradeCatalog catalog, RequestWait wait, CancellationToken cancellationToken)
     {
         var ids = result.PendingIds.Take(PageSize).ToList();
-        var fetched = await WaitOutLimitAsync(() => api.FetchAsync(result.QueryId, ids, cancellationToken), cancellationToken);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var fetched = await api.FetchAsync(result.QueryId, ids, cancellationToken, wait);
         // 조회에 성공한 뒤에 뺀다. 실패하면 "더 보기"를 다시 눌러 같은 매물부터 받을 수 있다.
         foreach (var _ in ids)
         {
@@ -197,21 +346,6 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         }
 
         return fetched.Select(item => ToListing(item, catalog, result.Query)).OfType<MarketListing>().ToList();
-    }
-
-    /// <summary>조건을 바꿔 가며 잇달아 찾으면 요청 제한(10초에 5번)에 금방 걸린다. 곧 풀리면 기다렸다가 보낸다.</summary>
-    private async Task<T> WaitOutLimitAsync<T>(Func<Task<T>> send, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await send();
-        }
-        catch (RateLimitedException ex) when (ex.RetryAfter <= MaxLimitWait)
-        {
-            log($"[거래소 검색] 요청 제한으로 {ex.RetryAfter.TotalSeconds:0.#}초 기다림");
-            await Task.Delay(ex.RetryAfter + TimeSpan.FromMilliseconds(200), clock, cancellationToken);
-            return await send();
-        }
     }
 
     /// <summary>환율과 화폐 영어 이름을 미리 받아 둔다. 실패하면 있는 것을 쓴다.</summary>
@@ -245,8 +379,12 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             return [.. listings];
         }
 
-        // 환율을 모르는 매물은 맨 뒤에 화폐별로 모은다.
-        return query.Sort switch
+        return Sort(listings, query.Sort);
+    }
+
+    /// <summary>엑잘티드로 바꾼 1개 값(또는 올린 때)으로 정렬한다. 환율을 모르는 매물은 맨 뒤에 화폐별로 모은다.</summary>
+    private static List<MarketListing> Sort(IReadOnlyList<MarketListing> listings, SearchSort sort) =>
+        sort switch
         {
             SearchSort.PriceDescending => [.. listings.OrderBy(entry => entry.ExaltedValue is null).ThenByDescending(entry => entry.ExaltedValue)
                 .ThenBy(entry => entry.CurrencyId, StringComparer.Ordinal).ThenByDescending(entry => entry.UnitPrice)],
@@ -254,7 +392,6 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             _ => [.. listings.OrderBy(entry => entry.ExaltedValue is null).ThenBy(entry => entry.ExaltedValue)
                 .ThenBy(entry => entry.CurrencyId, StringComparer.Ordinal).ThenBy(entry => entry.UnitPrice)],
         };
-    }
 
     private MarketListing? InGameExchange(ItemSearchQuery query, TradeCatalog catalog)
     {
@@ -317,7 +454,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
         }
 
-        return Arrange(all, query).Take(MaxBulkListings);
+        return all;
     }
 
     private static string? BulkWhisper(string? template, ExchangeOffer offer)

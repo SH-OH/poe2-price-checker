@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Pricing;
+using Poe2PriceChecker.Core.Trade;
 
 namespace Poe2PriceChecker.App.Views;
 
@@ -26,9 +27,10 @@ public partial class PriceWindow : Window
     private Uri? tradePage;
     private bool showingResult;
 
-    /// <summary>마지막 검색 뒤 검색 조건을 바꿨는지. 바꿨으면 저장된 결과를 쓰지 않고 새로 찾는다.</summary>
+    /// <summary>마지막 검색 뒤 검색 조건을 바꿨는지. 바꾼 조건으로 5분 안에 찾은 적이 있으면 그 결과를 쓴다.</summary>
     private bool filtersEdited;
     private DateTime searchStarted;
+    private RequestWait? waiting;
 
     public PriceWindow()
     {
@@ -47,8 +49,7 @@ public partial class PriceWindow : Window
             }, System.Windows.Threading.DispatcherPriority.Background);
         };
         Closed += (_, _) => searchTimer.Stop();
-        searchTimer.Tick += (_, _) =>
-            VerdictDetail.Text = $"{(int)(DateTime.Now - searchStarted).TotalSeconds}초 지남";
+        searchTimer.Tick += (_, _) => ShowProgress();
         SizeChanged += (_, _) => KeepInsideBottom();
     }
 
@@ -88,9 +89,12 @@ public partial class PriceWindow : Window
 
     /// <summary>
     /// "검색"이나 Enter를 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.
-    /// 두 번째 값은 5분 안의 같은 검색 결과를 다시 써도 되는지다. 결과를 본 뒤 "다시 검색"을 누르면 새로 찾는다.
+    /// 두 번째 값은 5분 안의 같은 검색 결과를 다시 써도 되는지다. 결과를 본 뒤 조건을 그대로 두고 "다시 검색"을 누르면 새로 찾는다.
     /// </summary>
     public event Func<PriceCheckPlan, bool, Task>? SearchRequested;
+
+    /// <summary>이 계획으로 거래소에서 몇 번 더 찾을 수 있는지 묻는다.</summary>
+    public Func<PriceCheckPlan, RequestAllowance?>? Allowance { get; init; }
 
     /// <summary>"화폐 시세표" 버튼을 눌렀을 때.</summary>
     public event Action? CurrencyTableRequested;
@@ -126,6 +130,7 @@ public partial class PriceWindow : Window
         SearchButton.IsEnabled = false;
         OpenTradeButton.IsEnabled = false;
         FooterText.Text = "Esc로 닫기";
+        UpdateAllowance();
         showingResult = false;
     }
 
@@ -142,6 +147,7 @@ public partial class PriceWindow : Window
         FooterText.Text = $"리그: {newPlan.League} · {StatusLabel(newPlan.Mode == PriceCheckMode.Exchange ? ListingStatus.Online : newPlan.Status)} 매물 기준 · Esc로 닫기";
 
         BuildFilters(newPlan);
+        UpdateAllowance();
 
         SearchButton.IsEnabled = true;
         SearchButton.Content = "거래소에서 찾기 (Enter)";
@@ -163,9 +169,10 @@ public partial class PriceWindow : Window
         {
             SetVerdict(
                 "poe.ninja 시세 (해외 서버 평균)",
-                $"{FormatNumber(reference.Value)} {instant.ReferenceCurrencyName ?? reference.CurrencyId}",
-                $"{FormatAgo(reference.FetchedAt)} 기준 시세표입니다.",
-                "지금 올라온 실제 매물 가격을 보려면 Enter를 누르세요.",
+                ReferencePrice(reference, instant.ReferenceCurrencyName),
+                $"{FormatAgo(reference.FetchedAt)} 받은 시세표입니다. 거래소 검색 횟수는 쓰지 않았습니다.",
+                (plan.Item.Rarity == ItemRarity.Unique ? "옵션 수치에 따라 실제 값은 꽤 다를 수 있습니다. " : string.Empty)
+                    + "지금 올라온 실제 매물 가격을 보려면 Enter를 누르세요.",
                 big: true);
             return;
         }
@@ -182,22 +189,63 @@ public partial class PriceWindow : Window
         FilterExpander.IsExpanded = isRareOrMagic;
     }
 
-    public void ShowSearching()
+    public void ShowSearching(RequestWait wait)
     {
+        waiting = wait;
         SearchButton.IsEnabled = false;
         searchStarted = DateTime.Now;
         SetVerdict(
             "검색 중",
             "거래소에서 찾는 중…",
             "0초 지남",
-            "거래소 응답이 느리면 30초 넘게 걸릴 수 있습니다. 기다리는 동안 게임을 계속해도 됩니다.",
+            SlowHint,
             big: false);
         searchTimer.Start();
+    }
+
+    private const string SlowHint = "거래소 응답이 느리면 30초 넘게 걸릴 수 있습니다. 기다리는 동안 게임을 계속해도 됩니다.";
+
+    private void ShowProgress()
+    {
+        if (waiting?.LeftText(DateTimeOffset.UtcNow) is { } left)
+        {
+            VerdictValue.Text = $"{left} 뒤 자동으로 찾습니다";
+            VerdictDetail.Text = "거래소에 막히지 않게 잠깐 기다리는 중입니다.";
+            VerdictHint.Text = "짧은 시간에 너무 많이 찾으면 거래소가 길게는 30분 동안 막습니다. 이대로 두고 게임을 계속해도 됩니다.";
+            return;
+        }
+
+        VerdictValue.Text = "거래소에서 찾는 중…";
+        VerdictDetail.Text = $"{(int)(DateTime.Now - searchStarted).TotalSeconds}초 지남";
+        VerdictHint.Text = SlowHint;
+    }
+
+    private void UpdateAllowance()
+    {
+        AllowanceText.Text = plan is { } current && Allowance?.Invoke(current) is { } allowance ? AllowanceLine(allowance) : string.Empty;
+        AllowanceText.Visibility = AllowanceText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>"거래소 검색 22번 더 가능"처럼 남은 횟수를 한 줄로 쓴다.</summary>
+    internal static string AllowanceLine(RequestAllowance allowance)
+    {
+        var next = RateLimitedException.Describe(allowance.NextFree);
+        return allowance.Left == 0 ? $"거래소 검색 횟수를 다 썼습니다 · {next} 뒤 다시 가능"
+            : allowance.NextFree > TimeSpan.Zero ? $"거래소 검색 {allowance.Left}번 더 가능 · {next} 뒤부터 다시 늘어남"
+            : $"거래소 검색 {allowance.Left}번 더 가능";
+    }
+
+    /// <summary>시세표 값. 아주 싼 것은 "0.02개"보다 "50개에 1"이 읽기 쉽다.</summary>
+    internal static string ReferencePrice(NinjaReference reference, string? currencyName)
+    {
+        var name = currencyName ?? reference.CurrencyId;
+        return reference.Value is > 0 and < 0.1 ? $"{FormatNumber(1 / reference.Value)}개에 1 {name}" : $"{FormatNumber(reference.Value)} {name}";
     }
 
     public void ShowResult(PriceCheckResult result)
     {
         searchTimer.Stop();
+        UpdateAllowance();
         SearchButton.IsEnabled = true;
         SearchButton.Content = "다시 검색";
         showingResult = true;
@@ -246,6 +294,7 @@ public partial class PriceWindow : Window
     public void ShowError(string message)
     {
         searchTimer.Stop();
+        UpdateAllowance();
         SearchButton.IsEnabled = plan is not null;
         SearchButton.Content = "다시 검색";
         SetVerdict("검색하지 못했습니다", message, null, null, big: false);
@@ -293,7 +342,7 @@ public partial class PriceWindow : Window
             return;
         }
 
-        ReferenceText.Text = $"참고: poe.ninja 시세 {FormatNumber(reference.Value)} {currencyName ?? reference.CurrencyId} ({FormatAgo(reference.FetchedAt)} 기준, 해외 서버 평균)";
+        ReferenceText.Text = $"참고: poe.ninja 시세 {ReferencePrice(reference, currencyName)} ({FormatAgo(reference.FetchedAt)} 기준, 해외 서버 평균)";
         ReferenceText.Visibility = Visibility.Visible;
     }
 
@@ -439,7 +488,7 @@ public partial class PriceWindow : Window
         }
 
         ApplyEdits();
-        var useCache = !showingResult && !filtersEdited;
+        var useCache = !showingResult || filtersEdited;
         filtersEdited = false;
         await SearchRequested(plan, useCache);
     }

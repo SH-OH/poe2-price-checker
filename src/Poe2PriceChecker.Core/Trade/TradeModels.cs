@@ -162,7 +162,58 @@ public class TradeApiException(string message, Exception? inner = null) : Except
 
 /// <summary>요청 제한에 걸렸을 때. 몇 초 뒤에 다시 하면 되는지 알려 준다.</summary>
 public sealed class RateLimitedException(TimeSpan retryAfter)
-    : TradeApiException($"거래소 요청 제한에 걸렸습니다. {Math.Ceiling(retryAfter.TotalSeconds):0}초 뒤에 다시 시도하세요.")
+    : TradeApiException($"거래소에서 찾을 수 있는 횟수를 다 썼습니다. {Describe(retryAfter)} 뒤에 다시 시도하세요.")
 {
     public TimeSpan RetryAfter { get; } = retryAfter;
+
+    /// <summary>"45초", "4분"처럼 남은 시간을 읽기 쉽게 쓴다.</summary>
+    public static string Describe(TimeSpan time) =>
+        time < TimeSpan.FromMinutes(2) ? $"{Math.Max(1, Math.Ceiling(time.TotalSeconds)):0}초" : $"{Math.Ceiling(time.TotalMinutes):0}분";
+}
+
+/// <summary>
+/// 요청 제한이 풀릴 때까지 기다렸다가 이어서 보내 달라는 뜻. 기다리는 동안 화면은 Left로 남은 시간을 보여 준다.
+/// 이것을 주지 않은 요청은 3초 넘게 기다려야 하면 바로 RateLimitedException을 던진다.
+/// </summary>
+public sealed class RequestWait
+{
+    /// <summary>
+    /// 이보다 오래 기다려야 하면 기다리지 않고 알린다. 가장 자주 닿는 규칙(5분에 30번)이 풀리는 시간보다 조금 길다.
+    /// </summary>
+    public static readonly TimeSpan Max = TimeSpan.FromMinutes(6);
+
+    private readonly Lock gate = new();
+    private DateTimeOffset? until;
+
+    /// <summary>기다리는 중이면 다시 보낼 시각. 아니면 null.</summary>
+    public DateTimeOffset? Until
+    {
+        get
+        {
+            lock (gate)
+            {
+                return until;
+            }
+        }
+
+        internal set
+        {
+            lock (gate)
+            {
+                until = value;
+            }
+        }
+    }
+
+    /// <summary>기다리는 중이면 "3분 56초"처럼 쓴 남은 시간. 아니면 null.</summary>
+    public string? LeftText(DateTimeOffset now)
+    {
+        if (Until is not { } at)
+        {
+            return null;
+        }
+
+        var seconds = Math.Max(1, (int)Math.Ceiling((at - now).TotalSeconds));
+        return seconds < 60 ? $"{seconds}초" : $"{seconds / 60}분 {seconds % 60}초";
+    }
 }

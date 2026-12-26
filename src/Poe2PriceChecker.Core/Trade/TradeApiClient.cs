@@ -10,12 +10,15 @@ namespace Poe2PriceChecker.Core.Trade;
 
 /// <summary>
 /// 거래소(trade2) API 호출. 카카오 서버와 해외 서버는 주소만 다르고 형식은 같다.
-/// 사용자가 단축키를 한 번 누를 때 검색 1번, 매물 조회 1번만 보낸다.
+/// 사용자가 단축키를 한 번 누를 때 검색 1번, 매물 조회 1번만 보낸다. 요청 제한은 넘기기 전에 여기서 기다린다.
 /// </summary>
 public sealed class TradeApiClient : IDisposable
 {
-    /// <summary>이보다 오래 기다려야 하면 기다리지 않고 사용자에게 알린다.</summary>
+    /// <summary>RequestWait를 받지 않은 요청은 이보다 오래 기다려야 하면 기다리지 않고 알린다.</summary>
     public static readonly TimeSpan MaxAutoWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>시계가 조금 어긋나도 제한이 풀리기 직전에 보내지 않도록 더 기다리는 시간.</summary>
+    private static readonly TimeSpan WaitMargin = TimeSpan.FromMilliseconds(250);
 
     private const string SearchKey = "search";
     private const string FetchKey = "fetch";
@@ -48,8 +51,7 @@ public sealed class TradeApiClient : IDisposable
         Action<string>? log = null)
     {
         Server = server;
-        // 기준 데이터(data/*)는 프로그램을 켤 때 몇 번만 받으므로 처음부터 막지 않는다.
-        this.limiter = limiter ?? new RateLimiter(new Dictionary<string, IReadOnlyList<RateLimitRule>> { [DataKey] = [] });
+        this.limiter = limiter ?? CreateLimiter();
         this.clock = clock ?? TimeProvider.System;
         this.log = log ?? (_ => { });
         http = new HttpClient(handler ?? CreateHandler(this.log));
@@ -60,6 +62,16 @@ public sealed class TradeApiClient : IDisposable
     }
 
     public ServerInfo Server { get; }
+
+    /// <summary>
+    /// 새 요청 제한 장치. 거래소는 인터넷 주소마다 세므로, 설정을 바꿔 이 클라이언트를 다시 만들 때는 쓰던 것을 넘겨준다.
+    /// </summary>
+    public static RateLimiter CreateLimiter() =>
+        // 기준 데이터(data/*)는 프로그램을 켤 때 몇 번만 받으므로 처음부터 막지 않는다.
+        new(new Dictionary<string, IReadOnlyList<RateLimitRule>> { [DataKey] = [] });
+
+    /// <summary>아이템 검색(exchange가 true면 화폐 거래소 검색)을 몇 번 더 할 수 있는지. 아직 모르면 null.</summary>
+    public RequestAllowance? GetAllowance(bool exchange = false) => limiter.GetAllowance(exchange ? ExchangeKey : SearchKey, clock.GetUtcNow());
 
     /// <summary>
     /// 연결 과정을 기록하고, 주소마다 연결 시간을 제한하는 기본 핸들러.
@@ -110,24 +122,19 @@ public sealed class TradeApiClient : IDisposable
     /// <summary>data/stats, data/items, data/static, data/leagues 응답 원문을 받는다.</summary>
     public async Task<string> GetDataJsonAsync(string kind, CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"data/{kind}");
-        using var response = await SendAsync(DataKey, request, cancellationToken);
+        using var response = await SendAsync(DataKey, () => new HttpRequestMessage(HttpMethod.Get, $"data/{kind}"), null, cancellationToken);
         return await response.Content.ReadAsStringAsync(cancellationToken);
     }
 
-    public async Task<SearchResponse> SearchAsync(string league, JsonObject body, CancellationToken cancellationToken = default)
+    public async Task<SearchResponse> SearchAsync(string league, JsonObject body, CancellationToken cancellationToken = default, RequestWait? wait = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"search/{Uri.EscapeDataString(league)}")
-        {
-            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
-        };
-        using var response = await SendAsync(SearchKey, request, cancellationToken);
+        using var response = await SendAsync(SearchKey, () => Post($"search/{Uri.EscapeDataString(league)}", body), wait, cancellationToken);
         var result = await ReadAsync<SearchResponse>(response, cancellationToken);
         log($"[거래소] 검색 결과: 전체 {result.Total}개, 받은 id {result.Result.Count}개, 검색 id {result.Id}");
         return result;
     }
 
-    public async Task<IReadOnlyList<FetchResult>> FetchAsync(string queryId, IReadOnlyList<string> ids, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<FetchResult>> FetchAsync(string queryId, IReadOnlyList<string> ids, CancellationToken cancellationToken = default, RequestWait? wait = null)
     {
         if (ids.Count == 0)
         {
@@ -136,40 +143,91 @@ public sealed class TradeApiClient : IDisposable
 
         // 거래소는 한 번에 최대 10개까지 조회한다.
         var joined = string.Join(',', ids.Take(10));
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"fetch/{joined}?query={Uri.EscapeDataString(queryId)}");
-        using var response = await SendAsync(FetchKey, request, cancellationToken);
+        using var response = await SendAsync(
+            FetchKey, () => new HttpRequestMessage(HttpMethod.Get, $"fetch/{joined}?query={Uri.EscapeDataString(queryId)}"), wait, cancellationToken);
         var result = await ReadAsync<FetchResponse>(response, cancellationToken);
         return result.Result.Where(item => item is not null).Select(item => item!).ToList();
     }
 
-    public async Task<ExchangeResponse> ExchangeAsync(string league, JsonObject body, CancellationToken cancellationToken = default)
+    public async Task<ExchangeResponse> ExchangeAsync(string league, JsonObject body, CancellationToken cancellationToken = default, RequestWait? wait = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"exchange/{Uri.EscapeDataString(league)}")
-        {
-            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
-        };
-        using var response = await SendAsync(ExchangeKey, request, cancellationToken);
+        using var response = await SendAsync(ExchangeKey, () => Post($"exchange/{Uri.EscapeDataString(league)}", body), wait, cancellationToken);
         return await ReadAsync<ExchangeResponse>(response, cancellationToken);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(string key, HttpRequestMessage request, CancellationToken cancellationToken)
+    private static HttpRequestMessage Post(string path, JsonObject body) => new(HttpMethod.Post, path)
     {
-        var wait = limiter.GetRequiredWait(key, clock.GetUtcNow());
-        if (wait > MaxAutoWait)
+        Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+    };
+
+    /// <summary>
+    /// 요청을 보낸다. wait를 받았으면 그래도 막혔을 때(브라우저에서 함께 쓴 경우 등) 풀리기를 기다려 한 번 더 보낸다.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendAsync(string key, Func<HttpRequestMessage> create, RequestWait? wait, CancellationToken cancellationToken)
+    {
+        try
         {
-            throw new RateLimitedException(wait);
+            return await ReserveAndSendAsync();
+        }
+        catch (RateLimitedException ex) when (wait is not null && ex.RetryAfter <= RequestWait.Max)
+        {
+            return await ReserveAndSendAsync();
         }
 
-        if (wait > TimeSpan.Zero)
+        async Task<HttpResponseMessage> ReserveAndSendAsync()
         {
-            await Task.Delay(wait, clock, cancellationToken);
+            var sentAt = await ReserveAsync(key, wait, cancellationToken);
+            using var request = create();
+            return await SendOnceAsync(key, sentAt, request, cancellationToken);
         }
+    }
 
-        limiter.RecordHit(key, clock.GetUtcNow());
+    /// <summary>요청 제한에 자리가 날 때까지 기다린 뒤, 보낸 것으로 적고 그 시각을 돌려준다.</summary>
+    private async Task<DateTimeOffset> ReserveAsync(string key, RequestWait? wait, CancellationToken cancellationToken)
+    {
+        var max = wait is null ? MaxAutoWait : RequestWait.Max;
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var now = clock.GetUtcNow();
+                var needed = limiter.TryReserve(key, now);
+                if (needed == TimeSpan.Zero)
+                {
+                    return now;
+                }
+
+                if (needed > max)
+                {
+                    throw new RateLimitedException(needed);
+                }
+
+                needed += WaitMargin;
+                log($"[거래소] 요청 제한을 지키려고 {needed.TotalSeconds:0.#}초 기다림 ({KindName(key)})");
+                if (wait is not null)
+                {
+                    wait.Until = now + needed;
+                }
+
+                await Task.Delay(needed, clock, cancellationToken);
+            }
+        }
+        finally
+        {
+            if (wait is not null)
+            {
+                wait.Until = null;
+            }
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendOnceAsync(string key, DateTimeOffset sentAt, HttpRequestMessage request, CancellationToken cancellationToken)
+    {
 
         var label = $"{request.Method} {request.RequestUri}";
         var requestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
-        log($"[거래소] 요청 {label}{(wait > TimeSpan.Zero ? $" (요청 제한으로 {wait.TotalMilliseconds:0}ms 기다림)" : "")}{(requestBody is null ? "" : $" 본문 {Shorten(requestBody, 1500)}")}");
+        log($"[거래소] 요청 {label}{(requestBody is null ? "" : $" 본문 {Shorten(requestBody, 1500)}")}");
 
         var watch = Stopwatch.StartNew();
         HttpResponseMessage response;
@@ -187,6 +245,10 @@ public sealed class TradeApiClient : IDisposable
         {
             log($"[거래소] 연결 오류 {label} ({watch.ElapsedMilliseconds}ms): {ex}");
             throw new TradeApiException($"거래소({Server.Host})에 연결하지 못했습니다: {ex.Message}", ex);
+        }
+        finally
+        {
+            limiter.Complete(key, sentAt, clock.GetUtcNow());
         }
 
         log($"[거래소] 응답 {(int)response.StatusCode} {label} ({watch.ElapsedMilliseconds}ms, HTTP/{response.Version}) {DescribeHeaders(response)}");

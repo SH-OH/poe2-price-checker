@@ -83,7 +83,11 @@
     </Border>
 
     <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,6">
-      <TextBlock x:Name="FooterText" FontSize="11" Foreground="{StaticResource Faint}" TextWrapping="Wrap" />
+      <StackPanel>
+        <TextBlock x:Name="AllowanceText" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,2" Visibility="Collapsed"
+                   ToolTip="거래소는 인터넷 주소마다 검색 횟수를 셉니다. 넘기면 길게는 30분 막히므로, 프로그램이 넘기기 전에 기다렸다가 이어서 찾습니다. 브라우저에서 찾은 것도 함께 셉니다." />
+        <TextBlock x:Name="FooterText" FontSize="11" Foreground="{StaticResource Faint}" TextWrapping="Wrap" />
+      </StackPanel>
     </Border>
 
     <StackPanel DockPanel.Dock="Top" Margin="14,12,14,8">
@@ -275,6 +279,15 @@
           </ListBox.ItemTemplate>
         </ListBox>
       </DockPanel>
+      <!-- 시세표 값. 거래소에 묻기 전에 먼저 보여 준다. -->
+      <Border x:Name="ReferenceCard" Style="{StaticResource Card}" MaxWidth="460" Margin="30" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+        <StackPanel Margin="10,8">
+          <TextBlock x:Name="ReferenceTitle" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
+          <TextBlock x:Name="ReferenceValue" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Gold}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,6,0,0" />
+          <TextBlock x:Name="ReferenceDetail" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="18" Margin="0,6,0,0" />
+          <Button Content="거래소에서 매물 찾기 (Enter)" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Center" Margin="0,12,0,0" Click="OnSearchClick" />
+        </StackPanel>
+      </Border>
       <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Muted}"
                  TextWrapping="Wrap" Margin="40" TextAlignment="Center" LineHeight="21" />
     </Grid>

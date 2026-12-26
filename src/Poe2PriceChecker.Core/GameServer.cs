@@ -31,7 +31,10 @@ public sealed record ServerInfo(GameServer Server, string Host, GameLanguage Lan
     /// <summary>거래소 API 기본 주소. 예: https://poe.kakaogames.com/api/trade2/</summary>
     public Uri ApiBase => new($"https://{Host}/api/trade2/");
 
-    /// <summary>poe.ninja 시세는 해외 서버 경제만 다루므로 해외 서버에서만 쓴다.</summary>
+    /// <summary>
+    /// poe.ninja 시세가 이 서버의 값인지. 카카오 서버에서는 거래소에 묻기 전의 참고 시세로만 보여 주고,
+    /// 거래소에서 찾은 매물로 예상 시세를 낼 때는 섞지 않는다.
+    /// </summary>
     public bool HasPoeNinja => Server == GameServer.International;
 
     public Uri SearchPage(string league, string queryId) =>

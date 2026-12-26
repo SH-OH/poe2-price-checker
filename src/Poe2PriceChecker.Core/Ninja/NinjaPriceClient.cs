@@ -44,7 +44,8 @@ public sealed class PriceTable
 }
 
 /// <summary>
-/// poe.ninja POE2 경제 API(비공식)로 만든 시세표. 해외 서버 경제만 다루므로 해외 서버에서만 쓴다.
+/// poe.ninja POE2 경제 API(비공식)로 만든 시세표. 해외 서버 평균이지만 카카오 거래소에도 해외 판매자의 매물이 함께 나와
+/// 값이 이어져 있으므로(2026-12-26 비싼 고유 아이템 4개를 견줘 확인), 두 서버 모두에서 거래소에 묻기 전에 먼저 보여 준다.
 /// 시세표는 파일로 저장해 프로그램을 다시 켜도 바로 쓰고, 30분이 지나면 뒤에서 새로 받는다.
 /// 조회는 메모리에서만 하므로 단축키를 누를 때 poe.ninja에 요청하지 않는다.
 /// </summary>
@@ -127,7 +128,7 @@ public sealed class NinjaPriceClient : IDisposable
         RefreshInBackgroundIfStale();
     }
 
-    /// <summary>환전 아이템(거래소 화폐 id 기준)의 시세.</summary>
+    /// <summary>환전 아이템(거래소 화폐 id 기준)의 시세. 엑잘티드는 디바인으로, 나머지는 엑잘티드나 디바인으로 매긴다.</summary>
     public NinjaReference? FindExchange(string tradeId)
     {
         MarkInterest();
@@ -135,6 +136,14 @@ public sealed class NinjaPriceClient : IDisposable
         if (current is null)
         {
             return null;
+        }
+
+        // 값을 매기는 화폐 자신은 서로로 매긴다. "엑잘티드 1개는 1 엑잘티드"는 아무것도 알려 주지 않는다.
+        if (tradeId is "exalted" or "divine")
+        {
+            return current.Rates.TryGetValue("exalted", out var exaltedPerDivine) && exaltedPerDivine > 0
+                ? tradeId == "divine" ? new NinjaReference(exaltedPerDivine, "exalted", current.FetchedAt) : new NinjaReference(1 / exaltedPerDivine, "divine", current.FetchedAt)
+                : null;
         }
 
         foreach (var type in ExchangeTypes)
@@ -148,7 +157,7 @@ public sealed class NinjaPriceClient : IDisposable
         return null;
     }
 
-    /// <summary>고유 아이템의 시세. 같은 이름이 여럿이면(변형) 가장 싼 값이다.</summary>
+    /// <summary>고유 아이템의 시세. 이름은 한글이나 영어다. 같은 이름이 여럿이면(변형) 가장 싼 값이다.</summary>
     public NinjaReference? FindUnique(string name, string? tradeCategory)
     {
         MarkInterest();
@@ -159,7 +168,7 @@ public sealed class NinjaPriceClient : IDisposable
             return null;
         }
 
-        return current.Types.TryGetValue(type, out var entries) && entries.TryGetValue(name, out var entry)
+        return current.Types.TryGetValue(type, out var entries) && entries.TryGetValue(UniqueNames.English(name), out var entry)
             ? current.ToReference(entry)
             : null;
     }

@@ -39,7 +39,12 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     private CancellationTokenSource? running;
     private int? escapeHotkeyId;
     private int? enterHotkeyId;
-    private bool busy;
+
+    /// <summary>지금 하는 시세 확인. 요청 제한이 풀리기를 기다리는 동안에는 새 시세 확인이 이것을 대신할 수 있다.</summary>
+    private RequestWait? checking;
+
+    /// <summary>거래소가 인터넷 주소마다 세는 요청 횟수. 설정을 바꿔 다시 만들어도 이어서 센다.</summary>
+    private readonly Dictionary<GameServer, RateLimiter> limiters = [];
     private PriceCheckPlan? lastPlan;
 
     public void Apply(AppSettings newSettings)
@@ -51,15 +56,16 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
 
         var server = ServerInfo.For(settings.Server);
         var userAgent = App.UserAgent(settings.Contact);
-        api = new TradeApiClient(server, userAgent, log: Log.Write);
-
-        // 시세표는 화폐 시세표 창에서 두 서버 모두 쓴다. 시세 확인에 섞는 것은 해외 서버만이다
-        // (카카오 서버 가격이 아니므로). 카카오 서버는 시세표 창을 처음 열 때 받는다.
-        ninja = new NinjaPriceClient(userAgent, AppPaths.CacheDirectory, log: Log.Write);
-        if (server.HasPoeNinja)
+        if (!limiters.TryGetValue(settings.Server, out var limiter))
         {
-            ninja.Use(settings.ToOptions().League);
+            limiters[settings.Server] = limiter = TradeApiClient.CreateLimiter();
         }
+
+        api = new TradeApiClient(server, userAgent, limiter: limiter, log: Log.Write);
+
+        // 화폐와 고유 아이템은 두 서버 모두 거래소에 묻기 전에 시세표 값을 먼저 보여 준다. 거래소 검색 횟수를 아끼려는 것이다.
+        ninja = new NinjaPriceClient(userAgent, AppPaths.CacheDirectory, log: Log.Write);
+        ninja.Use(settings.ToOptions().League);
 
         // 카카오 서버 화폐 시세는 직접 모은다 (버튼으로 받기 + 평소 시세 확인 결과).
         if (kakaoBook is not null)
@@ -76,7 +82,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
 
         store = new TradeDataStore(api, AppPaths.CacheDirectory);
-        service = new PriceCheckService(api, store, server.HasPoeNinja ? ninja : null, kakaoPrices: kakaoBook);
+        service = new PriceCheckService(api, store, ninja, kakaoPrices: kakaoBook);
         search = new ItemSearchService(api, store, ninja, Log.Write);
         if (tableWindow is not null)
         {
@@ -483,9 +489,9 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
 
     public async Task OnHotkeyAsync()
     {
-        if (busy || service is null)
+        if (IsBusy || service is null)
         {
-            Log.Write(busy ? "[단축키] 이전 조회가 아직 진행 중이라 무시" : "[단축키] 아직 준비되지 않아 무시(리그 설정 확인)");
+            Log.Write(IsBusy ? "[단축키] 이전 조회가 아직 진행 중이라 무시" : "[단축키] 아직 준비되지 않아 무시(리그 설정 확인)");
             return;
         }
 
@@ -495,7 +501,9 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             return;
         }
 
-        busy = true;
+        // 요청 제한이 풀리기를 기다리던 이전 시세 확인은 여기서 그만둔다.
+        running?.Cancel();
+        var mine = checking = new RequestWait();
         try
         {
             var gameHandle = NativeMethods.GetForegroundWindow();
@@ -531,7 +539,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 return;
             }
 
-            await ShowPlanAsync(popup, plan, token);
+            await ShowPlanAsync(popup, plan, token, mine);
         }
         catch (OperationCanceledException)
         {
@@ -544,19 +552,27 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
         finally
         {
-            busy = false;
+            if (checking == mine)
+            {
+                checking = null;
+            }
         }
     }
+
+    /// <summary>
+    /// 시세 확인이 진행 중인지. 이미 보낸 검색은 끝나기를 기다리지만, 요청 제한 때문에 아직 보내지 않은 것은 새 시세 확인으로 바꿔도 된다.
+    /// </summary>
+    private bool IsBusy => checking is { Until: null };
 
     /// <summary>빌드 찾기의 "시세 보기". 게임에서 복사하지 않고 이름이나 옵션으로 시세를 찾는다. maxLevel은 찰 수 있는 레벨이다.</summary>
     public async Task ShowBuildPriceAsync(BuildPrice price, int? maxLevel)
     {
-        if (busy || service is null)
+        if (IsBusy || service is null)
         {
             return;
         }
 
-        busy = true;
+        var mine = checking = new RequestWait();
         try
         {
             var popup = ShowWindow(IntPtr.Zero);
@@ -580,7 +596,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 return;
             }
 
-            await ShowPlanAsync(popup, plan, token);
+            await ShowPlanAsync(popup, plan, token, mine);
         }
         catch (TradeApiException ex)
         {
@@ -597,12 +613,15 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
         finally
         {
-            busy = false;
+            if (checking == mine)
+            {
+                checking = null;
+            }
         }
     }
 
     /// <summary>검색 계획을 시세 창에 보여 주고, 바로 찾을지 Enter를 기다릴지 정한다.</summary>
-    private async Task ShowPlanAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token)
+    private async Task ShowPlanAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token, RequestWait wait)
     {
         if (service is null)
         {
@@ -621,7 +640,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
         else if (searchNow)
         {
-            await RunAsync(popup, plan, token, useCache: true);
+            await RunAsync(popup, plan, token, useCache: true, wait);
         }
         else
         {
@@ -630,7 +649,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
     }
 
-    private async Task RunAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token, bool useCache)
+    private async Task RunAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token, bool useCache, RequestWait wait)
     {
         if (service is null)
         {
@@ -638,7 +657,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
 
         UnregisterEnter();
-        popup.ShowSearching();
+        popup.ShowSearching(wait);
         try
         {
             if (plan.Mode == PriceCheckMode.Search)
@@ -648,7 +667,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             }
 
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var result = await service.RunAsync(plan, token, useCache);
+            var result = await service.RunAsync(plan, token, useCache, wait);
             Log.Write($"[검색] 완료 {watch.ElapsedMilliseconds}ms{(result.CachedAt is null ? "" : " (최근 결과 다시 씀)")}");
             popup.ShowResult(result);
         }
@@ -663,7 +682,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     {
         if (window is null || !window.IsLoaded)
         {
-            window = new PriceWindow();
+            window = new PriceWindow { Allowance = plan => api?.GetAllowance(plan.Mode == PriceCheckMode.Exchange) };
             window.CurrencyTableRequested += () => _ = OpenCurrencyTableAsync();
             window.SearchRequested += async (plan, useCache) =>
             {
@@ -676,7 +695,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 running = new CancellationTokenSource();
                 try
                 {
-                    await RunAsync(current, plan, running.Token, useCache);
+                    await RunAsync(current, plan, running.Token, useCache, new RequestWait());
                 }
                 catch (OperationCanceledException)
                 {

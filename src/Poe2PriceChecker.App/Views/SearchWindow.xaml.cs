@@ -27,6 +27,10 @@ public partial class SearchWindow : Window
         + "'반지'처럼 종류로 찾을 때는 옵션 조건과 필터를 함께 넣어 보세요. 이름을 비우고 필터만으로 찾을 수도 있습니다.";
 
     private readonly DispatcherTimer waitTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    /// <summary>조건 여러 개를 잇달아 고를 때마다 검색하지 않도록 잠깐 모았다가 한 번만 찾는다.</summary>
+    private readonly DispatcherTimer conditionTimer = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    private readonly DispatcherTimer allowanceTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly ObservableCollection<ListingRow> listings = [];
     private ItemSearchService? service;
     private ItemSearchIndex? index;
@@ -35,6 +39,8 @@ public partial class SearchWindow : Window
     private ItemSearchResult? result;
     private CancellationTokenSource? running;
     private DateTime searchStarted;
+    private RequestWait waiting = new();
+    private bool loadingMore;
 
     /// <summary>코드가 이름 칸을 채우는 동안에는 자동 완성을 띄우지 않는다.</summary>
     private bool settingText;
@@ -78,9 +84,14 @@ public partial class SearchWindow : Window
         Closed += (_, _) =>
         {
             waitTimer.Stop();
+            conditionTimer.Stop();
+            allowanceTimer.Stop();
             running?.Cancel();
         };
         waitTimer.Tick += (_, _) => EmptyText.Text = SearchingText();
+        conditionTimer.Tick += (_, _) => _ = SearchAsync(reuse: true);
+        allowanceTimer.Tick += (_, _) => UpdateAllowance();
+        allowanceTimer.Start();
     }
 
     /// <summary>서버나 리그가 바뀌었을 때도 부른다. 이전 결과는 지운다.</summary>
@@ -88,6 +99,7 @@ public partial class SearchWindow : Window
     {
         running?.Cancel();
         waitTimer.Stop();
+        conditionTimer.Stop();
         service = newService;
         league = leagueName;
         index = null;
@@ -212,7 +224,48 @@ public partial class SearchWindow : Window
     private void PickName(SearchTarget picked)
     {
         SetName(picked);
-        _ = SearchAsync();
+        _ = ShowPickedAsync(picked);
+    }
+
+    /// <summary>
+    /// 목록에서 고른 것이 시세표에 있으면 그 값을 먼저 보여 준다. 값만 궁금할 때 거래소 검색 횟수를 쓰지 않으려는 것이다.
+    /// 시세표에 없거나, 조건을 걸었거나, 방금 찾은 매물이 있으면 바로 매물을 보여 준다.
+    /// </summary>
+    private async Task ShowPickedAsync(SearchTarget picked)
+    {
+        if (service is not { } current || BuildQuery(picked) is not { } query)
+        {
+            return;
+        }
+
+        var instant = query.IsPlain && !current.CanReuse(query, league) ? await current.GetReferenceAsync(picked) : null;
+        if (target != picked || service != current)
+        {
+            return;
+        }
+
+        if (instant?.Reference is not { } reference)
+        {
+            await SearchAsync(reuse: true);
+            return;
+        }
+
+        StopSearch();
+        ShowMessage(string.Empty);
+        ReferenceTitle.Text = $"{picked.Text} · poe.ninja 시세";
+        ReferenceValue.Text = PriceWindow.ReferencePrice(reference, instant.ReferenceCurrencyName);
+        ReferenceDetail.Text = $"{PriceWindow.FormatAgo(reference.FetchedAt)} 받은 해외 서버 평균입니다. 거래소 검색 횟수는 쓰지 않았습니다."
+            + (picked.Kind == SearchTargetKind.Unique ? "\n옵션 수치에 따라 실제 매물 값은 꽤 다를 수 있습니다." : string.Empty);
+        ReferenceCard.Visibility = Visibility.Visible;
+    }
+
+    private void StopSearch()
+    {
+        running?.Cancel();
+        running = null;
+        waitTimer.Stop();
+        conditionTimer.Stop();
+        result = null;
     }
 
     private void SetName(SearchTarget picked)
@@ -364,19 +417,22 @@ public partial class SearchWindow : Window
         }
     }
 
-    /// <summary>고르는 조건(사는 방법, 정렬 등)은 바꾸면 바로 다시 찾는다.</summary>
+    /// <summary>고르는 조건(사는 방법, 정렬 등)은 바꾸면 바로 다시 찾는다. 여러 개를 고를 수 있으니 잠깐 기다렸다가 한 번만 찾는다.</summary>
     private void OnConditionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (IsLoaded && (result is not null || running is not null))
         {
-            _ = SearchAsync();
+            conditionTimer.Stop();
+            conditionTimer.Start();
         }
     }
 
     private void OnSearchClick(object sender, RoutedEventArgs e) => _ = SearchAsync();
 
-    private async Task SearchAsync()
+    /// <param name="reuse">보고 있는 것과 같은 검색이어도 받아 둔 결과를 쓸지. 버튼이나 Enter로 다시 찾으면 새로 찾는다.</param>
+    private async Task SearchAsync(bool reuse = false)
     {
+        conditionTimer.Stop();
         ClosePopups();
         if (service is not { } current || index is not { } names)
         {
@@ -402,6 +458,8 @@ public partial class SearchWindow : Window
 
         running?.Cancel();
         var cancel = running = new CancellationTokenSource();
+        var refresh = !reuse && result is { } shown && ItemSearchService.IsSame(shown.Query, query);
+        var wait = waiting = new RequestWait();
         result = null;
         SearchButton.Content = "검색";
         searchStarted = DateTime.Now;
@@ -410,7 +468,7 @@ public partial class SearchWindow : Window
         try
         {
             var watch = Stopwatch.StartNew();
-            var found = await current.SearchAsync(query, league, cancel.Token);
+            var found = await current.SearchAsync(query, league, cancel.Token, refresh, wait);
             Log.Write($"[거래소 검색] {query.Target.Kind} '{query.Target.Text}', {query.Method}, {query.Sort}, 옵션 묶음 {query.StatGroups.Count}개, 필터 {string.Join(", ", query.Filters.Where(value => value.Filter.Id != "account").Select(value => value.Summary))}: {found.Total}개 ({watch.ElapsedMilliseconds}ms)");
             if (!cancel.IsCancellationRequested)
             {
@@ -488,8 +546,23 @@ public partial class SearchWindow : Window
 
     private string SearchingText()
     {
+        if (waiting.LeftText(DateTimeOffset.UtcNow) is { } left)
+        {
+            return $"거래소에 막히지 않게 잠깐 기다리는 중입니다.\n{left} 뒤 자동으로 찾습니다.\n\n짧은 시간에 너무 많이 찾으면 거래소가 길게는 30분 동안 막습니다.";
+        }
+
         var seconds = (int)(DateTime.Now - searchStarted).TotalSeconds;
         return seconds < 3 ? "거래소에서 찾는 중..." : $"거래소에서 찾는 중... {seconds}초 지남\n거래소가 느리면 30초 넘게 걸릴 수 있습니다.";
+    }
+
+    private void UpdateAllowance()
+    {
+        AllowanceText.Text = service?.GetAllowance(target) is { } allowance ? PriceWindow.AllowanceLine(allowance) : string.Empty;
+        AllowanceText.Visibility = AllowanceText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (loadingMore)
+        {
+            MoreButton.Content = waiting.LeftText(DateTimeOffset.UtcNow) is { } left ? $"거래소에 막히지 않게 기다리는 중, {left} 뒤 자동으로 받습니다..." : "받는 중...";
+        }
     }
 
     // ---- 결과 ----
@@ -498,6 +571,7 @@ public partial class SearchWindow : Window
     {
         ResultHeader.Visibility = Visibility.Collapsed;
         ResultPanel.Visibility = Visibility.Collapsed;
+        ReferenceCard.Visibility = Visibility.Collapsed;
         EmptyText.Text = message;
         EmptyText.Visibility = Visibility.Visible;
     }
@@ -523,7 +597,11 @@ public partial class SearchWindow : Window
         };
         ResultDetail.Text = query.Target.Kind == SearchTargetKind.Exchange
             ? $"1개 값 기준으로 {order}."
-            : $"{order}. 화폐가 섞여 있으면 거래소가 환산한 순서입니다.";
+            : $"{order}. 화폐가 섞여 있으면 {(found.SortedHere ? "poe.ninja 환율로" : "거래소가")} 환산한 순서입니다.";
+        if (DateTimeOffset.UtcNow - found.FoundAt >= TimeSpan.FromMinutes(1))
+        {
+            ResultDetail.Text += $" {PriceWindow.FormatAgo(found.FoundAt)}에 받은 매물이며, '검색'을 누르면 새로 찾습니다.";
+        }
 
         ResultDetail.Visibility = found.Listings.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
@@ -577,9 +655,12 @@ public partial class SearchWindow : Window
 
         MoreButton.IsEnabled = false;
         MoreButton.Content = "받는 중...";
+        var wait = waiting = new RequestWait();
+        loadingMore = true;
         try
         {
-            await current.LoadMoreAsync(shown);
+            await current.LoadMoreAsync(shown, wait: wait);
+            loadingMore = false;
             if (result == shown)
             {
                 ShowResult(shown, keepPosition: true);
@@ -587,6 +668,7 @@ public partial class SearchWindow : Window
         }
         catch (Exception ex)
         {
+            loadingMore = false;
             Log.Write($"[거래소 검색] 더 보기 실패: {ex.Message}");
             if (result == shown)
             {

@@ -89,6 +89,64 @@ public sealed record ItemSearchQuery(SearchTarget Target)
     /// <summary>화폐 거래소(여러 개 묶음 거래)에 보낼지. 만나서 거래하는 방식이라 즉시 구입만 볼 때는 뺀다.</summary>
     public bool UsesExchange => Target.Kind == SearchTargetKind.Exchange && Method != BuyMethod.Instant;
 
+    /// <summary>값을 좁히는 조건이 하나도 없는지. 이때만 시세표 값이 찾는 것과 맞는다.</summary>
+    public bool IsPlain => (MinLevel ?? MaxLevel) is null && Corrupted is null && Quantity == 1 && StatGroups.All(group => group.Stats.Count == 0)
+        && Filters.All(filter => filter.IsEmpty);
+
+    /// <summary>받은 매물만 보고도 거를 수 있는 조건과 정렬을 other의 것으로 바꾼다. 나머지가 같은지 견줄 때 쓴다.</summary>
+    internal ItemSearchQuery Like(ItemSearchQuery other) => this with
+    {
+        Method = other.Method,
+        Sort = other.Sort,
+        Rarity = other.Rarity,
+        Corrupted = other.Corrupted,
+        MinLevel = other.MinLevel,
+        MaxLevel = other.MaxLevel,
+        Quantity = other.Quantity,
+    };
+
+    /// <summary>받은 매물만 보고도 거를 수 있는 조건이 모두 wider와 같거나 더 좁은지.</summary>
+    internal bool IsWithin(ItemSearchQuery wider)
+    {
+        // 접속한 리그와 접속하지 않은 판매자는 받은 매물만으로 가릴 수 없다.
+        var method = Method == wider.Method || (wider.Method == BuyMethod.All && Method is BuyMethod.Instant or BuyMethod.InPerson);
+        var rarity = Rarity == wider.Rarity || (wider.Rarity is null && Rarity is "normal" or "magic" or "rare" or "unique" or "nonunique");
+        var corrupted = Corrupted == wider.Corrupted || wider.Corrupted is null;
+        // 젬 레벨은 매물에서 따로 읽어 두지 않는다.
+        var level = Target.IsGem
+            ? MinLevel == wider.MinLevel && MaxLevel == wider.MaxLevel
+            : (wider.MinLevel is null || MinLevel >= wider.MinLevel) && (wider.MaxLevel is null || MaxLevel <= wider.MaxLevel);
+        return method && rarity && corrupted && level && Quantity >= wider.Quantity;
+    }
+
+    /// <summary>받아 둔 매물이 이 검색에도 맞는지. IsWithin이 참인 검색의 매물에만 뜻이 있다.</summary>
+    internal bool Accepts(MarketListing listing)
+    {
+        var method = Method switch
+        {
+            BuyMethod.Instant => listing.Venue == MarketVenue.Instant,
+            BuyMethod.InPerson => listing.Venue != MarketVenue.Instant,
+            _ => true,
+        };
+        if (!method || (listing.Venue == MarketVenue.Bulk && listing.Stock is { } stock && stock < Quantity))
+        {
+            return false;
+        }
+
+        if (Target.HasRarity && Rarity is not null
+            && (Rarity == "nonunique" ? listing.Rarity is null or "Unique" : !string.Equals(listing.Rarity, Rarity, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        if (Target.CanBeCorrupted && Corrupted is { } corrupted && listing.Corrupted != corrupted)
+        {
+            return false;
+        }
+
+        return !Target.HasMods || Target.IsGem || ((MinLevel is null || listing.ItemLevel >= MinLevel) && (MaxLevel is null || listing.ItemLevel <= MaxLevel));
+    }
+
     /// <summary>아이템 거래소(trade2/search) 요청 본문.</summary>
     public JsonObject BuildSearch()
     {

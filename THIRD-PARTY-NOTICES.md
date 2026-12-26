@@ -83,6 +83,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 - 패시브 트리의 칸 위치와 이음줄(`data/passive-tree.json`)은 Grinding Gear Games가 만든 게임 자료다. [PathOfBuilding-PoE2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)(MIT, Copyright (c) 2016 David Gowor)가 정리한 1.0.0 트리에서 칸 번호, 위치, 종류, 이음줄만 옮겼다. MIT 허가 조건은 위 Sidekick 절에 적힌 것과 같다.
 - 칸의 이름과 효과(`data/passive-text.json`)도 게임 자료다. 영어는 같은 트리에서, 한국어 문구는 [PoE2DB](https://poe2db.tw/kr/)의 한국어 페이지에서 옮겼다(사이트 내용은 CC BY-NC-SA 3.0).
+- 고유 아이템의 한글과 영어 이름(`data/unique-names.json`)도 게임 자료이고, [RePoE](https://repoe-fork.github.io/poe2/)가 게임 파일에서 뽑은 목록과 PoE2DB에서 옮겼다.
 - 전직 트리(`data/ascendancy-tree.json`)의 칸 위치, 이음줄, 이름, 효과도 게임 자료이고, PoE2DB의 1.0 트리 자료에서 옮겼다.
 - 퀘스트 보상(1~4막)과 고유 아이템 효과도 같은 프로젝트의 자료와 대조했다.
 - 빌드 내용(`data/builds.json`)은 이 저장소에 올리지 않는다. 내용은 각 빌드의 `guides`에 적힌 공개 가이드를 읽고 새로 정리한 것이다. 원문 문장은 옮기지 않았고, 창의 "도움말" 탭에서 원문을 열 수 있다.

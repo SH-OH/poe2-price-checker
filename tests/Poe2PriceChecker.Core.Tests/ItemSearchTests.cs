@@ -375,9 +375,117 @@ public sealed class ItemSearchTests : IDisposable
         Assert.Equal(2, calls);
 
         calls = 0;
-        seconds = 60;
+        seconds = 1800;
+        query = query with { Sort = SearchSort.Newest, Method = BuyMethod.IncludeOffline };
         await Assert.ThrowsAsync<RateLimitedException>(() => service.SearchAsync(query, "Standard"));
         Assert.Equal(1, calls);
+    }
+
+    private const string ThreeBelts = """
+        {"result":[
+          {"id":"a","listing":{"indexed":"2026-12-20T10:00:00Z","price":{"type":"~b/o","amount":1,"currency":"exalted"},"fee":10,"account":{"name":"a","online":null}},
+           "item":{"typeLine":"허리띠","rarity":"Rare","ilvl":80,"corrupted":true}},
+          {"id":"b","listing":{"indexed":"2026-12-22T10:00:00Z","price":{"type":"~b/o","amount":2,"currency":"chaos"},"account":{"name":"b","online":{"league":"Standard"}}},
+           "item":{"typeLine":"허리띠","rarity":"Magic","ilvl":60}},
+          {"id":"c","listing":{"indexed":"2026-12-21T10:00:00Z","price":{"type":"~b/o","amount":1,"currency":"divine"},"fee":10,"account":{"name":"c","online":null}},
+           "item":{"typeLine":"허리띠","rarity":"Rare","ilvl":82}}
+        ]}
+        """;
+
+    private async Task<NinjaPriceClient> RatesAsync(TimeProvider clock)
+    {
+        var ninja = new NinjaPriceClient("test", cacheRoot, new FakeHandler().On(HttpMethod.Get, "type=Currency", NinjaJson), clock, periodicRefresh: false);
+        ninja.Use("Standard");
+        await ninja.RefreshAsync(CancellationToken.None);
+        return ninja;
+    }
+
+    /// <summary>찾은 매물을 모두 받았으면 정렬하거나 좁히는 데 거래소를 다시 쓰지 않는다.</summary>
+    [Fact]
+    public async Task SortingAndNarrowingReuseCompleteResults()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero));
+        using var ninja = await RatesAsync(clock);
+        var handler = Routes().On(HttpMethod.Post, "search/", """{"id":"Q1","result":["a","b","c"],"total":3}""").On(HttpMethod.Get, "fetch/", ThreeBelts);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler, FastLimiter(), clock);
+        var service = new ItemSearchService(api, new TradeDataStore(api, cacheRoot), ninja, clock: clock);
+        var query = new ItemSearchQuery(Pick("반지"));
+        int Searches() => handler.Requests.Count(request => request.Method == HttpMethod.Post);
+        async Task<string> Sellers(ItemSearchQuery wanted) => string.Concat((await service.SearchAsync(wanted, "Standard")).Listings.Select(listing => listing.Seller));
+
+        Assert.False(service.CanReuse(query, "Standard"));
+        Assert.Equal("abc", await Sellers(query));
+        Assert.Equal("abc", await Sellers(query));
+        Assert.Equal("cba", await Sellers(query with { Sort = SearchSort.PriceDescending }));
+        Assert.Equal("bca", await Sellers(query with { Sort = SearchSort.Newest }));
+        Assert.Equal("ac", await Sellers(query with { Method = BuyMethod.Instant }));
+        Assert.Equal("b", await Sellers(query with { Method = BuyMethod.InPerson }));
+        Assert.Equal("c", await Sellers(query with { Rarity = "rare", Corrupted = false }));
+        Assert.Equal("ab", await Sellers(query with { MaxLevel = 80 }));
+        Assert.Equal("ac", await Sellers(query with { MinLevel = 80 }));
+        // 좁힌 결과를 다시 정렬해도 된다.
+        Assert.Equal("ca", await Sellers(query with { MinLevel = 80, Sort = SearchSort.PriceDescending }));
+        Assert.Equal(1, Searches());
+        var narrowed = await service.SearchAsync(query with { MinLevel = 80, Sort = SearchSort.PriceDescending }, "Standard");
+        Assert.Equal((2, true, clock.GetUtcNow()), (narrowed.Total, narrowed.SortedHere, narrowed.FoundAt));
+
+        // 매물만 보고 알 수 없는 조건, 다른 리그는 새로 찾는다.
+        await Sellers(query with { Method = BuyMethod.IncludeOffline });
+        await Sellers(query with { StatGroups = [new StatGroup(StatGroupKind.And, [new StatCondition("explicit.stat_3299347043", 50)])] });
+        await service.SearchAsync(query, "Hardcore");
+        Assert.Equal(4, Searches());
+
+        // 새로 찾아 달라고 하면 새로 찾는다. 다만 연달아 눌러도 10초에 한 번이다.
+        await service.SearchAsync(query, "Standard", refresh: true);
+        Assert.Equal(4, Searches());
+        clock.Advance(TimeSpan.FromSeconds(11));
+        await service.SearchAsync(query, "Standard", refresh: true);
+        Assert.Equal(5, Searches());
+
+        // 5분이 지나면 다시 찾는다.
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await Sellers(query with { Sort = SearchSort.Newest });
+        Assert.Equal(6, Searches());
+    }
+
+    /// <summary>싼 것 몇 개만 받은 결과를 비싼 순으로 뒤집으면 틀린 답이 된다. 이때는 새로 찾는다.</summary>
+    [Fact]
+    public async Task PartialResultsAreNotResorted()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero));
+        using var ninja = await RatesAsync(clock);
+        var handler = Routes().On(HttpMethod.Post, "search/", """{"id":"Q1","result":["a","b","c"],"total":4}""").On(HttpMethod.Get, "fetch/", ThreeBelts);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler, FastLimiter(), clock);
+        var service = new ItemSearchService(api, new TradeDataStore(api, cacheRoot), ninja, clock: clock);
+        var query = new ItemSearchQuery(Pick("반지"));
+
+        await service.SearchAsync(query, "Standard");
+        Assert.True(service.CanReuse(query, "Standard"));
+        Assert.False(service.CanReuse(query with { Sort = SearchSort.PriceDescending }, "Standard"));
+        Assert.False(service.CanReuse(query with { Corrupted = true }, "Standard"));
+
+        // 화폐를 견줄 환율이 없으면 다시 정렬하지 않는다.
+        var blind = new ItemSearchService(api, new TradeDataStore(api, cacheRoot), clock: clock);
+        await blind.SearchAsync(query, "Standard");
+        Assert.False(blind.CanReuse(query with { Sort = SearchSort.PriceDescending }, "Standard"));
+    }
+
+    [Fact]
+    public async Task ReferencePricesComeFromTheTableWithoutTradeRequests()
+    {
+        using var ninja = await RatesAsync(TimeProvider.System);
+        var handler = Routes();
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler);
+        var service = new ItemSearchService(api, new TradeDataStore(api, cacheRoot), ninja);
+
+        var chaos = await service.GetReferenceAsync(Pick("카오스 오브"));
+        Assert.Equal((13.6, "엑잘티드 오브"), (Math.Round(chaos!.Reference!.Value, 3), chaos.ReferenceCurrencyName));
+        Assert.Null(await service.GetReferenceAsync(Pick("헤드헌터")));
+        Assert.Null(await service.GetReferenceAsync(Pick("반지")));
+        Assert.DoesNotContain(handler.Requests, request => request.Method == HttpMethod.Post);
+
+        Assert.True(new ItemSearchQuery(Pick("헤드헌터")) { Sort = SearchSort.Newest }.IsPlain);
+        Assert.False(new ItemSearchQuery(Pick("헤드헌터")) { Corrupted = true }.IsPlain);
     }
 
     private static RateLimiter FastLimiter() => new(new Dictionary<string, IReadOnlyList<RateLimitRule>>

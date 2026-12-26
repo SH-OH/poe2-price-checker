@@ -102,7 +102,7 @@ public sealed class PriceCheckService(
     public async Task<InstantPrice> GetInstantAsync(PriceCheckPlan plan, CancellationToken cancellationToken = default)
     {
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
-        var reference = FindReference(plan);
+        var reference = FindReference(plan, catalog);
         return new InstantPrice(
             reference,
             reference is null ? null : catalog.CurrencyName(reference.CurrencyId),
@@ -112,7 +112,7 @@ public sealed class PriceCheckService(
     /// <summary>
     /// 거래소에서 시세를 찾는다. useCache가 true면 5분 안의 같은 검색 결과를 먼저 쓴다.
     /// </summary>
-    public async Task<PriceCheckResult> RunAsync(PriceCheckPlan plan, CancellationToken cancellationToken = default, bool useCache = true)
+    public async Task<PriceCheckResult> RunAsync(PriceCheckPlan plan, CancellationToken cancellationToken = default, bool useCache = true, RequestWait? wait = null)
     {
         var key = CacheKey(plan);
         if (useCache && TryGetCached(key) is { } cached)
@@ -121,12 +121,12 @@ public sealed class PriceCheckService(
         }
 
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
-        var reference = FindReference(plan);
+        var reference = FindReference(plan, catalog);
 
         PriceCheckResult result;
         if (plan.Mode == PriceCheckMode.Exchange)
         {
-            var response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken);
+            var response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken, wait);
             var listings = ExchangeListings(response, catalog, ListingsToShow);
             if (kakaoPrices is not null && api.Server.Server == GameServer.Kakao
                 && plan.ExchangeWant is { } want && kakaoPrices.Estimate(listings) is { } estimate)
@@ -144,8 +144,8 @@ public sealed class PriceCheckService(
         }
         else
         {
-            var response = await api.SearchAsync(plan.League, TradeQueryBuilder.BuildSearch(plan), cancellationToken);
-            var fetched = await api.FetchAsync(response.Id, response.Result.Take(ListingsToShow).ToList(), cancellationToken);
+            var response = await api.SearchAsync(plan.League, TradeQueryBuilder.BuildSearch(plan), cancellationToken, wait);
+            var fetched = await api.FetchAsync(response.Id, response.Result.Take(ListingsToShow).ToList(), cancellationToken, wait);
             var listings = fetched
                 .Where(item => item.Listing?.Price is not null)
                 .Select(item => new PriceListing(
@@ -226,10 +226,10 @@ public sealed class PriceCheckService(
     public async Task<string> CurrencyNameAsync(string currencyId, CancellationToken cancellationToken = default) =>
         (await store.GetCatalogAsync(cancellationToken: cancellationToken)).CurrencyName(currencyId);
 
-    /// <summary>시세표에서 이 아이템의 가격을 찾는다. 해외 서버의 화폐류, 고유 아이템만 있다.</summary>
-    public NinjaReference? FindReference(PriceCheckPlan plan)
+    /// <summary>시세표에서 이 아이템의 가격을 찾는다. 화폐류와 고유 아이템만 있다.</summary>
+    private NinjaReference? FindReference(PriceCheckPlan plan, TradeCatalog catalog)
     {
-        if (ninja is null || !api.Server.HasPoeNinja)
+        if (ninja is null)
         {
             return null;
         }
@@ -240,7 +240,7 @@ public sealed class PriceCheckService(
         }
 
         return plan.Item.Rarity == ItemRarity.Unique && plan.Name is not null && !plan.Item.Unidentified
-            ? ninja.FindUnique(plan.Name, plan.Category)
+            ? ninja.FindUnique(plan.Name, plan.Category ?? catalog.FindUnique(plan.Name)?.Category)
             : null;
     }
 

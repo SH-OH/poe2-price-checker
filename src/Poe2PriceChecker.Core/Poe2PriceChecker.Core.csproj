@@ -12,6 +12,8 @@
     <EmbeddedResource Include="..\..\data\ascendancy-tree.json" LogicalName="Poe2PriceChecker.ascendancy-tree.json" />
     <EmbeddedResource Include="..\..\data\atlas-tree.json" LogicalName="Poe2PriceChecker.atlas-tree.json" />
     <EmbeddedResource Include="..\..\data\passive-text.json" LogicalName="Poe2PriceChecker.passive-text.json" />
+    <!-- 고유 아이템 한글 이름 → 영어 이름 -->
+    <EmbeddedResource Include="..\..\data\unique-names.json" LogicalName="Poe2PriceChecker.unique-names.json" />
   </ItemGroup>
 
   <ItemGroup>

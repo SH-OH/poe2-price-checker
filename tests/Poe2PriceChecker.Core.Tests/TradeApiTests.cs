@@ -105,6 +105,82 @@ public sealed class TradeApiTests : IDisposable
         Assert.Single(handler.Requests);
     }
 
+    /// <summary>한도에 닿으면 넘기지 않고 기다렸다가 저절로 이어서 찾는다.</summary>
+    [Fact]
+    public async Task WaitsForAFreePlaceInsteadOfExceedingTheLimit()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero));
+        var sent = new List<DateTimeOffset>();
+        var handler = new FakeHandler().On(HttpMethod.Post, "search/", """{"id":"Q","result":[],"total":0}""", HttpStatusCode.OK, response =>
+        {
+            sent.Add(clock.GetUtcNow());
+            int Count(int seconds) => sent.Count(at => at > clock.GetUtcNow().AddSeconds(-seconds));
+            Assert.True(Count(10) <= 5 && Count(60) <= 15 && Count(300) <= 30);
+            response.Headers.Add("X-Rate-Limit-Rules", "Ip");
+            response.Headers.Add("X-Rate-Limit-Ip", "5:10:60,15:60:300,30:300:1800");
+            response.Headers.Add("X-Rate-Limit-Ip-State", $"{Count(10)}:10:0,{Count(60)}:60:0,{Count(300)}:300:0");
+        });
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler, clock: clock);
+
+        for (var i = 0; i < 70; i++)
+        {
+            var wait = new RequestWait();
+            await api.SearchAsync("Standard", new JsonObject(), wait: wait);
+            Assert.Null(wait.Until);
+        }
+
+        Assert.Equal(70, sent.Count);
+        Assert.All(clock.Waits, wait => Assert.True(wait < RequestWait.Max));
+        // 5분에 28번씩이면 70번은 10분 남짓이다. 필요 없이 오래 끌지 않는다.
+        Assert.InRange(sent[^1] - sent[0], TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(12));
+    }
+
+    /// <summary>브라우저에서 함께 써서 막혔으면 풀린 뒤 한 번만 다시 보내고, 30분짜리면 바로 알린다.</summary>
+    [Fact]
+    public async Task RetriesOnceAfterAShortBlockButReportsALongOne()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero));
+        var seconds = 60;
+        var blocked = 1;
+        var handler = new FakeHandler().On(HttpMethod.Post, "search/", """{"id":"Q","result":[],"total":0}""", HttpStatusCode.OK, response =>
+        {
+            if (blocked-- > 0)
+            {
+                response.StatusCode = HttpStatusCode.TooManyRequests;
+                response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
+            }
+        });
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler, clock: clock);
+        await api.SearchAsync("Standard", new JsonObject(), wait: new RequestWait());
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Contains(clock.Waits, wait => wait >= TimeSpan.FromSeconds(60));
+
+        blocked = 1;
+        seconds = 1800;
+        var error = await Assert.ThrowsAsync<RateLimitedException>(() => api.SearchAsync("Standard", new JsonObject(), wait: new RequestWait()));
+        Assert.Contains("30분", error.Message);
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task WaitingSearchCanBeCancelledWithoutSending()
+    {
+        var handler = new FakeHandler().On(HttpMethod.Post, "search/", """{"id":"Q","result":[],"total":0}""");
+        var limiter = TradeApiClient.CreateLimiter();
+        limiter.Block("search", TimeSpan.FromMinutes(4), DateTimeOffset.UtcNow);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler, limiter);
+        using var cancel = new CancellationTokenSource();
+        var wait = new RequestWait();
+
+        var search = api.SearchAsync("Standard", new JsonObject(), cancel.Token, wait);
+        Assert.Equal("3분 5초", wait.LeftText(wait.Until!.Value.AddSeconds(-185)));
+        Assert.Equal("5초", wait.LeftText(wait.Until!.Value.AddSeconds(-5)));
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => search);
+        Assert.Null(wait.Until);
+        Assert.Empty(handler.Requests);
+    }
+
     [Fact]
     public async Task ErrorMessageFromTradeSiteIsShown()
     {

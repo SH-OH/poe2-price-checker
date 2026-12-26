@@ -160,10 +160,13 @@ public sealed class PriceSpeedTests : IDisposable
         using var restarted = new NinjaPriceClient("test", cacheRoot, second, clock, periodicRefresh: false);
         restarted.Use("Standard");
 
+        // 엑잘티드와 디바인은 서로로 값을 매긴다.
         var exalted = restarted.FindExchange("exalted");
         Assert.NotNull(exalted);
-        Assert.Equal(1, exalted.Value, 6);
-        Assert.Equal("exalted", exalted.CurrencyId);
+        Assert.Equal(1 / 250.0, exalted.Value, 6);
+        Assert.Equal("divine", exalted.CurrencyId);
+        Assert.Equal((250, "exalted"), (restarted.FindExchange("divine")!.Value, restarted.FindExchange("divine")!.CurrencyId));
+        Assert.Equal((0.1, "exalted"), (Math.Round(restarted.FindExchange("alch")!.Value, 6), restarted.FindExchange("alch")!.CurrencyId));
         Assert.Empty(second.Requests);
     }
 
@@ -244,7 +247,7 @@ public sealed class PriceSpeedTests : IDisposable
         Assert.False(PriceCheckService.ShouldSearchImmediately(rare, none, autoSearchRareAndMagic: false));
         Assert.True(PriceCheckService.ShouldSearchImmediately(rare, none, autoSearchRareAndMagic: true));
 
-        // 카카오 서버에는 시세표가 없어서 고유 아이템과 화폐는 바로 검색한다.
+        // 시세표에 없으면 고유 아이템과 화폐는 바로 검색한다.
         Assert.True(PriceCheckService.ShouldSearchImmediately(unique, await service.GetInstantAsync(unique), false));
         Assert.True(PriceCheckService.ShouldSearchImmediately(currency, await service.GetInstantAsync(currency), false));
     }
@@ -268,10 +271,46 @@ public sealed class PriceSpeedTests : IDisposable
 
         var currency = await service.PlanAsync(TestData.EnglishCurrency, new PriceCheckOptions("Standard"));
         var currencyInstant = await service.GetInstantAsync(currency);
-        Assert.Equal("Exalted Orb", currencyInstant.ReferenceCurrencyName);
+        Assert.Equal("Divine Orb", currencyInstant.ReferenceCurrencyName);
         Assert.False(PriceCheckService.ShouldSearchImmediately(currency, currencyInstant, false));
 
         Assert.DoesNotContain(trade.Requests, request => request.Method == HttpMethod.Post);
+    }
+
+    /// <summary>카카오 거래소의 한글 이름으로도 시세표를 찾아, 거래소 검색 없이 먼저 보여 준다.</summary>
+    [Fact]
+    public async Task KakaoUniqueAndCurrencyAlsoShowPriceTableWithoutSearching()
+    {
+        using var ninja = new NinjaPriceClient("test", cacheRoot, NinjaRoutes(), clock, periodicRefresh: false);
+        ninja.Use("Standard");
+        await ninja.RefreshAsync(CancellationToken.None);
+        var trade = TradeRoutes(korean: true);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", trade, clock: clock);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot, clock), ninja, clock);
+
+        var unique = await service.PlanAsync(TestData.KoreanUniqueBelt, new PriceCheckOptions("Standard"));
+        var instant = await service.GetInstantAsync(unique);
+        Assert.Equal(55, instant.Reference!.Value);
+        Assert.Equal("신성한 오브", instant.ReferenceCurrencyName);
+        Assert.False(PriceCheckService.ShouldSearchImmediately(unique, instant, false));
+
+        var currency = await service.GetInstantAsync(await service.PlanAsync(TestData.KoreanCurrency, new PriceCheckOptions("Standard")));
+        Assert.NotNull(currency.Reference);
+        Assert.DoesNotContain(trade.Requests, request => request.Method == HttpMethod.Post);
+
+        // 빌드 찾기의 "시세 보기"는 아이템 분류를 모르지만 거래소 자료의 분류로 찾는다.
+        var build = await service.PlanForAsync(
+            new Builds.BuildPrice("벨트", new Builds.BuildItem(unique.Name!, "Headhunter")), null, new PriceCheckOptions("Standard"));
+        Assert.Equal(55, (await service.GetInstantAsync(build!)).Reference!.Value);
+    }
+
+    [Fact]
+    public void UniqueNamesTranslateKoreanAndLeaveOthersAlone()
+    {
+        Assert.Equal("Headhunter", UniqueNames.English("헤드헌터"));
+        Assert.Equal("Clear Skies", UniqueNames.English("맑은 하늘"));
+        Assert.Equal("Headhunter", UniqueNames.English("Headhunter"));
+        Assert.Equal("새 아이템", UniqueNames.English("새 아이템"));
     }
 
     public void Dispose()
@@ -291,4 +330,18 @@ internal sealed class ManualClock(DateTimeOffset start) : TimeProvider
     public override DateTimeOffset GetUtcNow() => now;
 
     public void Advance(TimeSpan by) => now += by;
+
+    /// <summary>기다리는 코드는 진짜로 기다리지 않고, 그만큼 시계를 돌려 바로 깨운다.</summary>
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+        TimeProvider.System.CreateTimer(
+            _ =>
+            {
+                Waits.Add(dueTime);
+                now += dueTime;
+                callback(state);
+            },
+            null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+
+    /// <summary>기다린 시간들.</summary>
+    public List<TimeSpan> Waits { get; } = [];
 }
