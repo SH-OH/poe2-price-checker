@@ -1,3 +1,4 @@
+using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Trade;
 
@@ -85,6 +86,55 @@ public static class PriceCheckPlanner
             UnmatchedMods = unmatched,
             // 옵션이 있는 장비는 같은 종류 전체에서 비교하는 편이 시세에 가깝다.
             UseBaseType = baseType is not null && (category is null || stats.Count == 0),
+        };
+    }
+
+    /// <summary>
+    /// 빌드 찾기의 "시세 보기" 계획. 아이템을 복사하지 않고 이름이나 아이템 종류로 찾는다.
+    /// 이름은 고유 아이템, 화폐류, 베이스 유형 순서로 찾아보고, 거래소 데이터에 없으면 null을 돌려준다.
+    /// maxLevel은 찰 수 있는 레벨이다.
+    /// </summary>
+    public static PriceCheckPlan? CreateFor(BuildPrice price, int? maxLevel, TradeCatalog catalog, ClientStrings strings, GameLanguage language, PriceCheckOptions options)
+    {
+        var name = price.Item?.NameFor(language);
+        if (name is not null)
+        {
+            if (catalog.FindUnique(name) is { } unique)
+            {
+                return Create(new ParsedItem { Language = language, RawText = string.Empty, Rarity = ItemRarity.Unique, Name = unique.Name, TypeLine = unique.Type }, catalog, strings, options);
+            }
+
+            if (catalog.FindExchangeItem(name) is not null)
+            {
+                return Create(new ParsedItem { Language = language, RawText = string.Empty, Rarity = ItemRarity.Currency, TypeLine = name }, catalog, strings, options);
+            }
+
+            if (!catalog.IsBaseType(name))
+            {
+                return null;
+            }
+        }
+
+        return new PriceCheckPlan
+        {
+            Item = new ParsedItem { Language = language, RawText = string.Empty, Rarity = ItemRarity.Unknown, TypeLine = name ?? price.Label.Split(" (")[0] },
+            Mode = PriceCheckMode.Search,
+            League = options.League,
+            Status = options.Status,
+            BaseType = name,
+            Category = price.Category,
+            RarityOption = "nonunique",
+            UseBaseType = name is not null,
+            MinWearLevel = price.MinLevel,
+            MaxWearLevel = maxLevel,
+            UseWearLevel = (price.MinLevel ?? maxLevel) is not null,
+            Stats = (price.Stats ?? []).Select(stat => new StatFilter
+            {
+                Match = new StatMatch(new ItemModLine(stat.Text, ModKind.Explicit), new StatDefinition(stat.Ids[0], stat.Ids[0].Split('.')[0], stat.Text), []),
+                Others = stat.Ids.Skip(1).ToList(),
+                Enabled = !stat.Off,
+                Min = stat.Min,
+            }).ToList(),
         };
     }
 

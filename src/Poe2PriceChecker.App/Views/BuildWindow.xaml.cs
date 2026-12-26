@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Poe2PriceChecker.Core.Builds;
@@ -32,13 +33,14 @@ public partial class BuildWindow : Window
         Gear,
         Quest,
         Endgame,
+        Atlas,
         Help,
     }
 
     private static readonly (Tab Tab, string Name)[] Tabs =
     [
         (Tab.Start, "시작하기"), (Tab.Todo, "할 일"), (Tab.Skill, "스킬"), (Tab.Passive, "패시브"),
-        (Tab.Gear, "장비"), (Tab.Quest, "퀘스트 보상"), (Tab.Endgame, "엔드게임"), (Tab.Help, "도움말"),
+        (Tab.Gear, "장비"), (Tab.Quest, "퀘스트 보상"), (Tab.Endgame, "엔드게임"), (Tab.Atlas, "아틀라스"), (Tab.Help, "도움말"),
     ];
 
     private readonly BuildCatalogClient client;
@@ -93,8 +95,8 @@ public partial class BuildWindow : Window
     /// <summary>접은 구역이 바뀌었을 때.</summary>
     public event Action<List<string>>? FoldedChanged;
 
-    /// <summary>"시세 보기"를 눌렀을 때.</summary>
-    public event Action<BuildItem>? PriceRequested;
+    /// <summary>"시세 보기"를 눌렀을 때. 두 번째 값은 찰 수 있는 레벨이고, 레벨과 상관없으면 null이다.</summary>
+    public event Action<BuildPrice, int?>? PriceRequested;
 
     private BuildCatalog Catalog => client.Current;
 
@@ -230,6 +232,7 @@ public partial class BuildWindow : Window
         GuideList.ItemsSource = Catalog.CurrentGuides(shown).Select(guide => new GuideRow(guide)).ToList();
         SourceNoteText.Text = shown.SourceNote ?? string.Empty;
         ShowStage(shown);
+        ShowAtlas();
         ShowTab();
         Scroll.ScrollToTop();
     }
@@ -247,6 +250,7 @@ public partial class BuildWindow : Window
         GearPanel.Visibility = Shown(Tab.Gear);
         QuestPanel.Visibility = Shown(Tab.Quest);
         EndgamePanel.Visibility = Shown(Tab.Endgame);
+        AtlasPanel.Visibility = Shown(Tab.Atlas);
         HelpPanel.Visibility = Shown(Tab.Help);
         StageList.Visibility = tab is Tab.Todo or Tab.Skill or Tab.Passive or Tab.Gear ? Visibility.Visible : Visibility.Collapsed;
 
@@ -348,6 +352,7 @@ public partial class BuildWindow : Window
             Tab.Gear => GearPanel,
             Tab.Quest => QuestPanel,
             Tab.Endgame => EndgamePanel,
+            Tab.Atlas => AtlasPanel,
             _ => HelpPanel,
         };
         foreach (var section in Sections(panel))
@@ -355,7 +360,7 @@ public partial class BuildWindow : Window
             section.IsExpanded = true;
         }
 
-        foreach (var row in new[] { PassiveList, QuestList }.Where(panel.IsAncestorOf).SelectMany(list => list.ItemsSource.OfType<FoldRow>()))
+        foreach (var row in new[] { PassiveList, QuestList, AtlasPhaseList }.Where(panel.IsAncestorOf).SelectMany(list => list.ItemsSource.OfType<FoldRow>()))
         {
             row.Open = true;
         }
@@ -375,7 +380,7 @@ public partial class BuildWindow : Window
         RequirementChange.Content = mark;
         RequirementBefore.Text = mark?.Before ?? string.Empty;
         NeedList.ItemsSource = (start.Needs ?? [])
-            .Select(need => new NoteRow(need.Name, need.Detail, null, MarkOf(BuildSection.Start, need.Name), need.Item))
+            .Select(need => new NoteRow(need.Name, need.Detail, null, MarkOf(BuildSection.Start, need.Name)) { Prices = PricesOf(need.Prices, need.Item) })
             .ToList();
         StartStepList.ItemsSource = start.Steps.Select(step => Note(BuildSection.Start, step.Name, step)).ToList();
         AscendancyHeading.Text = $"{shown.Ascendancy} 전직에서 찍을 순서";
@@ -411,7 +416,7 @@ public partial class BuildWindow : Window
             : rows.All(row => row.State == AscendancyState.Later) ? $"아직 찍을 것이 없어요. 첫 전직은 레벨 {rows[0].From}쯤이에요. "
             : "이번 구간에는 새로 찍을 것이 없어요. ")
             + "전직 시험을 하나 깰 때마다 2포인트를 받고, 게임에서는 패시브 창 한가운데의 그림에서 찍어요.";
-        AscendancyMap.ShowAscendancy(tree, shown.Ascendancy, rows.Select(row => new PassiveMark(row.Nodes, $"{row.Number} {row.Ko}", row.State, $"{row.Number} {row.When}")).ToList());
+        AscendancyMap.ShowMarks(tree, shown.Ascendancy, rows.Select(row => new PassiveMark(row.Nodes, $"{row.Number} {row.Ko}", row.State, $"{row.Number} {row.When}")).ToList());
         AscendancyStepList.ItemsSource = rows;
     }
 
@@ -572,6 +577,7 @@ public partial class BuildWindow : Window
         var before = shown.StageIndexFor(current.Level);
         current.Level = Math.Clamp(current.Level + by, 1, 100);
         StepperText.Text = current.Level.ToString();
+        ShowAtlasLevel();
         if (shown.StageIndexFor(current.Level) != before)
         {
             stageIndex = shown.StageIndexFor(current.Level);
@@ -793,11 +799,48 @@ public partial class BuildWindow : Window
 
     private void OnPriceClick(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is IPriced { Item: { } item })
+        if (sender is not FrameworkElement { DataContext: IPricedRow { Prices: { Count: > 0 } prices } } button)
         {
-            PriceRequested?.Invoke(item);
+            return;
+        }
+
+        if (prices.Count == 1)
+        {
+            RequestPrice(prices[0]);
+            return;
+        }
+
+        var menu = new ContextMenu
+        {
+            Style = (Style)FindResource("PriceMenu"),
+            ItemsSource = prices.Select(price => new PriceChoice(price)).ToList(),
+            PlacementTarget = button,
+            Placement = PlacementMode.Bottom,
+        };
+        menu.AddHandler(MenuItem.ClickEvent, new RoutedEventHandler((_, args) =>
+        {
+            if (args.OriginalSource is MenuItem { DataContext: PriceChoice choice })
+            {
+                RequestPrice(choice.Price);
+            }
+        }));
+        menu.IsOpen = true;
+    }
+
+    /// <summary>보고 있는 구간과 내 레벨에 찰 수 있는 것만 찾게 한다.</summary>
+    private void RequestPrice(BuildPrice price)
+    {
+        if (build is { } shown && character is { } current)
+        {
+            // 준비물은 구간과 상관없이 시작하기 탭에 있어서 내 레벨만 본다.
+            var stage = shown.Stages[tab == Tab.Start ? shown.StageIndexFor(current.Level) : stageIndex];
+            PriceRequested?.Invoke(price, price.MaxLevelFor(current.Level, stage));
         }
     }
+
+    /// <summary>찾을 것의 목록. 목록이 없는 예전 가이드에서는 고유 아이템 하나만 찾는다.</summary>
+    private static IReadOnlyList<BuildPrice> PricesOf(IReadOnlyList<BuildPrice>? prices, BuildItem? item) =>
+        prices ?? (item is null ? [] : [new BuildPrice(item.Ko, item)]);
 
     private void OnGuideClick(object sender, RoutedEventArgs e)
     {
@@ -891,9 +934,33 @@ public partial class BuildWindow : Window
 
     // ───────────────────────── 화면에 묶는 줄 ─────────────────────────
 
-    private interface IPriced
+    /// <summary>"시세 보기"가 붙는 줄.</summary>
+    private interface IPricedRow
     {
-        BuildItem? Item { get; }
+        IReadOnlyList<BuildPrice> Prices { get; }
+    }
+
+    /// <summary>"시세 보기"를 눌렀을 때 뜨는 목록의 한 줄.</summary>
+    private sealed class PriceChoice(BuildPrice price)
+    {
+        public BuildPrice Price { get; } = price;
+        public string Label { get; } = price.Label;
+        public string Detail { get; } = DetailOf(price);
+
+        public static Visibility VisibilityOf(IReadOnlyList<BuildPrice> prices) => prices.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        public static string TipOf(IReadOnlyList<BuildPrice> prices) => prices.Count switch
+        {
+            0 => string.Empty,
+            1 => $"거래소에서 {prices[0].Label}의 시세를 찾아요. {DetailOf(prices[0])}",
+            _ => $"거래소에서 시세를 찾아요. {string.Join(", ", prices.Select(item => item.Label))} 중에서 골라요.",
+        };
+
+        private static string DetailOf(BuildPrice price)
+        {
+            var stats = (price.Stats ?? []).Where(stat => !stat.Off).Select(stat => stat.Min is { } min ? $"{stat.Text} {min:0.##} 이상" : stat.Text).ToList();
+            return stats.Count == 0 ? "이름으로 찾아요." : string.Join(" · ", stats);
+        }
     }
 
     private sealed record BuildChoice(string Id, string Name, string Class, string Summary, string Owned)
@@ -996,10 +1063,12 @@ public partial class BuildWindow : Window
         public string AfterText { get; } = change.Kind == BuildChangeKind.Removed || change.Before == change.After ? string.Empty : $"지금: {change.After}";
     }
 
-    private sealed record NoteRow(string Name, string How, string? When, ChangeMark? Change, BuildItem? Item = null) : IPriced
+    private sealed record NoteRow(string Name, string How, string? When, ChangeMark? Change) : IPricedRow
     {
         public string Before => Change?.Before ?? string.Empty;
-        public Visibility PriceVisibility => Item is null ? Visibility.Collapsed : Visibility.Visible;
+        public IReadOnlyList<BuildPrice> Prices { get; init; } = [];
+        public Visibility PriceVisibility => PriceChoice.VisibilityOf(Prices);
+        public string PriceTip => PriceChoice.TipOf(Prices);
     }
 
     /// <summary>체크할 수 있는 줄. Key로 저장한다.</summary>
@@ -1012,12 +1081,13 @@ public partial class BuildWindow : Window
         public string Before { get; } = change?.Before ?? string.Empty;
     }
 
-    private sealed class TodoRow(BuildTodo todo, string key, bool first, ChangeMark? change) : CheckRow(key, first, change), IPriced
+    private sealed class TodoRow(BuildTodo todo, string key, bool first, ChangeMark? change) : CheckRow(key, first, change), IPricedRow
     {
         public string What { get; } = todo.What;
         public string Why { get; } = todo.Why;
-        public BuildItem? Item { get; } = todo.Item;
-        public Visibility PriceVisibility { get; } = todo.Item is null ? Visibility.Collapsed : Visibility.Visible;
+        public IReadOnlyList<BuildPrice> Prices { get; } = PricesOf(todo.Prices, todo.Item);
+        public Visibility PriceVisibility => PriceChoice.VisibilityOf(Prices);
+        public string PriceTip => PriceChoice.TipOf(Prices);
     }
 
     private sealed class SkillRow(BuildSkill skill, ChangeMark? change)
@@ -1105,14 +1175,15 @@ public partial class BuildWindow : Window
         public string Before { get; } = change?.Before ?? string.Empty;
     }
 
-    private sealed class GearRow(BuildGear gear, ChangeMark? change) : IPriced
+    private sealed class GearRow(BuildGear gear, ChangeMark? change) : IPricedRow
     {
         public string Slot { get; } = gear.Slot;
         public IReadOnlyList<string> Stats { get; } = gear.Stats;
         public string Note { get; } = gear.Note ?? string.Empty;
         public IReadOnlyList<string> Tips { get; } = gear.Tips ?? [];
-        public BuildItem? Item { get; } = gear.Item;
-        public Visibility PriceVisibility { get; } = gear.Item is null ? Visibility.Collapsed : Visibility.Visible;
+        public IReadOnlyList<BuildPrice> Prices { get; } = PricesOf(gear.Prices, gear.Item);
+        public Visibility PriceVisibility => PriceChoice.VisibilityOf(Prices);
+        public string PriceTip => PriceChoice.TipOf(Prices);
         public ChangeMark? Change { get; } = change;
         public string Before { get; } = change?.Before ?? string.Empty;
     }

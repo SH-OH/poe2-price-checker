@@ -239,23 +239,79 @@ public sealed class BuildCatalogTests : IDisposable
     }
 
     [Fact]
-    public async Task PlansUniqueSearchByName()
+    public async Task PlansPriceSearchForGuideItems()
     {
         var handler = new FakeHandler()
             .On(HttpMethod.Get, "data/stats", TestData.StatsJson(korean: true))
             .On(HttpMethod.Get, "data/items", TestData.ItemsJson(korean: true))
             .On(HttpMethod.Get, "data/static", TestData.StaticJson(korean: true));
         using var api = new TradeApiClient(ServerInfo.For(GameServer.Kakao), "test", handler);
-        var store = new TradeDataStore(api, cacheRoot);
-        var known = (await store.GetCatalogAsync()).UniqueNames.First();
-        var service = new PriceCheckService(api, store);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot));
+        Task<PriceCheckPlan?> Plan(BuildPrice price, int? level = null) => service.PlanForAsync(price, level, new PriceCheckOptions("Standard"));
 
-        var plan = await service.PlanUniqueAsync(known, new PriceCheckOptions("Standard"));
+        var unique = await Plan(new BuildPrice("헤드헌터", new BuildItem("헤드헌터", "Headhunter")));
+        Assert.Equal(("헤드헌터", "unique", ItemRarity.Unique), (unique!.Name, unique.RarityOption, unique.Item.Rarity));
+        Assert.False(unique.UseWearLevel);
 
-        Assert.NotNull(plan);
-        Assert.Equal(known, plan.Name);
-        Assert.Equal("unique", plan.RarityOption);
-        Assert.Equal(ItemRarity.Unique, plan.Item.Rarity);
-        Assert.Null(await service.PlanUniqueAsync("없는 아이템", new PriceCheckOptions("Standard")));
+        var currency = await Plan(new BuildPrice("신성한 오브", new BuildItem("신성한 오브", "Divine Orb")));
+        Assert.Equal(PriceCheckMode.Exchange, currency!.Mode);
+
+        // 베이스 이름만 아는 것은 고유 아이템을 빼고 찾는다.
+        var plain = await Plan(new BuildPrice("루비 반지", new BuildItem("루비 반지", "Ruby Ring")));
+        Assert.Equal(("루비 반지", true, "nonunique"), (plain!.BaseType, plain.UseBaseType, plain.RarityOption));
+        Assert.Null(plain.WearLevelText);
+
+        Assert.Null(await Plan(new BuildPrice("없는 아이템", new BuildItem("없는 아이템", "Nothing"))));
+    }
+
+    [Fact]
+    public async Task PlansPriceSearchBySlotStatsAndWearLevel()
+    {
+        var handler = new FakeHandler()
+            .On(HttpMethod.Get, "data/stats", TestData.StatsJson(korean: true))
+            .On(HttpMethod.Get, "data/items", TestData.ItemsJson(korean: true))
+            .On(HttpMethod.Get, "data/static", TestData.StaticJson(korean: true));
+        using var api = new TradeApiClient(ServerInfo.For(GameServer.Kakao), "test", handler);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot));
+        var price = new BuildPrice("장화 (위 옵션)", null, "armour.boots",
+        [
+            new BuildPriceStat("이동 속도", ["explicit.stat_2250533757"], 20),
+            new BuildPriceStat("저항", ["explicit.stat_3372524247", "explicit.stat_4220027924"], 15),
+            new BuildPriceStat("생명력", ["explicit.stat_3299347043"], 40, Off: true),
+        ], MinLevel: 20);
+
+        var plan = await service.PlanForAsync(price, 32, new PriceCheckOptions("Standard"));
+        Assert.Equal("레벨 20~32", plan!.WearLevelText);
+        Assert.Equal("장화", plan.Item.TypeLine);
+
+        using var query = System.Text.Json.JsonDocument.Parse(TradeQueryBuilder.BuildSearch(plan).ToJsonString());
+        var root = query.RootElement.GetProperty("query");
+        var filters = root.GetProperty("filters");
+        Assert.Equal("armour.boots", filters.GetProperty("type_filters").GetProperty("filters").GetProperty("category").GetProperty("option").GetString());
+        var level = filters.GetProperty("req_filters").GetProperty("filters").GetProperty("lvl");
+        Assert.Equal((20, 32), (level.GetProperty("min").GetInt32(), level.GetProperty("max").GetInt32()));
+
+        // 여러 옵션 가운데 하나만 있으면 되는 조건은 따로 묶고, 꺼 둔 옵션은 보내지 않는다.
+        var stats = root.GetProperty("stats").EnumerateArray().ToList();
+        Assert.Equal(["and", "count"], stats.Select(group => group.GetProperty("type").GetString()));
+        Assert.Equal("explicit.stat_2250533757", Assert.Single(stats[0].GetProperty("filters").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal(2, stats[1].GetProperty("filters").GetArrayLength());
+        Assert.Equal(1, stats[1].GetProperty("value").GetProperty("min").GetInt32());
+
+        plan.UseWearLevel = false;
+        Assert.DoesNotContain("req_filters", TradeQueryBuilder.BuildSearch(plan).ToJsonString());
+    }
+
+    [Theory]
+    [InlineData(20, 20)]
+    [InlineData(5, 19)]
+    [InlineData(90, 30)]
+    public void WearLevelStaysInsideTheStage(int level, int expected)
+    {
+        var stage = BuildCatalog.Parse(Json(revision: 1)).Builds[0].Stages[0] with { From = 16, To = 30 };
+        var stat = new BuildPriceStat("이동 속도", ["explicit.stat_2250533757"]);
+
+        Assert.Equal(expected, new BuildPrice("장화", null, "armour.boots", [stat], MinLevel: 19).MaxLevelFor(level, stage));
+        Assert.Null(new BuildPrice("루비 호신부", new BuildItem("루비 호신부", "Ruby Charm")).MaxLevelFor(level, stage));
     }
 }

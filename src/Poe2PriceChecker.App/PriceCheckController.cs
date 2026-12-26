@@ -473,8 +473,8 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
     }
 
-    /// <summary>빌드 찾기의 "시세 보기". 게임에서 복사하지 않고 고유 아이템 이름으로 시세를 찾는다.</summary>
-    public async Task ShowUniquePriceAsync(BuildItem item)
+    /// <summary>빌드 찾기의 "시세 보기". 게임에서 복사하지 않고 이름이나 옵션으로 시세를 찾는다. maxLevel은 찰 수 있는 레벨이다.</summary>
+    public async Task ShowBuildPriceAsync(BuildPrice price, int? maxLevel)
     {
         if (busy || service is null)
         {
@@ -486,7 +486,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         {
             var popup = ShowWindow(IntPtr.Zero);
             UnregisterEnter();
-            var name = item.NameFor(ServerInfo.For(settings.Server).Language);
+            var name = price.Item?.NameFor(ServerInfo.For(settings.Server).Language) ?? price.Label;
             popup.ShowMessage(name, "거래소 데이터를 준비하고 있습니다...");
             running?.Cancel();
             running = new CancellationTokenSource();
@@ -497,10 +497,10 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 return;
             }
 
-            var plan = await service.PlanUniqueAsync(name, settings.ToOptions(), token);
+            var plan = await service.PlanForAsync(price, maxLevel, settings.ToOptions(), token);
             if (plan is null)
             {
-                Log.Write($"[빌드] 거래소 데이터에 고유 아이템 '{name}'이 없음");
+                Log.Write($"[빌드] 거래소 데이터에 '{name}'이 없음");
                 popup.ShowMessage(name, "거래소에서 이 아이템을 찾지 못했습니다. 트레이 메뉴의 '거래소 데이터 새로 받기'를 누른 뒤 다시 해 보세요.");
                 return;
             }

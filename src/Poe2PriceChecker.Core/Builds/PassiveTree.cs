@@ -19,12 +19,13 @@ public sealed record PassiveText(string Ko, string En, IReadOnlyList<string> Sta
 /// <summary>
 /// 패시브 트리의 칸 위치와 이음줄(data/passive-tree.json). GGG가 공개한 1.0.0 트리에서 전직 트리를 뺀 것이다.
 /// 파일의 nodes는 [번호, x, y, 종류], edges는 nodes 안의 순서 두 개다.
-/// 전직 트리는 data/ascendancy-tree.json에 전직마다 따로 있다. 전직 트리에서는 직업 이름 자리에 전직 이름을 쓴다.
+/// 전직 트리(data/ascendancy-tree.json)와 아틀라스 트리(data/atlas-tree.json)는 하나씩 따로 있다. 거기서는 직업 이름 자리에 트리 이름을 쓴다.
 /// </summary>
 public sealed class PassiveTree
 {
     private static readonly Lazy<PassiveTree> Shared = new(Load);
-    private static readonly Lazy<Dictionary<string, PassiveTree>> Ascendancies = new(LoadAscendancies);
+    private static readonly Lazy<Dictionary<string, PassiveTree>> Ascendancies = new(() => LoadSmall("ascendancy-tree.json", "ascendancies"));
+    private static readonly Lazy<Dictionary<string, PassiveTree>> Atlases = new(() => LoadSmall("atlas-tree.json", "trees"));
 
     private readonly Dictionary<int, int> positions;
     private readonly Dictionary<string, int> starts;
@@ -48,6 +49,9 @@ public sealed class PassiveTree
 
     /// <summary>전직 트리. name은 게임의 한국어 전직 이름. 이 프로그램이 모르는 전직이면 null.</summary>
     public static PassiveTree? Ascendancy(string name) => Ascendancies.Value.GetValueOrDefault(name);
+
+    /// <summary>아틀라스 트리. name은 "기본", "환영"처럼 화면에 적는 이름. 이 프로그램이 모르는 트리면 null.</summary>
+    public static PassiveTree? Atlas(string name) => Atlases.Value.GetValueOrDefault(name);
 
     public string Version { get; }
     public IReadOnlyList<PassiveNode> Nodes { get; }
@@ -116,15 +120,15 @@ public sealed class PassiveTree
             LoadTexts);
     }
 
-    /// <summary>data/ascendancy-tree.json: nodes는 [번호, x, y, 종류, 한국어 이름, 영어 이름, 효과들]이다.</summary>
-    private static Dictionary<string, PassiveTree> LoadAscendancies()
+    /// <summary>글까지 함께 든 작은 트리 파일. group은 트리 목록의 이름이다. nodes는 [번호, x, y, 종류, 한국어 이름, 영어 이름, 효과들]이다.</summary>
+    private static Dictionary<string, PassiveTree> LoadSmall(string file, string group)
     {
-        using var stream = typeof(PassiveTree).Assembly.GetManifestResourceStream("Poe2PriceChecker.ascendancy-tree.json")
-            ?? throw new InvalidOperationException("프로그램에 전직 트리가 없습니다.");
+        using var stream = typeof(PassiveTree).Assembly.GetManifestResourceStream($"Poe2PriceChecker.{file}")
+            ?? throw new InvalidOperationException($"프로그램에 {file}이 없습니다.");
         using var document = JsonDocument.Parse(stream);
         var version = document.RootElement.GetProperty("version").GetString() ?? string.Empty;
         var trees = new Dictionary<string, PassiveTree>(StringComparer.Ordinal);
-        foreach (var entry in document.RootElement.GetProperty("ascendancies").EnumerateArray())
+        foreach (var entry in document.RootElement.GetProperty(group).EnumerateArray())
         {
             var name = entry.GetProperty("ko").GetString() ?? string.Empty;
             var nodes = new List<PassiveNode>();

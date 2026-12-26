@@ -230,6 +230,8 @@ public sealed class TradeCatalog
 
     public UniqueItem? FindUnique(string name) => uniquesByName.GetValueOrDefault(name);
 
+    public bool IsBaseType(string name) => baseTypeCategory.ContainsKey(name);
+
     public ExchangeItem? FindExchangeItem(string text) => exchangeByText.GetValueOrDefault(text.Trim());
 
     /// <summary>"exalted" 같은 화폐 id를 "엑잘티드 오브"처럼 화면용 이름으로 바꾼다.</summary>

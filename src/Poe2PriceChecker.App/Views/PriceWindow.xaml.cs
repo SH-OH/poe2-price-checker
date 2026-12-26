@@ -321,6 +321,13 @@ public partial class PriceWindow : Window
         UseItemLevelCheck.IsEnabled = item.ItemLevel is not null;
         UseItemLevelCheck.Content = item.ItemLevel is { } level ? $"아이템 레벨 {level} 이상" : "아이템 레벨 이상";
 
+        // 빌드 찾기에서 옵션만으로 찾을 때는 견줄 아이템이 없어서, 쓸 수 없는 칸을 감춘다.
+        UseBaseTypeCheck.Visibility = item.RawText.Length > 0 || newPlan.BaseType is not null ? Visibility.Visible : Visibility.Collapsed;
+        UseItemLevelCheck.Visibility = item.RawText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UseWearLevelCheck.Visibility = newPlan.WearLevelText is null ? Visibility.Collapsed : Visibility.Visible;
+        UseWearLevelCheck.IsChecked = newPlan.UseWearLevel;
+        UseWearLevelCheck.Content = $"착용 {newPlan.WearLevelText}";
+
         foreach (var filter in newPlan.Stats)
         {
             var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
@@ -414,6 +421,7 @@ public partial class PriceWindow : Window
 
         plan.UseBaseType = UseBaseTypeCheck.IsChecked == true;
         plan.UseItemLevel = UseItemLevelCheck.IsChecked == true;
+        plan.UseWearLevel = UseWearLevelCheck.IsChecked == true;
         foreach (var (filter, check, min) in statControls)
         {
             filter.Enabled = check.IsChecked == true;
@@ -459,7 +467,7 @@ public partial class PriceWindow : Window
     private static string DescribeItem(PriceCheckPlan plan)
     {
         var item = plan.Item;
-        var parts = new List<string> { RarityLabel(item.Rarity) };
+        var parts = new List<string> { item.RawText.Length == 0 && item.Rarity == ItemRarity.Unknown ? "일반, 마법, 희귀 모두" : RarityLabel(item.Rarity) };
         if (plan.Mode == PriceCheckMode.Exchange)
         {
             parts.Add("화폐 거래소 시세");
@@ -469,6 +477,7 @@ public partial class PriceWindow : Window
             parts.Add(item.ItemClass);
         }
 
+        if (plan.WearLevelText is { } wearLevel) parts.Add($"착용 {wearLevel}");
         if (item.ItemLevel is { } level) parts.Add($"아이템 레벨 {level}");
         if (item.Corrupted) parts.Add("타락");
         if (item.Unidentified) parts.Add("미확인");

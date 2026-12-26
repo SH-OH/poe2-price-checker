@@ -84,15 +84,16 @@ public sealed class RateLimiter
                 bucket.Rules = snapshot.Rules;
             }
 
-            for (var i = 0; i < snapshot.Rules.Count && i < snapshot.CurrentHits.Count; i++)
+            // 서버가 센 횟수가 더 많으면(다른 프로그램, 브라우저, 껐다 켜기 전의 요청 등) 그만큼 채워 넣는다.
+            // 긴 창에만 더 있는 요청은 짧은 창보다 앞서 보낸 것이다. 방금 보낸 것으로 치면 짧은 창까지 꽉 찬 줄 알고 괜히 막는다.
+            foreach (var (rule, hits) in snapshot.Rules.Zip(snapshot.CurrentHits).OrderBy(pair => pair.First.PeriodSeconds))
             {
-                var rule = snapshot.Rules[i];
-                var windowStart = now - TimeSpan.FromSeconds(rule.PeriodSeconds);
-                var known = bucket.Hits.Count(hit => hit > windowStart);
-                // 서버가 센 횟수가 더 많으면(다른 프로그램, 브라우저 등) 그만큼 채워 넣는다.
-                for (var extra = snapshot.CurrentHits[i] - known; extra > 0; extra--)
+                var period = TimeSpan.FromSeconds(rule.PeriodSeconds);
+                var shorter = TimeSpan.FromSeconds(snapshot.Rules.Select(other => other.PeriodSeconds).Where(other => other < rule.PeriodSeconds).DefaultIfEmpty().Max());
+                var known = bucket.Hits.Count(hit => hit > now - period);
+                for (var extra = hits - known; extra > 0; extra--)
                 {
-                    bucket.Hits.Add(now);
+                    bucket.Hits.Add(now - shorter);
                 }
             }
 

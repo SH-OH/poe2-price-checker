@@ -5,13 +5,14 @@ namespace Poe2PriceChecker.Core.Builds;
 /// <summary>목록을 만들 때 확인한 게임의 최신 패치.</summary>
 public sealed record GamePatch(string Version, DateOnly Released);
 
-/// <summary>할 일에서 바로 시세를 볼 고유 아이템. 서버 언어에 맞는 이름으로 찾는다.</summary>
+/// <summary>바로 시세를 볼 아이템의 이름. 서버 언어에 맞는 이름으로 찾는다.</summary>
 public sealed record BuildItem(string Ko, string En)
 {
     public string NameFor(GameLanguage language) => language == GameLanguage.Korean ? Ko : En;
 }
 
-public sealed record BuildTodo(string What, string Why, BuildItem? Item = null);
+/// <summary>할 일. Item은 시세를 바로 볼 고유 아이템 하나만 알던 v1.12.0까지의 자리이고, 지금은 Prices를 쓴다.</summary>
+public sealed record BuildTodo(string What, string Why, BuildItem? Item = null, IReadOnlyList<BuildPrice>? Prices = null);
 
 /// <summary>이름과 설명 한 쌍. 싸우는 순서, 캐릭터 만드는 순서, 예산, 전직 시험, 엔드게임 단계에 쓴다.</summary>
 public sealed record BuildNote(string Name, string How, string? When = null);
@@ -92,7 +93,8 @@ public sealed class TakenPassives
 /// Tips는 다른 가이드와 공통 장비 정보에서 고른 보충 설명이다.
 /// </summary>
 public sealed record BuildGear(
-    string Slot, IReadOnlyList<string> Stats, string? Note = null, BuildItem? Item = null, IReadOnlyList<string>? Tips = null);
+    string Slot, IReadOnlyList<string> Stats, string? Note = null, BuildItem? Item = null, IReadOnlyList<string>? Tips = null,
+    IReadOnlyList<BuildPrice>? Prices = null);
 
 /// <summary>레벨 구간 하나. From과 To를 모두 포함한다.</summary>
 public sealed record BuildStage(
@@ -106,7 +108,7 @@ public sealed record BuildStage(
     IReadOnlyList<BuildGear> Gear);
 
 /// <summary>미리 준비해야 하는 것.</summary>
-public sealed record BuildNeed(string Name, string Detail, BuildItem? Item = null);
+public sealed record BuildNeed(string Name, string Detail, BuildItem? Item = null, IReadOnlyList<BuildPrice>? Prices = null);
 
 /// <summary>빌드를 시작하는 조건과 순서. Requirement는 "없음"처럼 한마디로 적는다.</summary>
 public sealed record BuildStart(
@@ -207,18 +209,21 @@ public sealed record BuildCatalog(
     IReadOnlyList<BuildNote> Trials,
     IReadOnlyList<BuildNote> Endgame,
     IReadOnlyList<Build> Builds,
-    IReadOnlyList<BuildNote>? GearBasics = null)
+    IReadOnlyList<BuildNote>? GearBasics = null,
+    BuildAtlas? Atlas = null)
 {
     /// <summary>이만큼 지나도록 목록을 확인하지 않았으면 새 패치가 나왔을 수 있다고 알린다.</summary>
     public const int StaleAfterDays = 14;
 
     /// <summary>처음 내놓은 가이드의 판. 그 전에 시험 삼아 만든 가이드와는 비교하지 않는다.</summary>
-    public const int FirstRevision = 9;
+    public const int FirstRevision = 10;
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     public IReadOnlyList<BuildGuide> CurrentGuides(Build build) =>
         build.Guides.Where(guide => guide.Updated >= Patch.Released).OrderByDescending(guide => guide.Updated).ToList();
+
+    public IReadOnlyList<BuildGuide> CurrentAtlasGuides => Atlas?.Guides.OrderByDescending(guide => guide.Updated).ToList() ?? [];
 
     public bool IsCurrent(Build build) => build.Guides.Any(guide => guide.Updated >= Patch.Released);
 
@@ -255,8 +260,39 @@ public sealed record BuildCatalog(
             throw new InvalidDataException("빌드 목록에 id가 같은 빌드가 있습니다.");
         }
 
+        if (catalog.Atlas is { } atlas)
+        {
+            Check(atlas);
+        }
+
         return catalog;
     }
+
+    private static void Check(BuildAtlas atlas)
+    {
+        var complete = atlas is { Points: not null, Trees.Count: > 0, Free: not null, Masters: not null, Guides: not null }
+            && atlas.Trees.All(tree => tree is { Phases.Count: > 0, Cautions: not null } && !string.IsNullOrWhiteSpace(tree.Id) && !string.IsNullOrWhiteSpace(tree.Name)
+                && tree.Phases.All(phase => phase.Steps is { Count: > 0 } && phase.Steps.All(step => step.Route is { Count: > 0 })));
+        if (!complete)
+        {
+            throw new InvalidDataException("아틀라스 안내에 빠진 값이 있습니다.");
+        }
+
+        CheckLinks(atlas.Guides!, "아틀라스 안내");
+    }
+
+    /// <summary>원문은 브라우저로 열기 때문에 https 주소만 받는다.</summary>
+    private static void CheckLinks(IEnumerable<BuildGuide> guides, string where)
+    {
+        if (guides.Any(guide => !Uri.TryCreate(guide.Url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new InvalidDataException($"{where}에 https가 아닌 가이드 주소가 있습니다.");
+        }
+    }
+
+    private static bool Complete(IReadOnlyList<BuildPrice>? prices) =>
+        prices is null || prices.All(price => !string.IsNullOrWhiteSpace(price.Label) && (price.Item is not null || !string.IsNullOrWhiteSpace(price.Category))
+            && (price.Stats is null || price.Stats.All(stat => stat.Ids is { Count: > 0 })));
 
     private static void Check(Build build)
     {
@@ -266,7 +302,9 @@ public sealed record BuildCatalog(
             && build.Stages.All(stage => stage is { Todos: not null, Fight: not null, Skills: not null, Passives: not null, Gear: not null }
                 && stage.Skills.All(skill => skill.Supports is not null)
                 && stage.Passives.All(group => group is { Notables: not null, Route: not null })
-                && stage.Gear.All(gear => gear.Stats is not null));
+                && stage.Gear.All(gear => gear.Stats is not null && Complete(gear.Prices))
+                && stage.Todos.All(todo => Complete(todo.Prices)))
+            && (build.Start.Needs ?? []).All(need => Complete(need.Prices));
         if (!complete)
         {
             throw new InvalidDataException($"빌드 '{build.Id}'에 빠진 값이 있습니다.");
@@ -288,10 +326,6 @@ public sealed record BuildCatalog(
             throw new InvalidDataException($"빌드 '{build.Id}'의 플래너 파일 형식이 다릅니다.");
         }
 
-        // 원문은 브라우저로 열기 때문에 https 주소만 받는다.
-        if (build.Guides!.Any(guide => !Uri.TryCreate(guide.Url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps))
-        {
-            throw new InvalidDataException($"빌드 '{build.Id}'에 https가 아닌 가이드 주소가 있습니다.");
-        }
+        CheckLinks(build.Guides!, $"빌드 '{build.Id}'");
     }
 }

@@ -1,3 +1,4 @@
+using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Trade;
@@ -87,18 +88,12 @@ public sealed class PriceCheckService(
         return PriceCheckPlanner.Create(item, catalog, strings, options);
     }
 
-    /// <summary>이름만 아는 고유 아이템의 검색 계획. 거래소 데이터에 그 이름이 없으면 null.</summary>
-    public async Task<PriceCheckPlan?> PlanUniqueAsync(string name, PriceCheckOptions options, CancellationToken cancellationToken = default)
+    /// <summary>빌드 찾기에서 고른 것의 검색 계획. 거래소 데이터에 그 이름이 없으면 null.</summary>
+    public async Task<PriceCheckPlan?> PlanForAsync(BuildPrice price, int? maxLevel, PriceCheckOptions options, CancellationToken cancellationToken = default)
     {
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
-        if (catalog.FindUnique(name) is not { } unique)
-        {
-            return null;
-        }
-
         var language = api.Server.Language;
-        var item = new ParsedItem { Language = language, RawText = string.Empty, Rarity = ItemRarity.Unique, Name = unique.Name, TypeLine = unique.Type };
-        return PriceCheckPlanner.Create(item, catalog, language == GameLanguage.Korean ? ClientStrings.Korean : ClientStrings.English, options);
+        return PriceCheckPlanner.CreateFor(price, maxLevel, catalog, language == GameLanguage.Korean ? ClientStrings.Korean : ClientStrings.English, language, options);
     }
 
     /// <summary>
