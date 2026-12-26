@@ -311,4 +311,22 @@ public sealed class BundledGuideTests
         Assert.All(used.Except(skillGems), name => Assert.InRange(catalog.SupportLevelOf(name)!.Value, 0, 5));
         Assert.Equal((1, 2, 5, 0), (catalog.SupportLevelOf("원소 병기 I"), catalog.SupportLevelOf("원소 병기 II"), catalog.SupportLevelOf("충전된 징표"), catalog.SupportLevelOf("테크로드의 복수")));
     }
+
+    /// <summary>장착했다는 체크는 다음 구간에도 이어지고, 다른 스킬이나 다른 빌드의 같은 보조 젬과는 섞이지 않아야 한다.</summary>
+    [Fact]
+    public void SupportChecksFollowTheSkillAcrossStages()
+    {
+        var builds = BuildCatalogClient.Bundled().Builds;
+        Assert.All(builds, build => Assert.All(build.Stages, stage =>
+        {
+            var keys = stage.Skills.SelectMany(skill => skill.Supports.Select(support => build.SupportKey(skill, support))).ToList();
+            Assert.Equal(keys.Count, keys.Distinct().Count());
+        }));
+
+        var deadeye = builds.Single(build => build.Id == "ice-shot-deadeye");
+        var keptGems = deadeye.Stages.Skip(1).Zip(deadeye.Stages, (now, before) => KeysOf(now).Intersect(KeysOf(before)).Count());
+        Assert.Contains(keptGems, count => count > 0);
+
+        IEnumerable<string> KeysOf(BuildStage stage) => stage.Skills.SelectMany(skill => skill.Supports.Select(support => deadeye.SupportKey(skill, support)));
+    }
 }

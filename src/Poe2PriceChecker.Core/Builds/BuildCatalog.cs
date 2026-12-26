@@ -190,6 +190,9 @@ public sealed record Build(
     /// <summary>체크한 할 일을 설정에 저장할 때 쓰는 이름. 문구로 만들어서, 할 일 순서가 바뀌어도 어긋나지 않는다.</summary>
     public string TodoKey(BuildStage stage, BuildTodo todo) => $"{Id}/{stage.From}/{todo.What}";
 
+    /// <summary>스킬에 보조 젬을 끼웠다고 체크할 때 쓰는 이름. 끼운 젬은 다음 구간에도 그대로 있으므로 구간을 넣지 않는다.</summary>
+    public string SupportKey(BuildSkill skill, string support) => $"{Id}/support/{skill.Ko}/{support}";
+
     public string QuestKey(CampaignQuest quest) => $"{Id}/quest/{quest.Id}";
 
     /// <summary>패시브를 되돌리고 새로 찍는 구간이 있어서, 같은 노드라도 구간마다 따로 체크한다.</summary>
