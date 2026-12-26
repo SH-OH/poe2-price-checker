@@ -14,6 +14,12 @@ public enum BuyMethod
 
     /// <summary>접속 중인 판매자에게 귓속말을 보내 만나서 사는 매물.</summary>
     InPerson,
+
+    /// <summary>직접 거래 중에서 이 리그에 접속해 있는 판매자만.</summary>
+    InPersonSameLeague,
+
+    /// <summary>접속하지 않은 판매자의 매물까지 모두. 시세를 넓게 볼 때 쓴다.</summary>
+    IncludeOffline,
 }
 
 public enum SearchSort
@@ -24,7 +30,29 @@ public enum SearchSort
 }
 
 /// <summary>검색에 넣은 옵션 조건 하나.</summary>
-public sealed record StatCondition(string StatId, double? Min);
+public sealed record StatCondition(string StatId, double? Min, double? Max = null);
+
+/// <summary>옵션 조건을 묶는 방법. 웹 거래소의 능력치 묶음과 같다.</summary>
+public enum StatGroupKind
+{
+    /// <summary>모두 있어야 한다.</summary>
+    And,
+
+    /// <summary>이 중 몇 개만 있으면 된다.</summary>
+    Count,
+
+    /// <summary>하나라도 있으면 뺀다.</summary>
+    Not,
+
+    /// <summary>없어도 되지만, 있으면 수치가 맞아야 한다.</summary>
+    If,
+}
+
+/// <summary>
+/// 옵션 조건 묶음. 웹 거래소에는 가중치 합 묶음도 있지만, 로그인하지 않은 요청은 거래소가 받지 않아서(2026-12-26 확인) 넣지 않았다.
+/// </summary>
+/// <param name="Min">Count일 때 맞아야 하는 조건 수.</param>
+public sealed record StatGroup(StatGroupKind Kind, IReadOnlyList<StatCondition> Stats, int? Min = null, int? Max = null);
 
 /// <summary>거래소 검색 한 번의 조건.</summary>
 public sealed record ItemSearchQuery(SearchTarget Target)
@@ -41,13 +69,22 @@ public sealed record ItemSearchQuery(SearchTarget Target)
     /// <summary>아이템 레벨 최솟값. 젬이면 젬 레벨 최솟값.</summary>
     public int? MinLevel { get; init; }
 
-    public IReadOnlyList<StatCondition> Stats { get; init; } = [];
+    /// <summary>아이템 레벨(젬이면 젬 레벨) 최댓값.</summary>
+    public int? MaxLevel { get; init; }
+
+    /// <summary>아이템 종류를 좁히는 분류 id. 이름을 글자로 찾거나 이름 없이 찾을 때만 쓴다.</summary>
+    public string? Category { get; init; }
+
+    public IReadOnlyList<StatGroup> StatGroups { get; init; } = [];
+
+    /// <summary>그 밖의 필터. 찾는 아이템에 뜻이 없는 것은 보내지 않는다.</summary>
+    public IReadOnlyList<TradeFilterValue> Filters { get; init; } = [];
 
     /// <summary>화폐류에서 필요한 개수. 재고가 이보다 적은 매물은 뺀다.</summary>
     public int Quantity { get; init; } = 1;
 
     /// <summary>아이템 거래소에 보낼지.</summary>
-    public bool UsesItemSearch => Target.Kind != SearchTargetKind.Exchange || (Target.AlsoInItemSearch && Method != BuyMethod.InPerson);
+    public bool UsesItemSearch => Target.Kind != SearchTargetKind.Exchange || (Target.AlsoInItemSearch && Method is not (BuyMethod.InPerson or BuyMethod.InPersonSameLeague));
 
     /// <summary>화폐 거래소(여러 개 묶음 거래)에 보낼지. 만나서 거래하는 방식이라 즉시 구입만 볼 때는 뺀다.</summary>
     public bool UsesExchange => Target.Kind == SearchTargetKind.Exchange && Method != BuyMethod.Instant;
@@ -59,8 +96,8 @@ public sealed record ItemSearchQuery(SearchTarget Target)
         {
             ["status"] = new JsonObject { ["option"] = StatusOption() },
         };
-        var type = new JsonObject();
-        var misc = new JsonObject();
+        var filters = new JsonObject();
+        var category = Target.CanNarrowCategory ? Category : null;
 
         switch (Target.Kind)
         {
@@ -75,66 +112,66 @@ public sealed record ItemSearchQuery(SearchTarget Target)
                 query["type"] = Target.Text;
                 break;
             case SearchTargetKind.ItemKind:
-                type["category"] = new JsonObject { ["option"] = Target.Value };
+                category = Target.Value;
                 break;
             case SearchTargetKind.Term:
                 query["term"] = Target.Value;
                 break;
         }
 
-        var stats = new JsonArray();
-        if (Target.HasMods)
+        if (category is not null)
         {
-            foreach (var stat in Stats)
-            {
-                var filter = new JsonObject { ["id"] = stat.StatId, ["disabled"] = false };
-                if (stat.Min is { } min)
-                {
-                    filter["value"] = new JsonObject { ["min"] = min };
-                }
-
-                stats.Add(filter);
-            }
-
-            if (Corrupted is { } corrupted)
-            {
-                misc["corrupted"] = new JsonObject { ["option"] = corrupted ? "true" : "false" };
-            }
+            Add("type_filters", "category", new JsonObject { ["option"] = category });
         }
 
-        query["stats"] = new JsonArray(new JsonObject { ["type"] = "and", ["filters"] = stats });
+        var groups = Target.HasMods ? StatGroups.Where(group => group.Stats.Count > 0).Select(ToJson).ToArray<JsonNode?>() : [];
+        query["stats"] = groups.Length > 0 ? new JsonArray(groups) : new JsonArray(new JsonObject { ["type"] = "and", ["filters"] = new JsonArray() });
 
         if (Target.HasRarity && Rarity is not null)
         {
-            type["rarity"] = new JsonObject { ["option"] = Rarity };
+            Add("type_filters", "rarity", new JsonObject { ["option"] = Rarity });
         }
 
-        if (MinLevel is { } level)
+        if (Target.CanBeCorrupted && Corrupted is { } corrupted)
         {
+            Add("misc_filters", "corrupted", new JsonObject { ["option"] = corrupted ? "true" : "false" });
+        }
+
+        if ((MinLevel ?? MaxLevel) is not null && (Target.IsGem || Target.HasMods))
+        {
+            var level = new JsonObject();
+            SetRange(level, MinLevel, MaxLevel);
             if (Target.IsGem)
             {
-                misc["gem_level"] = new JsonObject { ["min"] = level };
+                Add("misc_filters", "gem_level", level);
             }
-            else if (Target.HasMods)
+            else
             {
-                type["ilvl"] = new JsonObject { ["min"] = level };
+                Add("type_filters", "ilvl", level);
             }
         }
 
-        var filters = new JsonObject();
-        if (type.Count > 0)
+        if (Target.HasFilters)
         {
-            filters["type_filters"] = new JsonObject { ["filters"] = type };
-        }
-
-        if (misc.Count > 0)
-        {
-            filters["misc_filters"] = new JsonObject { ["filters"] = misc };
+            foreach (var value in Filters.Where(value => !value.IsEmpty && value.Filter.Applies(category ?? Target.Category)))
+            {
+                Add(value.Filter.Group, value.Filter.Id, value.ToJson());
+            }
         }
 
         if (filters.Count > 0)
         {
             query["filters"] = filters;
+        }
+
+        void Add(string group, string id, JsonObject value)
+        {
+            if (filters[group] is null)
+            {
+                filters[group] = new JsonObject { ["filters"] = new JsonObject() };
+            }
+
+            filters[group]!["filters"]![id] = value;
         }
 
         return new JsonObject
@@ -162,13 +199,54 @@ public sealed record ItemSearchQuery(SearchTarget Target)
         {
             ["query"] = new JsonObject
             {
-                ["status"] = new JsonObject { ["option"] = ListingStatus.Online },
+                ["status"] = new JsonObject { ["option"] = Method is BuyMethod.InPersonSameLeague or BuyMethod.IncludeOffline ? MethodStatus() : ListingStatus.Online },
                 ["have"] = have,
                 ["want"] = new JsonArray(Target.Value),
             },
             ["sort"] = new JsonObject { ["have"] = "asc" },
             ["engine"] = "new",
         };
+    }
+
+    private static JsonObject ToJson(StatGroup group)
+    {
+        var stats = new JsonArray();
+        foreach (var stat in group.Stats)
+        {
+            var filter = new JsonObject { ["id"] = stat.StatId, ["disabled"] = false };
+            if ((stat.Min ?? stat.Max) is not null)
+            {
+                var value = new JsonObject();
+                SetRange(value, stat.Min, stat.Max);
+                filter["value"] = value;
+            }
+
+            stats.Add(filter);
+        }
+
+        var json = new JsonObject { ["type"] = group.Kind.ToString().ToLowerInvariant(), ["filters"] = stats };
+        if (group.Kind == StatGroupKind.Count)
+        {
+            // 적지 않으면 하나만 맞아도 된다.
+            var value = new JsonObject();
+            SetRange(value, group.Min ?? (group.Max is null ? 1 : null), group.Max);
+            json["value"] = value;
+        }
+
+        return json;
+    }
+
+    private static void SetRange(JsonObject target, double? min, double? max)
+    {
+        if (min is not null)
+        {
+            target["min"] = min;
+        }
+
+        if (max is not null)
+        {
+            target["max"] = max;
+        }
     }
 
     private string StatusOption()
@@ -179,11 +257,16 @@ public sealed record ItemSearchQuery(SearchTarget Target)
             return ListingStatus.Securable;
         }
 
-        return Method switch
+        return MethodStatus();
+    }
+
+    private string MethodStatus() =>
+        Method switch
         {
             BuyMethod.Instant => ListingStatus.Securable,
             BuyMethod.InPerson => ListingStatus.Online,
+            BuyMethod.InPersonSameLeague => "onlineleague",
+            BuyMethod.IncludeOffline => "any",
             _ => "available",
         };
-    }
 }

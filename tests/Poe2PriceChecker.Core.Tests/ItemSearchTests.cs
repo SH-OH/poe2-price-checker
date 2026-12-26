@@ -94,7 +94,7 @@ public sealed class ItemSearchTests : IDisposable
             Rarity = "rare",
             Corrupted = false,
             MinLevel = 75,
-            Stats = [new StatCondition("explicit.stat_3299347043", 80), new StatCondition("explicit.stat_2250533757", null)],
+            StatGroups = [new StatGroup(StatGroupKind.And, [new StatCondition("explicit.stat_3299347043", 80), new StatCondition("explicit.stat_2250533757", null)])],
         };
         var body = query.BuildSearch();
 
@@ -103,7 +103,7 @@ public sealed class ItemSearchTests : IDisposable
         var type = body["query"]!["filters"]!["type_filters"]!["filters"]!;
         Assert.Equal("accessory.ring", (string?)type["category"]!["option"]);
         Assert.Equal("rare", (string?)type["rarity"]!["option"]);
-        Assert.Equal(75, (int?)type["ilvl"]!["min"]);
+        Assert.Equal(75, (double?)type["ilvl"]!["min"]);
         Assert.Equal("false", (string?)body["query"]!["filters"]!["misc_filters"]!["filters"]!["corrupted"]!["option"]);
         var stats = body["query"]!["stats"]![0]!["filters"]!.AsArray();
         Assert.Equal(80, (double?)stats[0]!["value"]!["min"]);
@@ -126,11 +126,121 @@ public sealed class ItemSearchTests : IDisposable
         {
             MinLevel = 20,
             Rarity = "rare",
-            Stats = [new StatCondition("explicit.stat_3299347043", 1)],
+            StatGroups = [new StatGroup(StatGroupKind.And, [new StatCondition("explicit.stat_3299347043", 1)])],
         }.BuildSearch();
-        Assert.Equal(20, (int?)gem["query"]!["filters"]!["misc_filters"]!["filters"]!["gem_level"]!["min"]);
+        Assert.Equal(20, (double?)gem["query"]!["filters"]!["misc_filters"]!["filters"]!["gem_level"]!["min"]);
         Assert.Null(gem["query"]!["filters"]!["type_filters"]);
         Assert.Empty(gem["query"]!["stats"]![0]!["filters"]!.AsArray());
+    }
+
+    private static TradeFilterValue Filter(string id, double? min = null, double? max = null, string? option = null, string? text = null) =>
+        new(TradeFilters.All.Single(filter => filter.Id == id)) { Min = min, Max = max, Option = option, Text = text };
+
+    [Fact]
+    public void FiltersGoIntoTheirTradeSiteGroups()
+    {
+        var body = new ItemSearchQuery(new SearchTarget(SearchTargetKind.ItemKind, "석궁", "종류 전체", "weapon.crossbow"))
+        {
+            MaxLevel = 80,
+            Filters =
+            [
+                Filter("pdps", min: 300), Filter("lvl", max: 65), Filter("price", 1, 5, "divine"), Filter("indexed", option: "1day"),
+                Filter("account", text: " 이름#1234 "), Filter("quality", min: 10), Filter("mirrored", option: "false"),
+                // 석궁에는 뜻이 없거나 비어 있는 필터는 보내지 않는다.
+                Filter("ar", min: 100), Filter("map_tier", min: 15), Filter("dps"), Filter("account", text: " "),
+            ],
+        }.BuildSearch()["query"]!["filters"]!;
+
+        Assert.Equal("""{"min":300}""", body["equipment_filters"]!["filters"]!["pdps"]!.ToJsonString());
+        Assert.Single(body["equipment_filters"]!["filters"]!.AsObject());
+        Assert.Equal("""{"max":65}""", body["req_filters"]!["filters"]!["lvl"]!.ToJsonString());
+        Assert.Equal("""{"min":1,"max":5,"option":"divine"}""", body["trade_filters"]!["filters"]!["price"]!.ToJsonString());
+        Assert.Equal("1day", (string?)body["trade_filters"]!["filters"]!["indexed"]!["option"]);
+        Assert.Equal("이름#1234", (string?)body["trade_filters"]!["filters"]!["account"]!["input"]);
+        Assert.Equal(10, (double?)body["type_filters"]!["filters"]!["quality"]!["min"]);
+        Assert.Equal("""{"max":80}""", body["type_filters"]!["filters"]!["ilvl"]!.ToJsonString());
+        Assert.Equal("false", (string?)body["misc_filters"]!["filters"]!["mirrored"]!["option"]);
+        Assert.Null(body["map_filters"]);
+    }
+
+    [Fact]
+    public void StatGroupsKeepTheirKindAndRange()
+    {
+        var life = new StatCondition("explicit.stat_3299347043", 80, 120);
+        var fire = new StatCondition("explicit.stat_3372524247", null);
+        var groups = new ItemSearchQuery(Pick("반지"))
+        {
+            StatGroups = [new(StatGroupKind.And, []), new(StatGroupKind.Count, [life, fire], 2), new(StatGroupKind.Count, [life]), new(StatGroupKind.Not, [fire]), new(StatGroupKind.If, [life])],
+        }.BuildSearch()["query"]!["stats"]!.AsArray();
+
+        Assert.Equal(["count", "count", "not", "if"], groups.Select(group => (string?)group!["type"]));
+        Assert.Equal("""{"min":80,"max":120}""", groups[0]!["filters"]![0]!["value"]!.ToJsonString());
+        Assert.Equal("""{"min":2}""", groups[0]!["value"]!.ToJsonString());
+        Assert.Equal("""{"min":1}""", groups[1]!["value"]!.ToJsonString());
+        Assert.Null(groups[2]!["value"]);
+    }
+
+    [Fact]
+    public void CategoryNarrowsOnlyUnnamedSearches()
+    {
+        var any = new ItemSearchQuery(SearchTarget.Anything) { Category = "armour.boots", Filters = [Filter("ev", min: 200), Filter("dps", min: 1)] }.BuildSearch()["query"]!;
+        Assert.Null(any["term"]);
+        Assert.Equal("armour.boots", (string?)any["filters"]!["type_filters"]!["filters"]!["category"]!["option"]);
+        Assert.Single(any["filters"]!["equipment_filters"]!["filters"]!.AsObject());
+
+        var unique = new ItemSearchQuery(Pick("헤드헌터")) { Category = "armour.boots" }.BuildSearch()["query"]!;
+        Assert.Null(unique["filters"]);
+        Assert.Equal("accessory", Pick("헤드헌터").Category);
+    }
+
+    [Fact]
+    public void FiltersShowOnlyWhereTheyApply()
+    {
+        TradeFilter Get(string id) => TradeFilters.All.Single(filter => filter.Id == id);
+        Assert.True(Get("dps").Applies("weapon.bow"));
+        Assert.True(Get("dps").Applies("weapon"));
+        Assert.True(Get("dps").Applies(null));
+        Assert.False(Get("dps").Applies("armour.helmet"));
+        // 무기 전체에는 석궁이 들어 있으므로 재장전 시간도 보인다.
+        Assert.True(Get("reload_time").Applies("weapon"));
+        Assert.False(Get("reload_time").Applies("weapon.bow"));
+        Assert.True(Get("price").Applies("gem.activegem"));
+        Assert.False(Get("map_tier").Applies("map.barya"));
+        // 이름이 비슷하게 시작하는 다른 분류(예: gem과 gemx)를 섞지 않는다.
+        Assert.False(Get("gem_sockets").Applies("gemx"));
+        Assert.Equal("가격 1~5 (신성한 오브)", Filter("price", 1, 5, "divine").Summary);
+        Assert.Equal("올린 때 1일 안", Filter("indexed", option: "1day").Summary);
+        Assert.Equal("초당 물리 피해 300 이상", Filter("pdps", min: 300).Summary);
+    }
+
+    [Fact]
+    public async Task ReadsOfflineUnpricedAndHintListings()
+    {
+        // 2026-12-26 카카오 거래소: 접속하지 않은 판매자는 online이 false로 오고, 가격 없는 매물은 price가 없다.
+        const string json = """
+            {"result":[
+              {"id":"a","listing":{"price":{"type":"~price","amount":1,"currency":"divine"},"account":{"name":"a#1","online":false}},"item":{"typeLine":"허리띠"}},
+              {"id":"b","listing":{"price":null,"account":{"name":"b#1","online":{"league":"Standard"}},"whisper":"@b hi"},"item":{"typeLine":"허리띠"}},
+              {"id":"c","listing":{"price":{"type":"~info","amount":1,"currency":"divine"},"account":{"name":"c#1","online":{"league":"Standard"}}},
+               "item":{"typeLine":"석궁","rarity":"Rare",
+                 "properties":[{"name":"[Crossbow|석궁]","values":[],"type":109},{"name":"[Physical|물리] 피해","values":[["181-421",1]],"type":9},{"name":"{0}초 동안 {1} 회복","values":[["3",0],["50",0]]}],
+                 "requirements":[{"name":"레벨","values":[["65",0]]},{"name":"[Strength|힘]","values":[["83",1]]}],
+                 "sockets":[{"group":0},{"group":1}],"extended":{"dps":436.8,"pdps":421.4,"edps":15.4}}}
+            ]}
+            """;
+        var handler = Routes().On(HttpMethod.Post, "search/", """{"id":"Q1","result":["a","b","c"],"total":3}""").On(HttpMethod.Get, "fetch/", json);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler);
+        var service = new ItemSearchService(api, new TradeDataStore(api, cacheRoot));
+
+        var found = (await service.SearchAsync(new ItemSearchQuery(Pick("반지")) { Method = BuyMethod.IncludeOffline }, "Standard")).Listings;
+
+        Assert.Equal("any", JsonDocument.Parse(handler.Requests.Single(request => request.Method == HttpMethod.Post).Body!).RootElement.GetProperty("query").GetProperty("status").GetProperty("option").GetString());
+        Assert.Equal([true, false, false], found.Select(listing => listing.IsOffline));
+        Assert.All(found, listing => Assert.Equal(MarketVenue.InPerson, listing.Venue));
+        Assert.Equal([true, false, true], found.Select(listing => listing.HasPrice));
+        Assert.Equal("@b hi", found[1].Whisper);
+        Assert.True(found[2].IsPriceHint);
+        Assert.Equal("물리 피해 181-421 · 3초 동안 50 회복 · 초당 피해 436.8 (물리 421.4, 원소 15.4) · 홈 2개 · 요구치: 레벨 65, 힘 83", found[2].Properties);
     }
 
     [Fact]

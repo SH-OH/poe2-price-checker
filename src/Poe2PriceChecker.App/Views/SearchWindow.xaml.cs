@@ -24,10 +24,9 @@ public partial class SearchWindow : Window
         + "장비와 고유 아이템: 즉시 구입과 직접 거래 매물을 함께 찾습니다.\n"
         + "화폐, 룬, 에센스 등: 묶음 판매 매물과 게임 안 화폐 거래소의 최근 평균을 한 목록에 모읍니다.\n"
         + "경로석: 여기에 즉시 구입 매물까지 더합니다.\n\n"
-        + "'반지'처럼 종류로 찾을 때는 옵션 조건을 함께 넣어 보세요.";
+        + "'반지'처럼 종류로 찾을 때는 옵션 조건과 필터를 함께 넣어 보세요. 이름을 비우고 필터만으로 찾을 수도 있습니다.";
 
     private readonly DispatcherTimer waitTimer = new() { Interval = TimeSpan.FromSeconds(1) };
-    private readonly List<StatRow> statRows = [];
     private readonly ObservableCollection<ListingRow> listings = [];
     private ItemSearchService? service;
     private ItemSearchIndex? index;
@@ -44,6 +43,23 @@ public partial class SearchWindow : Window
     {
         InitializeComponent();
         ListingList.ItemsSource = listings;
+        CategoryCombo.Items.Add(new ComboBoxItem { Content = "모두", IsSelected = true });
+        foreach (var kind in ItemKinds.All)
+        {
+            CategoryCombo.Items.Add(new ComboBoxItem { Content = kind.Korean, Tag = kind.Id });
+        }
+
+        StatGroups.Edited += OnFiltersEdited;
+        StatGroups.Submitted += () => _ = SearchAsync();
+        FilterPanel.Edited += OnFiltersEdited;
+        FilterPanel.Submitted += () => _ = SearchAsync();
+        // 창이 낮으면 필터가 결과를 모두 가리지 않게 줄인다.
+        SizeChanged += (_, _) =>
+        {
+            FilterScroll.MaxHeight = Math.Max(110, ActualHeight - 430);
+            StatScroll.MaxHeight = Math.Max(90, ActualHeight - 560);
+        };
+        UpdateFilterHeader();
         EmptyText.Text = StartHint;
         FooterText.Text = "Esc로 닫기 · Grinding Gear Games, 카카오게임즈와 관련 없는 비공식 도구입니다.";
         PreviewKeyDown += (_, e) =>
@@ -215,11 +231,15 @@ public partial class SearchWindow : Window
     {
         var current = target;
         RarityPanel.Visibility = Show(current?.HasRarity ?? true);
-        CorruptedPanel.Visibility = Show(current?.HasMods ?? true);
+        CategoryPanel.Visibility = Show(current?.CanNarrowCategory ?? true);
+        CorruptedPanel.Visibility = Show(current?.CanBeCorrupted ?? true);
         StatPanel.Visibility = Show(current?.HasMods ?? true);
         LevelPanel.Visibility = Show(current is null || current.HasMods || current.IsGem);
-        LevelLabel.Text = current?.IsGem == true ? "젬 레벨 이상" : "아이템 레벨 이상";
+        LevelLabel.Text = current?.IsGem == true ? "젬 레벨" : "아이템 레벨";
         QuantityPanel.Visibility = Show(current?.Kind == SearchTargetKind.Exchange);
+        FilterArea.Visibility = Show(current?.HasFilters ?? true);
+        FilterPanel.UseCategory(CategoryPanel.Visibility == Visibility.Visible ? SearchFields.Tag(CategoryCombo) : current?.Category);
+        UpdateFilterHeader();
 
         static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -269,44 +289,57 @@ public partial class SearchWindow : Window
 
         StatBox.Text = string.Empty;
         StatPopup.IsOpen = false;
-        if (statRows.FirstOrDefault(row => row.Stat.Id == picked.Stat.Id) is { } existing)
+        StatGroups.AddStat(picked.Stat, picked.Label, picked.Text);
+    }
+
+    private void OnAddGroupClick(object sender, RoutedEventArgs e)
+    {
+        StatGroups.AddGroup();
+        StatScroll.ScrollToEnd();
+        StatBox.Focus();
+    }
+
+    // ---- 필터 ----
+
+    private void OnCategoryChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsInitialized)
         {
-            existing.Min.Focus();
             return;
         }
 
-        var min = new TextBox
-        {
-            Width = 64,
-            Height = 26,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-            ToolTip = "최솟값: 이 값 이상인 매물만 찾습니다. 비우면 수치와 상관없이 이 옵션이 붙은 매물을 찾습니다.",
-        };
-        min.PreviewKeyDown += OnFieldKeyDown;
-        min.TextChanged += OnFieldEdited;
-        var remove = new Button { Content = "✕", Style = (Style)FindResource("IconButton"), ToolTip = "이 조건 빼기" };
-        var line = new DockPanel { Margin = new Thickness(2, 3, 0, 0) };
-        DockPanel.SetDock(remove, Dock.Right);
-        DockPanel.SetDock(min, Dock.Right);
-        var caption = new TextBlock { Text = "최솟값", FontSize = 11, Foreground = (Brush)FindResource("Faint"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 6, 0) };
-        DockPanel.SetDock(caption, Dock.Right);
-        line.Children.Add(remove);
-        line.Children.Add(min);
-        line.Children.Add(caption);
-        line.Children.Add(new TextBlock { Text = $"[{picked.Label}] {picked.Text}", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-
-        var row = new StatRow(picked.Stat, min, line);
-        remove.Click += (_, _) =>
-        {
-            statRows.Remove(row);
-            StatRows.Children.Remove(line);
-            MarkEdited();
-        };
-        statRows.Add(row);
-        StatRows.Children.Add(line);
+        UpdateConditions();
         MarkEdited();
-        min.Focus();
+    }
+
+    private void OnFiltersEdited()
+    {
+        UpdateFilterHeader();
+        MarkEdited();
+    }
+
+    /// <summary>필터를 펴면 처음 안내를 다 보여 줄 자리가 없어서 숨긴다.</summary>
+    private void OnFilterToggled(object sender, RoutedEventArgs e)
+    {
+        if (EmptyText.Text == StartHint)
+        {
+            EmptyText.Visibility = FilterExpander.IsExpanded ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    private void OnClearClick(object sender, RoutedEventArgs e)
+    {
+        FilterPanel.Clear();
+        StatGroups.Clear();
+    }
+
+    /// <summary>필터를 접어 두어도 무엇이 걸려 있는지 보이게 한다.</summary>
+    private void UpdateFilterHeader()
+    {
+        var active = FilterPanel.Summaries();
+        FilterHeader.Text = active.Count == 0 ? "필터 더 보기 (가격, 장비 수치, 요구치, 판매자, 상태)" : $"필터 {active.Count}개: {string.Join(" · ", active)}";
+        FilterHeader.ToolTip = active.Count == 0 ? null : string.Join("\n", active);
+        ClearButton.Visibility = active.Count > 0 || StatGroups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---- 검색 ----
@@ -350,19 +383,20 @@ public partial class SearchWindow : Window
             return;
         }
 
-        if (target is null)
+        if (target is null && !string.IsNullOrWhiteSpace(NameBox.Text))
         {
-            if (string.IsNullOrWhiteSpace(NameBox.Text))
-            {
-                NameBox.Focus();
-                return;
-            }
-
             SetName(names.Resolve(NameBox.Text));
         }
 
-        if (BuildQuery(target!) is not { } query)
+        // 이름을 비워 두면 필터만으로 찾는다. 필터도 없으면 거래소 전체라 뜻이 없다.
+        if (BuildQuery(target ?? SearchTarget.Anything) is not { } query)
         {
+            return;
+        }
+
+        if (target is null && query is { Category: null, StatGroups.Count: 0, Filters.Count: 0 })
+        {
+            NameBox.Focus();
             return;
         }
 
@@ -377,10 +411,11 @@ public partial class SearchWindow : Window
         {
             var watch = Stopwatch.StartNew();
             var found = await current.SearchAsync(query, league, cancel.Token);
-            Log.Write($"[거래소 검색] {query.Target.Kind} '{query.Target.Text}', {query.Method}, {query.Sort}, 옵션 {query.Stats.Count}개: {found.Total}개 ({watch.ElapsedMilliseconds}ms)");
+            Log.Write($"[거래소 검색] {query.Target.Kind} '{query.Target.Text}', {query.Method}, {query.Sort}, 옵션 묶음 {query.StatGroups.Count}개, 필터 {string.Join(", ", query.Filters.Where(value => value.Filter.Id != "account").Select(value => value.Summary))}: {found.Total}개 ({watch.ElapsedMilliseconds}ms)");
             if (!cancel.IsCancellationRequested)
             {
                 result = found;
+                FilterExpander.IsExpanded = false;
                 ShowResult(found);
             }
         }
@@ -416,61 +451,39 @@ public partial class SearchWindow : Window
     /// <summary>화면의 조건을 읽는다. 숫자가 아닌 것이 적혀 있으면 알리고 null.</summary>
     private ItemSearchQuery? BuildQuery(SearchTarget wanted)
     {
-        var stats = new List<StatCondition>();
-        if (wanted.HasMods)
+        try
         {
-            foreach (var row in statRows)
+            var level = LevelPanel.Visibility == Visibility.Visible;
+            return new ItemSearchQuery(wanted)
             {
-                if (!TryNumber(row.Min, out var min))
-                {
-                    return null;
-                }
-
-                stats.Add(new StatCondition(row.Stat.Id, min));
-            }
+                Method = Enum.Parse<BuyMethod>(Tag(MethodCombo)),
+                Sort = Enum.Parse<SearchSort>(Tag(SortCombo)),
+                Rarity = Tag(RarityCombo) is { Length: > 0 } rarity ? rarity : null,
+                Corrupted = Tag(CorruptedCombo) is { Length: > 0 } corrupted ? corrupted == "true" : null,
+                MinLevel = level ? (int?)SearchFields.Read(LevelBox) : null,
+                MaxLevel = level ? (int?)SearchFields.Read(MaxLevelBox) : null,
+                Category = wanted.CanNarrowCategory ? SearchFields.Tag(CategoryCombo) : null,
+                Quantity = QuantityPanel.Visibility == Visibility.Visible && SearchFields.Read(QuantityBox) is { } count ? Math.Max(1, (int)Math.Ceiling(count)) : 1,
+                StatGroups = wanted.HasMods ? StatGroups.Read() : [],
+                Filters = wanted.HasFilters ? FilterPanel.Read() : [],
+            };
         }
-
-        double? level = null;
-        double? quantity = null;
-        if ((LevelPanel.Visibility == Visibility.Visible && !TryNumber(LevelBox, out level))
-            || (QuantityPanel.Visibility == Visibility.Visible && !TryNumber(QuantityBox, out quantity)))
+        catch (BadNumberException ex)
         {
+            if (FilterPanel.IsAncestorOf(ex.Box))
+            {
+                FilterExpander.IsExpanded = true;
+                FilterExpander.UpdateLayout();
+            }
+
+            ex.Box.Focus();
+            ex.Box.SelectAll();
+            ex.Box.BringIntoView();
+            ShowMessage($"'{ex.Box.Text.Trim()}'은(는) 숫자가 아닙니다. 숫자로 고치거나 비워 주세요.");
             return null;
         }
 
-        return new ItemSearchQuery(wanted)
-        {
-            Method = Enum.Parse<BuyMethod>(Tag(MethodCombo)),
-            Sort = Enum.Parse<SearchSort>(Tag(SortCombo)),
-            Rarity = Tag(RarityCombo) is { Length: > 0 } rarity ? rarity : null,
-            Corrupted = Tag(CorruptedCombo) is { Length: > 0 } corrupted ? corrupted == "true" : null,
-            MinLevel = level is { } minLevel ? (int)minLevel : null,
-            Quantity = quantity is { } wantedCount ? Math.Max(1, (int)Math.Ceiling(wantedCount)) : 1,
-            Stats = stats,
-        };
-
-        static string Tag(ComboBox combo) => (combo.SelectedItem as ComboBoxItem)?.Tag as string ?? string.Empty;
-    }
-
-    private bool TryNumber(TextBox box, out double? value)
-    {
-        value = null;
-        var text = box.Text.Trim();
-        if (text.Length == 0)
-        {
-            return true;
-        }
-
-        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && Math.Abs(parsed) < 1_000_000_000)
-        {
-            value = parsed;
-            return true;
-        }
-
-        box.Focus();
-        box.SelectAll();
-        ShowMessage($"'{text}'은(는) 숫자가 아닙니다. 숫자로 고치거나 비워 주세요.");
-        return false;
+        static string Tag(ComboBox combo) => SearchFields.Tag(combo) ?? string.Empty;
     }
 
     private string SearchingText()
@@ -499,7 +512,9 @@ public partial class SearchWindow : Window
         ResultWarning.Visibility = found.Warning is null ? Visibility.Collapsed : Visibility.Visible;
 
         var total = found.Total >= PriceCheckResult.TotalCap ? $"{PriceCheckResult.TotalCap:N0}개 이상" : $"{found.Total:N0}개";
-        ResultTitle.Text = $"{query.Target.Text} · 매물 {total}";
+        var category = query.Category is { } id ? ItemKinds.All.FirstOrDefault(kind => kind.Id == id)?.Korean : null;
+        var name = query.Target.Kind == SearchTargetKind.Any ? category ?? query.Target.Text : category is null ? query.Target.Text : $"{query.Target.Text} ({category})";
+        ResultTitle.Text = $"{name} · 매물 {total}";
         var order = query.Sort switch
         {
             SearchSort.PriceDescending => "위쪽이 가장 비쌉니다",
@@ -517,7 +532,7 @@ public partial class SearchWindow : Window
             ResultPanel.Visibility = Visibility.Collapsed;
             EmptyText.Text = query.Target.Kind == SearchTargetKind.Term
                 ? $"이름에 '{query.Target.Text}'이(가) 들어간 매물이 없습니다.\n글자를 줄여 적고 아래에 뜨는 목록에서 골라 보세요."
-                : "지금 살 수 있는 매물이 없습니다.\n조건을 줄이거나 '사는 방법'을 '모두'로 바꿔 보세요.";
+                : "지금 살 수 있는 매물이 없습니다.\n조건이나 필터를 줄이거나 '사는 방법'을 '모두'로 바꿔 보세요.";
             EmptyText.Visibility = Visibility.Visible;
             return;
         }
@@ -639,8 +654,6 @@ public partial class SearchWindow : Window
         where T : class =>
         (e.OriginalSource as FrameworkElement)?.DataContext as T;
 
-    private sealed record StatRow(StatDefinition Stat, TextBox Min, DockPanel Line);
-
     /// <summary>옵션 자동 완성 한 줄.</summary>
     public sealed record StatSuggestion(StatDefinition Stat)
     {
@@ -654,6 +667,7 @@ public partial class SearchWindow : Window
         private static readonly Brush InstantBrush = Brush("#FF4ADE80");
         private static readonly Brush MeetBrush = Brush("#FFC4B5FD");
         private static readonly Brush AverageBrush = Brush("#FFFBBF24");
+        private static readonly Brush OfflineBrush = Brush("#FFA8A29E");
         private static readonly Brush LineBrush = Brush("#FF44403C");
 
         private string whisperLabel = "귓속말 복사";
@@ -686,6 +700,9 @@ public partial class SearchWindow : Window
 
         public bool HasInfo => Info.Length > 0;
 
+        public string? Properties => listing.Properties;
+        public bool HasProperties => Properties is not null;
+
         public string Mods { get; } = string.Join("\n", listing.Mods.Select(mod =>
             mod.Category == "explicit" ? mod.Text : $"[{ItemSearchIndex.StatCategoryLabel(mod.Category)}] {mod.Text}"));
 
@@ -700,8 +717,8 @@ public partial class SearchWindow : Window
         public string Method { get; } = listing.Venue switch
         {
             MarketVenue.Instant => listing.GoldFee is { } fee ? $"즉시 구입 · 골드 {fee:N0}" : "즉시 구입",
-            MarketVenue.InPerson => listing.IsAfk ? "직접 거래 · 자리 비움" : "직접 거래 · 접속 중",
-            MarketVenue.Bulk => listing.IsAfk ? "묶음 판매 · 자리 비움" : "묶음 판매 · 접속 중",
+            MarketVenue.InPerson => listing.IsOffline ? "직접 거래 · 접속 안 함" : listing.IsAfk ? "직접 거래 · 자리 비움" : "직접 거래 · 접속 중",
+            MarketVenue.Bulk => listing.IsOffline ? "묶음 판매 · 접속 안 함" : listing.IsAfk ? "묶음 판매 · 자리 비움" : "묶음 판매 · 접속 중",
             _ => "게임 안 화폐 거래소",
         };
 
@@ -709,6 +726,7 @@ public partial class SearchWindow : Window
         {
             MarketVenue.Instant => InstantBrush,
             MarketVenue.InGameExchange => AverageBrush,
+            _ when listing.IsOffline => OfflineBrush,
             _ => MeetBrush,
         };
 
@@ -738,6 +756,11 @@ public partial class SearchWindow : Window
 
         private static string PriceOf(MarketListing listing)
         {
+            if (!listing.HasPrice)
+            {
+                return "가격 없음";
+            }
+
             // 화폐 1개로 여러 개를 받는 값싼 물건은 "0.02개"보다 "1개에 43개"가 읽기 쉽다.
             var unit = listing.UnitPrice;
             return unit < 0.1 && listing.ItemAmount > 1
@@ -748,6 +771,11 @@ public partial class SearchWindow : Window
         private static string DetailOf(MarketListing listing)
         {
             var parts = new List<string>();
+            if (!listing.HasPrice || listing.IsPriceHint)
+            {
+                parts.Add(listing.HasPrice ? "참고 가격, 판매자와 정하기" : "판매자에게 물어보기");
+            }
+
             if (listing.Venue == MarketVenue.Bulk && listing.ItemAmount != 1)
             {
                 parts.Add($"{Number(listing.ItemAmount)}개 묶음 = {Number(listing.Amount)} {listing.CurrencyName}");

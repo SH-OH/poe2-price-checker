@@ -55,12 +55,32 @@ public sealed class TradeAccount
 {
     [JsonPropertyName("name")] public string? Name { get; set; }
     [JsonPropertyName("lastCharacterName")] public string? LastCharacterName { get; set; }
-    [JsonPropertyName("online")] public OnlineStatus? Online { get; set; }
+
+    /// <summary>접속 정보. 접속해 있지 않으면 null이다. 거래소는 이때 null이나 false를 준다.</summary>
+    [JsonPropertyName("online"), JsonConverter(typeof(OnlineStatusConverter))] public OnlineStatus? Online { get; set; }
 }
 
 public sealed class OnlineStatus
 {
     [JsonPropertyName("status")] public string? Status { get; set; }
+}
+
+/// <summary>객체가 아닌 값(false)은 접속하지 않은 것으로 읽는다.</summary>
+internal sealed class OnlineStatusConverter : JsonConverter<OnlineStatus>
+{
+    public override OnlineStatus? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.StartObject)
+        {
+            return JsonSerializer.Deserialize<OnlineStatus>(ref reader, options);
+        }
+
+        reader.Skip();
+        return null;
+    }
+
+    public override void Write(Utf8JsonWriter writer, OnlineStatus value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, value, options);
 }
 
 /// <summary>환전(일괄 거래) 검색 결과. result는 id를 키로 한 객체다.</summary>

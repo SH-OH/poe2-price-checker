@@ -1,0 +1,198 @@
+using System.Windows;
+using System.Windows.Controls;
+using Poe2PriceChecker.Core.Search;
+using Poe2PriceChecker.Core.Trade;
+
+namespace Poe2PriceChecker.App.Views;
+
+/// <summary>
+/// 옵션 조건과 그 묶음. 처음에는 "모두 있음" 묶음 하나만 있고, 묶음을 더하면 "이 중 몇 개만"이나 "없어야 함" 조건도 걸 수 있다.
+/// 고른 옵션은 테두리가 밝은 묶음에 들어간다.
+/// </summary>
+public sealed class StatGroupPanel : StackPanel
+{
+    private static readonly (StatGroupKind Kind, string Label)[] Kinds =
+    [
+        (StatGroupKind.And, "모두 있어야 함"),
+        (StatGroupKind.Count, "이 중 몇 개만 있으면 됨"),
+        (StatGroupKind.Not, "하나라도 있으면 뺌"),
+        (StatGroupKind.If, "있으면 수치가 맞아야 함"),
+    ];
+
+    private readonly List<Group> groups = [];
+    private Group active;
+
+    public StatGroupPanel() => active = Add(StatGroupKind.And);
+
+    public event Action? Edited;
+    public event Action? Submitted;
+
+    /// <summary>체크된 옵션 조건 수.</summary>
+    public int Count => groups.Sum(group => group.Rows.Count(row => row.Use.IsChecked == true));
+
+    /// <summary>새 묶음을 더하고, 다음에 고르는 옵션이 그리로 들어가게 한다.</summary>
+    public void AddGroup()
+    {
+        // 비어 있는 묶음이 이미 있으면 그것을 쓴다. 단, 처음 있는 묶음은 "모두 있음"으로 남겨 둔다.
+        active = groups.Skip(1).FirstOrDefault(group => group.Rows.Count == 0) ?? Add(StatGroupKind.Count);
+        Refresh();
+    }
+
+    public void AddStat(StatDefinition stat, string label, string text)
+    {
+        if (active.Rows.FirstOrDefault(row => row.Stat.Id == stat.Id) is { } existing)
+        {
+            existing.Min.Focus();
+            return;
+        }
+
+        var group = active;
+        var line = new DockPanel { Margin = new Thickness(2, 3, 0, 0) };
+        var use = new CheckBox { IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0), ToolTip = "체크를 풀면 이 조건을 잠시 뺍니다." };
+        var remove = new Button { Content = "✕", Style = (Style)Application.Current.FindResource("IconButton"), ToolTip = "이 조건 빼기" };
+        var range = SearchFields.RangeBoxes(text, "둘 다 비우면 수치와 상관없이 이 옵션이 붙었는지만 봅니다.", OnEdited, () => Submitted?.Invoke(), out var min, out var max);
+        range.Margin = new Thickness(8, 0, 2, 0);
+        DockPanel.SetDock(use, Dock.Left);
+        DockPanel.SetDock(remove, Dock.Right);
+        DockPanel.SetDock(range, Dock.Right);
+        line.Children.Add(use);
+        line.Children.Add(remove);
+        line.Children.Add(range);
+        var caption = new TextBlock { Text = $"[{label}] {text}", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        line.Children.Add(caption);
+
+        var row = new Row(stat, use, min, max);
+        use.Click += (_, _) =>
+        {
+            caption.Opacity = use.IsChecked == true ? 1 : 0.45;
+            OnEdited();
+        };
+        remove.Click += (_, _) =>
+        {
+            group.Rows.Remove(row);
+            group.Lines.Children.Remove(line);
+            Refresh();
+            OnEdited();
+        };
+        group.Rows.Add(row);
+        group.Lines.Children.Add(line);
+        Refresh();
+        OnEdited();
+        min.Focus();
+    }
+
+    /// <summary>체크된 조건. 숫자가 아닌 것이 있으면 <see cref="BadNumberException"/>.</summary>
+    public IReadOnlyList<StatGroup> Read()
+    {
+        var result = new List<StatGroup>();
+        foreach (var group in groups)
+        {
+            var stats = group.Rows.Where(row => row.Use.IsChecked == true)
+                .Select(row => new StatCondition(row.Stat.Id, SearchFields.Read(row.Min), SearchFields.Read(row.Max))).ToList();
+            if (stats.Count > 0)
+            {
+                var need = group.Kind == StatGroupKind.Count && SearchFields.Read(group.Need) is { } count ? Math.Clamp((int)Math.Ceiling(count), 1, stats.Count) : (int?)null;
+                result.Add(new StatGroup(group.Kind, stats, need));
+            }
+        }
+
+        return result;
+    }
+
+    public void Clear()
+    {
+        groups.Clear();
+        Children.Clear();
+        active = Add(StatGroupKind.And);
+        OnEdited();
+    }
+
+    private Group Add(StatGroupKind kind)
+    {
+        var combo = new ComboBox { Width = 190, MinHeight = 26, Height = 26 };
+        System.Windows.Automation.AutomationProperties.SetName(combo, "옵션 묶음 방법");
+        foreach (var (value, label) in Kinds)
+        {
+            combo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+        }
+
+        combo.SelectedIndex = Array.FindIndex(Kinds, entry => entry.Kind == kind);
+        var need = SearchFields.NumberBox("몇 개 이상", "이 묶음에서 몇 개 이상 맞아야 하는지 적습니다. 비우면 1개입니다.", OnEdited, () => Submitted?.Invoke());
+        need.Width = 40;
+        var needPanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 0) };
+        needPanel.Children.Add(need);
+        needPanel.Children.Add(new TextBlock { Text = "개 이상", Foreground = SearchFields.Brush("Muted"), Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        var remove = new Button { Content = "묶음 빼기", Style = (Style)Application.Current.FindResource("IconButton"), FontSize = 11.5 };
+        var header = new DockPanel();
+        DockPanel.SetDock(remove, Dock.Right);
+        header.Children.Add(remove);
+        var left = new StackPanel { Orientation = Orientation.Horizontal };
+        left.Children.Add(combo);
+        left.Children.Add(needPanel);
+        header.Children.Add(left);
+
+        var lines = new StackPanel();
+        var hint = new TextBlock { Text = "위 칸에서 옵션을 고르면 이 묶음에 들어갑니다.", FontSize = 11.5, Foreground = SearchFields.Brush("Faint"), Margin = new Thickness(2, 5, 0, 0) };
+        var body = new StackPanel();
+        body.Children.Add(header);
+        body.Children.Add(hint);
+        body.Children.Add(lines);
+        var root = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 6, 5, 6), Margin = new Thickness(0, 5, 0, 0), Child = body, Background = SearchFields.Brush("Panel") };
+
+        var group = new Group(root, header, hint, lines, combo, need, needPanel, remove);
+        root.PreviewMouseDown += (_, _) =>
+        {
+            active = group;
+            Refresh();
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            Refresh();
+            OnEdited();
+        };
+        remove.Click += (_, _) =>
+        {
+            groups.Remove(group);
+            Children.Remove(root);
+            if (active == group)
+            {
+                active = groups[^1];
+            }
+
+            Refresh();
+            OnEdited();
+        };
+        groups.Add(group);
+        Children.Add(root);
+        active ??= group;
+        Refresh();
+        return group;
+    }
+
+    /// <summary>묶음이 하나뿐이고 비어 있으면 아무것도 보이지 않는다.</summary>
+    private void Refresh()
+    {
+        foreach (var group in groups)
+        {
+            var several = groups.Count > 1;
+            group.Root.Visibility = Show(several || group.Rows.Count > 0);
+            group.Hint.Visibility = Show(group.Rows.Count == 0);
+            group.NeedPanel.Visibility = Show(group.Kind == StatGroupKind.Count);
+            group.Remove.Visibility = Show(several);
+            group.Root.BorderBrush = SearchFields.Brush(several && group == active ? "AccentHover" : "Line");
+        }
+
+        static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnEdited() => Edited?.Invoke();
+
+    private sealed record Row(StatDefinition Stat, CheckBox Use, TextBox Min, TextBox Max);
+
+    private sealed record Group(Border Root, DockPanel Header, TextBlock Hint, StackPanel Lines, ComboBox Combo, TextBox Need, StackPanel NeedPanel, Button Remove)
+    {
+        public List<Row> Rows { get; } = [];
+
+        public StatGroupKind Kind => (StatGroupKind)((ComboBoxItem)Combo.SelectedItem).Tag;
+    }
+}

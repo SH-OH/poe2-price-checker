@@ -19,13 +19,16 @@ public enum SearchTargetKind
 
     /// <summary>목록에서 고르지 않고 적은 글 그대로 찾기.</summary>
     Term,
+
+    /// <summary>이름 없이 필터만으로 찾기.</summary>
+    Any,
 }
 
 /// <summary>검색할 대상 하나. 자동 완성 목록에서 고른다.</summary>
 /// <param name="Text">화면에 보이는 이름.</param>
 /// <param name="Detail">이름 옆에 작게 보이는 설명.</param>
 /// <param name="Value">거래소에 보낼 값. 고유 이름, 베이스 유형, 분류 id, 화폐 id, 적은 글 중 하나.</param>
-/// <param name="Group">베이스 유형의 큰 분류("gem", "weapon" 등). 다른 대상이면 null.</param>
+/// <param name="Group">베이스 유형의 큰 분류("gem", "weapon" 등). 고유 아이템도 갖는다. 다른 대상이면 null.</param>
 /// <param name="AlsoInItemSearch">화폐류지만 상인 보관함(즉시 구입)에도 올라올 수 있어 아이템 검색도 함께 할지.</param>
 public sealed record SearchTarget(SearchTargetKind Kind, string Text, string Detail, string Value, string? Group = null, bool AlsoInItemSearch = false)
 {
@@ -36,9 +39,22 @@ public sealed record SearchTarget(SearchTargetKind Kind, string Text, string Det
     {
         SearchTargetKind.Exchange => false,
         SearchTargetKind.BaseType => Group is not ("gem" or "currency"),
-        SearchTargetKind.ItemKind => !Value.StartsWith("gem", StringComparison.Ordinal),
+        SearchTargetKind.ItemKind => !Value.StartsWith("gem", StringComparison.Ordinal) && !Value.StartsWith("currency", StringComparison.Ordinal),
         _ => true,
     };
+
+    public bool CanBeCorrupted => HasMods || IsGem;
+
+    /// <summary>웹 거래소의 나머지 필터를 쓸 수 있는 대상인지. 화폐 거래소에는 그런 필터가 없다.</summary>
+    public bool HasFilters => Kind != SearchTargetKind.Exchange;
+
+    /// <summary>아이템 분류 id. 모르면 null.</summary>
+    public string? Category => Kind == SearchTargetKind.ItemKind ? Value : Group;
+
+    /// <summary>무엇인지 정해지지 않아서 아이템 종류를 따로 고를 수 있는 대상인지.</summary>
+    public bool CanNarrowCategory => Kind is SearchTargetKind.Term or SearchTargetKind.Any;
+
+    public static SearchTarget Anything { get; } = new(SearchTargetKind.Any, "모든 아이템", "이름 없이 필터로 찾기", string.Empty);
 
     /// <summary>희귀도를 고를 수 있는 대상인지. 고유 아이템은 이미 정해져 있다.</summary>
     public bool HasRarity => HasMods && Kind != SearchTargetKind.Unique;
@@ -87,7 +103,7 @@ public sealed class ItemSearchIndex
 
         foreach (var unique in catalog.Uniques)
         {
-            Add(new SearchTarget(SearchTargetKind.Unique, unique.Name, $"고유 · {unique.Type}", unique.Name), unique.Name, $"{unique.Name} {unique.Type}");
+            Add(new SearchTarget(SearchTargetKind.Unique, unique.Name, $"고유 · {unique.Type}", unique.Name, unique.Category), unique.Name, $"{unique.Name} {unique.Type}");
         }
 
         foreach (var (type, group) in catalog.BaseTypes)
