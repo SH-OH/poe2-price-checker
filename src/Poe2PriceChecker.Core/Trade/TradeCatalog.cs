@@ -72,6 +72,7 @@ public sealed class TradeCatalog
     private readonly Dictionary<string, UniqueItem> uniquesByName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ExchangeItem> exchangeByText = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ExchangeItem> exchangeById = new(StringComparer.Ordinal);
+    private readonly List<StatDefinition> searchableStats = [];
 
     private TradeCatalog(string statsJson, string itemsJson, string staticJson)
     {
@@ -228,6 +229,18 @@ public sealed class TradeCatalog
     /// <summary>거래소에 있는 고유 아이템 이름.</summary>
     public IReadOnlyCollection<string> UniqueNames => uniquesByName.Keys;
 
+    /// <summary>거래소에 있는 고유 아이템. 이름마다 하나씩이다.</summary>
+    public IReadOnlyCollection<UniqueItem> Uniques => uniquesByName.Values;
+
+    /// <summary>거래소에 있는 베이스 유형(장비, 젬, 화폐 등)과 큰 분류. 예: "사파이어 반지" → "accessory".</summary>
+    public IReadOnlyDictionary<string, string> BaseTypes => baseTypeCategory;
+
+    /// <summary>화폐 거래소에서 사고파는 아이템 (화폐, 룬, 에센스, 경로석 등).</summary>
+    public IReadOnlyCollection<ExchangeItem> ExchangeItems => exchangeById.Values;
+
+    /// <summary>검색 조건으로 고를 수 있는 옵션. 유사(합계) 옵션도 들어 있다. 순서는 거래소와 같다.</summary>
+    public IReadOnlyList<StatDefinition> SearchableStats => searchableStats;
+
     public UniqueItem? FindUnique(string name) => uniquesByName.GetValueOrDefault(name);
 
     public ExchangeItem? FindExchangeItem(string text) => exchangeByText.GetValueOrDefault(text.Trim());
@@ -244,6 +257,14 @@ public sealed class TradeCatalog
         foreach (var group in document.RootElement.GetProperty("result").EnumerateArray())
         {
             var category = group.GetProperty("id").GetString() ?? string.Empty;
+            foreach (var entry in group.GetProperty("entries").EnumerateArray())
+            {
+                if (entry.GetProperty("id").GetString() is { } statId && entry.GetProperty("text").GetString() is { Length: > 0 } statText)
+                {
+                    searchableStats.Add(new StatDefinition(statId, category, statText));
+                }
+            }
+
             if (category is "pseudo" or "skill" or "sanctum")
             {
                 continue;

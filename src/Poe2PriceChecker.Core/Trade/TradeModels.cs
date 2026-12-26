@@ -36,6 +36,12 @@ public sealed class Listing
     [JsonPropertyName("indexed")] public DateTimeOffset? Indexed { get; set; }
     [JsonPropertyName("price")] public ListingPrice? Price { get; set; }
     [JsonPropertyName("account")] public TradeAccount? Account { get; set; }
+
+    /// <summary>즉시 구입할 때 내는 골드. 즉시 구입 매물에만 있다.</summary>
+    [JsonPropertyName("fee")] public double? GoldFee { get; set; }
+
+    /// <summary>직접 거래할 때 판매자에게 보내는 귓속말.</summary>
+    [JsonPropertyName("whisper")] public string? Whisper { get; set; }
 }
 
 public sealed class ListingPrice
@@ -99,6 +105,9 @@ public sealed class ExchangeListing
     [JsonPropertyName("indexed")] public DateTimeOffset? Indexed { get; set; }
     [JsonPropertyName("account")] public TradeAccount? Account { get; set; }
     [JsonPropertyName("offers")] public List<ExchangeOffer> Offers { get; set; } = [];
+
+    /// <summary>귓속말 틀. {0}에 살 물건, {1}에 낼 화폐가 들어간다.</summary>
+    [JsonPropertyName("whisper")] public string? Whisper { get; set; }
 }
 
 public sealed class ExchangeOffer
@@ -112,6 +121,9 @@ public sealed class ExchangeSide
     [JsonPropertyName("currency")] public string? Currency { get; set; }
     [JsonPropertyName("amount")] public double Amount { get; set; }
     [JsonPropertyName("stock")] public int? Stock { get; set; }
+
+    /// <summary>귓속말에 넣을 글 틀. {0}에 개수가 들어간다.</summary>
+    [JsonPropertyName("whisper")] public string? Whisper { get; set; }
 }
 
 internal sealed class TradeErrorResponse

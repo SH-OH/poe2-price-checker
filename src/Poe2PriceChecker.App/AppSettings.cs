@@ -22,6 +22,9 @@ public sealed class AppSettings
     /// <summary>빌드 찾기 단축키.</summary>
     public string BuildHotkey { get; set; } = "F4";
 
+    /// <summary>거래소 검색 단축키.</summary>
+    public string SearchHotkey { get; set; } = "F5";
+
     /// <summary>
     /// 단축키 설정을 마지막으로 고친 판. 2: 기본값이 Alt+Z에서 F2로 바뀐 뒤.
     /// 예전 설정 파일에는 이 값이 없어서 0으로 읽히고, 처음 읽을 때 한 번 고친다.
@@ -149,11 +152,13 @@ internal static class SettingsStore
         var used = new HashSet<Native.Hotkey> { Native.Hotkey.TryParse(settings.Hotkey, out var price) ? price : Native.Hotkey.Default };
         var table = Usable(settings.TableHotkey, Native.Hotkey.CurrencyTable, used);
         var builds = Usable(settings.BuildHotkey, Native.Hotkey.Builds, used);
-        if (table.ToString() != settings.TableHotkey || builds.ToString() != settings.BuildHotkey)
+        var search = Usable(settings.SearchHotkey, Native.Hotkey.Search, used);
+        if (table.ToString() != settings.TableHotkey || builds.ToString() != settings.BuildHotkey || search.ToString() != settings.SearchHotkey)
         {
-            Log.Write($"[설정] 겹치거나 쓸 수 없는 단축키를 고쳤습니다: 화폐 시세표 {settings.TableHotkey} -> {table}, 빌드 찾기 {settings.BuildHotkey} -> {builds}");
+            Log.Write($"[설정] 겹치거나 쓸 수 없는 단축키를 고쳤습니다: 화폐 시세표 {settings.TableHotkey} -> {table}, 빌드 찾기 {settings.BuildHotkey} -> {builds}, 거래소 검색 {settings.SearchHotkey} -> {search}");
             settings.TableHotkey = table.ToString();
             settings.BuildHotkey = builds.ToString();
+            settings.SearchHotkey = search.ToString();
             changed = true;
         }
 

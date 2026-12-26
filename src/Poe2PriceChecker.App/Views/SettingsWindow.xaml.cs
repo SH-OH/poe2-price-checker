@@ -28,6 +28,7 @@ public partial class SettingsWindow : Window
             new HotkeyRow("시세 확인", PriceHotkeyBox, Hotkey.Default, settings.Hotkey),
             new HotkeyRow("화폐 시세표", TableHotkeyBox, Hotkey.CurrencyTable, settings.TableHotkey),
             new HotkeyRow("빌드 찾기", BuildHotkeyBox, Hotkey.Builds, settings.BuildHotkey),
+            new HotkeyRow("거래소 검색", SearchHotkeyBox, Hotkey.Search, settings.SearchHotkey),
         ];
         Select(StatusCombo, settings.ListingStatus);
         StatPercentBox.Text = settings.StatMinPercent.ToString(CultureInfo.InvariantCulture);
@@ -216,6 +217,7 @@ public partial class SettingsWindow : Window
         settings.Hotkey = hotkeyRows[0].Chosen.ToString();
         settings.TableHotkey = hotkeyRows[1].Chosen.ToString();
         settings.BuildHotkey = hotkeyRows[2].Chosen.ToString();
+        settings.SearchHotkey = hotkeyRows[3].Chosen.ToString();
         settings.ListingStatus = (StatusCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? settings.ListingStatus;
         settings.StatMinPercent = percent;
         settings.Contact = string.IsNullOrWhiteSpace(ContactBox.Text) ? null : ContactBox.Text.Trim();

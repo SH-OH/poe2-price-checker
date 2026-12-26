@@ -67,6 +67,7 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <TextBlock Grid.Row="0" Text="시세 확인" VerticalAlignment="Center" Margin="0,3" Foreground="{StaticResource Muted}" />
         <TextBox Grid.Row="0" Grid.Column="1" x:Name="PriceHotkeyBox" Tag="Price" Style="{StaticResource HotkeyBoxStyle}" AutomationProperties.Name="시세 확인 단축키" />
@@ -77,6 +78,9 @@
         <TextBlock Grid.Row="2" Text="빌드 찾기" VerticalAlignment="Center" Margin="0,3" Foreground="{StaticResource Muted}" />
         <TextBox Grid.Row="2" Grid.Column="1" x:Name="BuildHotkeyBox" Tag="Build" Style="{StaticResource HotkeyBoxStyle}" AutomationProperties.Name="빌드 찾기 단축키" />
         <Button Grid.Row="2" Grid.Column="2" Tag="Build" Content="기본값 (F4)" Margin="6,3,0,3" Padding="10,3" Click="OnDefaultHotkeyClick" />
+        <TextBlock Grid.Row="3" Text="거래소 검색" VerticalAlignment="Center" Margin="0,3" Foreground="{StaticResource Muted}" />
+        <TextBox Grid.Row="3" Grid.Column="1" x:Name="SearchHotkeyBox" Tag="Search" Style="{StaticResource HotkeyBoxStyle}" AutomationProperties.Name="거래소 검색 단축키" />
+        <Button Grid.Row="3" Grid.Column="2" Tag="Search" Content="기본값 (F5)" Margin="6,3,0,3" Padding="10,3" Click="OnDefaultHotkeyClick" />
       </Grid>
 
       <TextBlock Grid.Row="3" Text="매물 종류" VerticalAlignment="Center" Margin="0,4" />

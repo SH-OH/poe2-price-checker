@@ -1,0 +1,247 @@
+<Window x:Class="Poe2PriceChecker.App.Views.SearchWindow"
+        Icon="pack://application:,,,/Assets/app.ico"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="거래소 검색"
+        Width="720"
+        Height="760"
+        MinWidth="560"
+        MinHeight="420"
+        WindowStyle="None"
+        ResizeMode="CanResizeWithGrip"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Background="{StaticResource Bg}"
+        Foreground="{StaticResource Text}"
+        FontFamily="Malgun Gothic, Segoe UI"
+        FontSize="13"
+        BorderBrush="{StaticResource Line}"
+        BorderThickness="1">
+  <Window.Resources>
+    <!-- 자동 완성 목록 한 줄. 글자는 입력 칸에 계속 써야 하므로 목록은 포커스를 받지 않는다. -->
+    <Style x:Key="SuggestionItem" TargetType="ListBoxItem">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Foreground" Value="{StaticResource Text}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Box" Background="Transparent" Padding="8,5" CornerRadius="4">
+              <ContentPresenter />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{StaticResource Line}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="#FF2E1065" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="SuggestionList" TargetType="ListBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="MaxHeight" Value="330" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ItemContainerStyle" Value="{StaticResource SuggestionItem}" />
+    </Style>
+    <Style x:Key="FieldLabel" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{StaticResource Faint}" />
+      <Setter Property="Margin" Value="1,0,0,3" />
+    </Style>
+    <Style x:Key="ListingItem" TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{StaticResource Text}" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <ContentPresenter />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <BooleanToVisibilityConverter x:Key="Visible" />
+  </Window.Resources>
+
+  <DockPanel>
+    <!-- 머리 -->
+    <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,8" MouseLeftButtonDown="OnHeaderMouseDown">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="✕" Click="OnCloseClick" Style="{StaticResource IconButton}" ToolTip="닫기 (Esc)" VerticalAlignment="Top" />
+        <StackPanel>
+          <TextBlock Text="거래소 검색" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
+          <TextBlock x:Name="ServerText" FontSize="11.5" Foreground="{StaticResource Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,6">
+      <TextBlock x:Name="FooterText" FontSize="11" Foreground="{StaticResource Faint}" TextWrapping="Wrap" />
+    </Border>
+
+    <StackPanel DockPanel.Dock="Top" Margin="14,12,14,8">
+      <!-- 이름 -->
+      <DockPanel>
+        <Button x:Name="SearchButton" DockPanel.Dock="Right" Content="검색" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Padding="20,6" Click="OnSearchClick" />
+        <Grid>
+          <TextBox x:Name="NameBox" Padding="8,6" FontSize="14" TextChanged="OnNameChanged" PreviewKeyDown="OnNameKeyDown" LostKeyboardFocus="OnNameLostFocus" AutomationProperties.Name="아이템 이름" />
+          <TextBlock x:Name="NamePlaceholder" Text="아이템 이름이나 종류 (예: 헤드헌터, 카오스 오브, 반지)" FontSize="14" Foreground="{StaticResource Faint}"
+                     Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+          <Popup x:Name="NamePopup" PlacementTarget="{Binding ElementName=NameBox}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+            <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="3" Margin="0,2,0,0"
+                    Width="{Binding ActualWidth, ElementName=NameBox}">
+              <ListBox x:Name="NameList" Style="{StaticResource SuggestionList}" PreviewMouseLeftButtonUp="OnNamePicked">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="11.5" Foreground="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Border>
+          </Popup>
+        </Grid>
+      </DockPanel>
+
+      <!-- 조건 -->
+      <WrapPanel Margin="0,10,0,0">
+        <StackPanel Margin="0,0,8,0">
+          <TextBlock Text="사는 방법" Style="{StaticResource FieldLabel}" />
+          <ComboBox x:Name="MethodCombo" Width="142" SelectionChanged="OnConditionChanged" AutomationProperties.Name="사는 방법">
+            <ComboBoxItem Content="모두" Tag="All" IsSelected="True" />
+            <ComboBoxItem Content="즉시 구입만" Tag="Instant" />
+            <ComboBoxItem Content="직접 거래만" Tag="InPerson" />
+          </ComboBox>
+        </StackPanel>
+        <StackPanel Margin="0,0,8,0">
+          <TextBlock Text="정렬" Style="{StaticResource FieldLabel}" />
+          <ComboBox x:Name="SortCombo" Width="132" SelectionChanged="OnConditionChanged" AutomationProperties.Name="정렬">
+            <ComboBoxItem Content="가장 싼 순" Tag="PriceAscending" IsSelected="True" />
+            <ComboBoxItem Content="가장 비싼 순" Tag="PriceDescending" />
+            <ComboBoxItem Content="최근 올린 순" Tag="Newest" />
+          </ComboBox>
+        </StackPanel>
+        <StackPanel x:Name="RarityPanel" Margin="0,0,8,0">
+          <TextBlock Text="희귀도" Style="{StaticResource FieldLabel}" />
+          <ComboBox x:Name="RarityCombo" Width="104" SelectionChanged="OnConditionChanged" AutomationProperties.Name="희귀도">
+            <ComboBoxItem Content="모두" Tag="" IsSelected="True" />
+            <ComboBoxItem Content="일반" Tag="normal" />
+            <ComboBoxItem Content="마법" Tag="magic" />
+            <ComboBoxItem Content="희귀" Tag="rare" />
+            <ComboBoxItem Content="고유" Tag="unique" />
+          </ComboBox>
+        </StackPanel>
+        <StackPanel x:Name="CorruptedPanel" Margin="0,0,8,0">
+          <TextBlock Text="타락" Style="{StaticResource FieldLabel}" />
+          <ComboBox x:Name="CorruptedCombo" Width="104" SelectionChanged="OnConditionChanged" AutomationProperties.Name="타락">
+            <ComboBoxItem Content="모두" Tag="" IsSelected="True" />
+            <ComboBoxItem Content="타락 안 됨" Tag="false" />
+            <ComboBoxItem Content="타락만" Tag="true" />
+          </ComboBox>
+        </StackPanel>
+        <StackPanel x:Name="LevelPanel" Margin="0,0,8,0">
+          <TextBlock x:Name="LevelLabel" Text="아이템 레벨 이상" Style="{StaticResource FieldLabel}" />
+          <TextBox x:Name="LevelBox" Width="92" Height="28" VerticalContentAlignment="Center" PreviewKeyDown="OnFieldKeyDown" TextChanged="OnFieldEdited" AutomationProperties.Name="최소 레벨" />
+        </StackPanel>
+        <StackPanel x:Name="QuantityPanel" Margin="0,0,8,0" Visibility="Collapsed">
+          <TextBlock Text="필요한 개수" Style="{StaticResource FieldLabel}" />
+          <TextBox x:Name="QuantityBox" Width="92" Height="28" VerticalContentAlignment="Center" PreviewKeyDown="OnFieldKeyDown" TextChanged="OnFieldEdited"
+                   ToolTip="재고가 이보다 적은 묶음 판매 매물은 뺍니다. 비우면 1개입니다." AutomationProperties.Name="필요한 개수" />
+        </StackPanel>
+      </WrapPanel>
+
+      <!-- 옵션 조건 -->
+      <StackPanel x:Name="StatPanel" Margin="0,10,0,0">
+        <Grid>
+          <TextBox x:Name="StatBox" Padding="8,5" TextChanged="OnStatTextChanged" PreviewKeyDown="OnStatKeyDown" LostKeyboardFocus="OnStatLostFocus" AutomationProperties.Name="옵션 추가" />
+          <TextBlock x:Name="StatPlaceholder" Text="옵션 조건 추가 (예: 생명력 최대치, 화염 저항, 이동 속도)" Foreground="{StaticResource Faint}"
+                     Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" />
+          <Popup x:Name="StatPopup" PlacementTarget="{Binding ElementName=StatBox}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+            <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="3" Margin="0,2,0,0"
+                    Width="{Binding ActualWidth, ElementName=StatBox}">
+              <ListBox x:Name="StatList" Style="{StaticResource SuggestionList}" PreviewMouseLeftButtonUp="OnStatPicked">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Left" Text="{Binding Label}" Width="48" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                    </DockPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Border>
+          </Popup>
+        </Grid>
+        <StackPanel x:Name="StatRows" Margin="0,4,0,0" />
+      </StackPanel>
+    </StackPanel>
+
+    <!-- 결과 머리 -->
+    <DockPanel x:Name="ResultHeader" DockPanel.Dock="Top" Margin="14,0,14,6" Visibility="Collapsed">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="OpenSearchPageButton" Content="웹 거래소에서 사기" Margin="6,0,0,0" Click="OnOpenSearchPageClick"
+                ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 즉시 구입은 거래소에 로그인한 뒤 매물의 구입 버튼을 누르면 판매자 은신처로 이동합니다." />
+        <Button x:Name="OpenExchangePageButton" Content="웹 화폐 거래소" Margin="6,0,0,0" Click="OnOpenExchangePageClick"
+                ToolTip="같은 검색을 브라우저의 대량 거래 페이지에서 엽니다." />
+      </StackPanel>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock x:Name="ResultTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="ResultDetail" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0" />
+        <TextBlock x:Name="ResultWarning" FontSize="11.5" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,2,0,0" Visibility="Collapsed" />
+      </StackPanel>
+    </DockPanel>
+
+    <Grid>
+      <DockPanel x:Name="ResultPanel" Visibility="Collapsed" Margin="14,0,14,10">
+        <Button x:Name="MoreButton" DockPanel.Dock="Bottom" Content="10개 더 보기" Margin="0,8,0,0" Click="OnMoreClick" />
+        <ListBox x:Name="ListingList" Background="Transparent" BorderThickness="0" Focusable="False"
+                 HorizontalContentAlignment="Stretch" ItemContainerStyle="{StaticResource ListingItem}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 VirtualizingPanel.ScrollUnit="Pixel">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Border Background="{StaticResource Panel}" BorderBrush="{Binding Edge}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,4,6">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <Image Source="{Binding Icon}" Width="40" Height="52" Stretch="Uniform" StretchDirection="DownOnly" Margin="0,0,10,0" VerticalAlignment="Top"
+                         Visibility="{Binding HasIcon, Converter={StaticResource Visible}}" />
+                  <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                    <TextBlock Text="{Binding Name}" Foreground="{Binding NameBrush}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Info}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,1,0,0"
+                               Visibility="{Binding HasInfo, Converter={StaticResource Visible}}" />
+                    <TextBlock Text="{Binding Mods}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Visibility="{Binding HasMods, Converter={StaticResource Visible}}" />
+                    <TextBlock Text="{Binding SellerText}" FontSize="11.5" Foreground="{StaticResource Faint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" MaxWidth="210">
+                    <TextBlock Text="{Binding Price}" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Gold}" TextAlignment="Right" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding PriceDetail}" FontSize="11.5" Foreground="{StaticResource Muted}" TextAlignment="Right" TextWrapping="Wrap" Margin="0,1,0,0"
+                               Visibility="{Binding HasPriceDetail, Converter={StaticResource Visible}}" />
+                    <TextBlock Text="{Binding Method}" FontSize="12" Foreground="{Binding MethodBrush}" TextAlignment="Right" TextWrapping="Wrap" Margin="0,3,0,0" />
+                    <Button Content="{Binding WhisperLabel}" Tag="{Binding}" Click="OnWhisperClick" HorizontalAlignment="Right" Margin="0,5,0,0" Padding="9,3" FontSize="12"
+                            ToolTip="복사한 뒤 게임 채팅창에 붙여 넣으면 판매자에게 구매 귓속말이 갑니다."
+                            Visibility="{Binding HasWhisper, Converter={StaticResource Visible}}" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+      <TextBlock x:Name="EmptyText" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Muted}"
+                 TextWrapping="Wrap" Margin="40" TextAlignment="Center" LineHeight="21" />
+    </Grid>
+  </DockPanel>
+</Window>

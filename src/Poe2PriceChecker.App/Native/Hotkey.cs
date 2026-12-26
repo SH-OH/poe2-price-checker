@@ -14,6 +14,9 @@ public readonly record struct Hotkey(ModifierKeys Modifiers, Key Key)
     /// <summary>빌드 찾기 기본 단축키. 게임이 기본으로 쓰지 않는 키다.</summary>
     public static Hotkey Builds { get; } = new(ModifierKeys.None, Key.F4);
 
+    /// <summary>거래소 검색 기본 단축키.</summary>
+    public static Hotkey Search { get; } = new(ModifierKeys.None, Key.F5);
+
     /// <summary>게임에서 이동에 쓰는 키. 수정키와 같이 눌러도 이동이 끊기므로 단축키로 쓰지 않는다.</summary>
     public static IReadOnlySet<Key> MovementKeys { get; } = new HashSet<Key> { Key.W, Key.A, Key.S, Key.D };
 

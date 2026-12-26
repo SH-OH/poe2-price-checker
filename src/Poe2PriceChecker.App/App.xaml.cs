@@ -70,7 +70,7 @@ public partial class App : Application
             RegisterHotkeys();
         }
 
-        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"아이템에 마우스를 올리고 {settings.Hotkey}: 시세 확인\n{settings.TableHotkey}: 화폐 시세표, {settings.BuildHotkey}: 빌드 찾기", Forms.ToolTipIcon.Info);
+        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"아이템에 마우스를 올리고 {settings.Hotkey}: 시세 확인\n{settings.TableHotkey}: 화폐 시세표, {settings.BuildHotkey}: 빌드 찾기, {settings.SearchHotkey}: 거래소 검색", Forms.ToolTipIcon.Info);
 
         updater = new AppUpdater(UserAgent(settings.Contact));
         if (settings.CheckForUpdates)
@@ -140,6 +140,7 @@ public partial class App : Application
         launch.Font = new System.Drawing.Font(launch.Font, System.Drawing.FontStyle.Bold);
         menu.Items.Add(launch);
         menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("거래소 검색", null, async (_, _) => await OpenSearchAsync());
         menu.Items.Add("화폐 시세표", null, async (_, _) => await OpenCurrencyTableAsync());
         menu.Items.Add("빌드 찾기", null, (_, _) => OpenBuilds());
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
@@ -177,7 +178,7 @@ public partial class App : Application
             : new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
     }
 
-    /// <summary>설정에 저장된 단축키 세 개를 모두 다시 건다. 다른 프로그램이 쓰는 키는 한꺼번에 알린다.</summary>
+    /// <summary>설정에 저장된 단축키를 모두 다시 건다. 다른 프로그램이 쓰는 키는 한꺼번에 알린다.</summary>
     private void RegisterHotkeys()
     {
         if (hotkeys is null || controller is null)
@@ -191,6 +192,7 @@ public partial class App : Application
             ("시세 확인", settings.Hotkey, Hotkey.Default, () => _ = controller.OnHotkeyAsync()),
             ("화폐 시세표", settings.TableHotkey, Hotkey.CurrencyTable, () => _ = controller.OnCurrencyTableHotkeyAsync()),
             ("빌드 찾기", settings.BuildHotkey, Hotkey.Builds, OnBuildHotkey),
+            ("거래소 검색", settings.SearchHotkey, Hotkey.Search, () => _ = controller.OnSearchHotkeyAsync()),
         ];
         var failed = new List<string>();
         foreach (var (name, saved, fallback, run) in all)
@@ -252,6 +254,23 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Write($"[시세표] 창을 열지 못함: {ex}");
+        }
+    }
+
+    private async Task OpenSearchAsync()
+    {
+        if (controller is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await controller.OpenSearchAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[거래소 검색] 창을 열지 못함: {ex}");
         }
     }
 
@@ -332,7 +351,7 @@ public partial class App : Application
             settings = updated;
             SettingsStore.Save(settings);
             controller?.Apply(settings);
-            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}, {settings.TableHotkey}, {settings.BuildHotkey}");
+            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}, {settings.TableHotkey}, {settings.BuildHotkey}, {settings.SearchHotkey}");
         }
 
         if (!string.IsNullOrEmpty(settings.League))

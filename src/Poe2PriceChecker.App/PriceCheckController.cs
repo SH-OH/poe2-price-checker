@@ -8,6 +8,7 @@ using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Pricing;
+using Poe2PriceChecker.Core.Search;
 using Poe2PriceChecker.Core.Trade;
 using Forms = System.Windows.Forms;
 
@@ -21,6 +22,8 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     private static readonly TimeSpan CollectCooldown = TimeSpan.FromMinutes(5);
 
     private CurrencyTableWindow? tableWindow;
+    private SearchWindow? searchWindow;
+    private ItemSearchService? search;
     private KakaoPriceBook? kakaoBook;
     private CancellationTokenSource? collecting;
     private KakaoCollectProgress? collectProgress;
@@ -74,9 +77,15 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
 
         store = new TradeDataStore(api, AppPaths.CacheDirectory);
         service = new PriceCheckService(api, store, server.HasPoeNinja ? ninja : null, kakaoPrices: kakaoBook);
+        search = new ItemSearchService(api, store, ninja, Log.Write);
         if (tableWindow is not null)
         {
             _ = RefreshTableAsync();
+        }
+
+        if (searchWindow is not null)
+        {
+            _ = UseSearchAsync(searchWindow);
         }
 
         // 첫 검색이 빠르도록 거래소 데이터를 미리 받아 둔다.
@@ -170,6 +179,72 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
 
         tableWindow.Activate();
         await RefreshTableAsync();
+    }
+
+    /// <summary>거래소 검색 단축키를 눌렀을 때. 창이 앞에 있으면 닫고, 아니면 연다.</summary>
+    public async Task OnSearchHotkeyAsync()
+    {
+        if (searchWindow is { IsActive: true } open)
+        {
+            open.Close();
+            return;
+        }
+
+        var ours = Application.Current.Windows.OfType<Window>().Any(window => window.IsActive);
+        if (settings.OnlyWhenGameFocused && !ours && !GameWindow.IsForeground())
+        {
+            Log.Write($"[단축키] 거래소 검색: 앞 창이 POE2가 아니라 무시: {GameWindow.Describe().Summary}");
+            return;
+        }
+
+        await OpenSearchAsync();
+    }
+
+    /// <summary>거래소 검색 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
+    public async Task OpenSearchAsync()
+    {
+        if (search is null)
+        {
+            return;
+        }
+
+        if (searchWindow is not null)
+        {
+            searchWindow.Activate();
+            return;
+        }
+
+        searchWindow = new SearchWindow();
+        searchWindow.Closed += (_, _) => searchWindow = null;
+        searchWindow.Show();
+        searchWindow.Activate();
+        await UseSearchAsync(searchWindow);
+    }
+
+    /// <summary>검색 창이 지금 고른 서버와 리그를 쓰게 한다.</summary>
+    private async Task UseSearchAsync(SearchWindow target)
+    {
+        if (search is not { } current || ninja is null)
+        {
+            return;
+        }
+
+        // 묶음 판매 매물을 1개 값으로 바꿔 정렬할 환율과 화폐의 영어 이름. 카카오 거래소에도 해외 판매자의 매물이
+        // 함께 나와 값이 서로 이어져 있으므로, 두 서버 모두 poe.ninja 환율을 쓴다.
+        var league = settings.ToOptions().League;
+        if (ninja.League != league)
+        {
+            ninja.Use(league);
+        }
+
+        try
+        {
+            await target.UseAsync(current, ServerInfo.For(settings.Server).DisplayName, league);
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[거래소 검색] 준비 실패: {ex}");
+        }
     }
 
     /// <summary>시세표 창 내용을 지금 고른 서버로 다시 채운다. 해외 시세표가 오래됐으면 새로 받은 뒤 한 번 더 채운다.</summary>
@@ -715,6 +790,10 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 {
                     table.Close();
                 }
+                else if (searchWindow is { IsActive: true } open)
+                {
+                    open.HandleEscape();
+                }
                 else
                 {
                     window?.Close();
@@ -742,7 +821,11 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         {
             enterHotkeyId = hotkeys.Register(new Hotkey(ModifierKeys.None, Key.Enter), () =>
             {
-                if (window is { } current && tableWindow is not { IsActive: true })
+                if (searchWindow is { IsActive: true } open)
+                {
+                    open.HandleEnter();
+                }
+                else if (window is { } current && tableWindow is not { IsActive: true })
                 {
                     _ = current.RequestSearchAsync();
                 }
@@ -791,6 +874,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         UnregisterEnter();
         collecting?.Cancel();
         tableWindow?.Close();
+        searchWindow?.Close();
         api?.Dispose();
         ninja?.Dispose();
     }
