@@ -8,7 +8,7 @@ using Poe2PriceChecker.Core.Builds;
 
 namespace Poe2PriceChecker.App.Views;
 
-/// <summary>지도에 이름표를 붙일 칸. Tip은 이 칸에 마우스를 올렸을 때 맨 아래에 보일 말이다.</summary>
+/// <summary>지도에 이름표를 붙일 칸. Text가 비어 있으면 이름표 없이 색만 칠한다. Tip은 이 칸에 마우스를 올렸을 때 맨 아래에 보일 말이다.</summary>
 public sealed record PassiveMark(IReadOnlyList<int> Nodes, string Text, AscendancyState State, string Tip);
 
 /// <summary>
@@ -85,6 +85,9 @@ public sealed class PassiveTreeView : FrameworkElement
         };
     }
 
+    /// <summary>시작 칸에 마우스를 올렸을 때 보일 말.</summary>
+    public string StartText { get; init; } = "내 직업의 시작점";
+
     /// <summary>true면 언제나 트리 전체를 보여 주고, 끌기와 확대를 하지 않는다. 휠은 창을 넘기는 데 쓴다.</summary>
     public bool Fixed { get; init; }
 
@@ -96,15 +99,19 @@ public sealed class PassiveTreeView : FrameworkElement
     public void Show(string className, TakenPassives done, IReadOnlyList<BuildPassives> groups)
     {
         marked.Clear();
-        Draw(className, done, groups);
+        Draw(className, done, groups, keepView: false);
     }
 
-    /// <summary>전직 트리를 그린다. 아직 찍지 않는 칸에도 순서를 적는다.</summary>
-    public void ShowAscendancy(PassiveTree ascendancy, string name, IReadOnlyList<PassiveMark> marks)
+    /// <summary>
+    /// 전직 트리나 아틀라스 트리를 그린다. 아직 찍지 않는 칸에도 순서를 적는다. name은 시작 칸을 찾을 때 쓰는 트리 이름이다.
+    /// 같은 트리에서 체크만 바꿀 때는 keepView를 켜서 보던 곳에 그대로 둔다.
+    /// </summary>
+    public void ShowMarks(PassiveTree shown, string name, IReadOnlyList<PassiveMark> marks, bool keepView = false)
     {
-        if (tree != ascendancy)
+        if (tree != shown)
         {
-            tree = ascendancy;
+            tree = shown;
+            keepView = false;
             DrawBase();
         }
 
@@ -122,7 +129,7 @@ public sealed class PassiveTreeView : FrameworkElement
         var refund = In(AscendancyState.Refund).ToList();
         var done = new TakenPassives();
         done.Apply(Group(In(AscendancyState.Done).Concat(refund)));
-        Draw(name, done, [Group(In(AscendancyState.Now), refund)]);
+        Draw(name, done, [Group(In(AscendancyState.Now), refund)], keepView);
     }
 
     private void DrawBase()
@@ -136,7 +143,7 @@ public sealed class PassiveTreeView : FrameworkElement
         context.DrawDrawing(background);
     }
 
-    private void Draw(string className, TakenPassives done, IReadOnlyList<BuildPassives> groups)
+    private void Draw(string className, TakenPassives done, IReadOnlyList<BuildPassives> groups, bool keepView)
     {
         labels.Clear();
         Hover(null);
@@ -242,13 +249,20 @@ public sealed class PassiveTreeView : FrameworkElement
 
         foreach (var mark in marked.Values.Distinct())
         {
-            if (mark.Nodes.Count > 0 && tree.Find(mark.Nodes[^1]) is { } spot)
+            if (mark.Text.Length > 0 && mark.Nodes.Count > 0 && tree.Find(mark.Nodes[^1]) is { } spot)
             {
                 labels.Add((new Point(spot.X, spot.Y), mark.Text, BrushOf(mark.State)));
             }
         }
 
-        ShowFocus();
+        if (keepView && fitted)
+        {
+            UpdateView();
+        }
+        else
+        {
+            ShowFocus();
+        }
     }
 
     internal static Brush BrushOf(AscendancyState state) => state switch
@@ -545,7 +559,7 @@ public sealed class PassiveTreeView : FrameworkElement
     {
         if (node.Kind == PassiveKind.ClassStart)
         {
-            return start is { } own && own == new Point(node.X, node.Y) ? Line(Fixed ? "전직 트리의 시작점" : "내 직업의 시작점", DoneBrush, 14, bold: true) : null;
+            return start is { } own && own == new Point(node.X, node.Y) ? Line(StartText, DoneBrush, 14, bold: true) : null;
         }
 
         if (tree.TextOf(node.Id, className) is not { } text)

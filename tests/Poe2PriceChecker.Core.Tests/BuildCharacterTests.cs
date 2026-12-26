@@ -60,4 +60,17 @@ public class BuildCharacterTests
         Assert.Equal((saved.Id, saved.BuildId, saved.Name, saved.Level, saved.Tab), (loaded.Id, loaded.BuildId, loaded.Name, loaded.Level, loaded.Tab));
         Assert.Equal(saved.Done, loaded.Done);
     }
+
+    [Fact]
+    public void AtlasChecksCanBeCopiedFromAnotherCharacter()
+    {
+        var first = new BuildCharacter { Id = "a", Done = ["atlas/core/1", "atlas/core/2", "ice-shot-deadeye/1/할 일"] };
+        var second = new BuildCharacter { Id = "b", Done = ["atlas/core/9", "other/1/할 일"] };
+
+        Assert.True(first.HasAtlas);
+        second.CopyAtlasFrom(first);
+
+        Assert.Equal(["atlas/core/1", "atlas/core/2", "other/1/할 일"], second.Done.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain("HasAtlas", System.Text.Json.JsonSerializer.Serialize(second));
+    }
 }

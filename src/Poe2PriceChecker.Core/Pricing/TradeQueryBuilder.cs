@@ -25,26 +25,28 @@ public static class TradeQueryBuilder
         }
 
         var filters = new JsonArray();
-        foreach (var stat in plan.Stats.Where(stat => stat.Enabled))
-        {
-            var filter = new JsonObject
-            {
-                ["id"] = stat.Match.Stat.Id,
-                ["disabled"] = false,
-            };
-            if (stat.Min is { } min)
-            {
-                filter["value"] = new JsonObject { ["min"] = min };
-            }
-
-            filters.Add(filter);
-        }
-
-        query["stats"] = new JsonArray(new JsonObject
+        var groups = new JsonArray(new JsonObject
         {
             ["type"] = "and",
             ["filters"] = filters,
         });
+        foreach (var stat in plan.Stats.Where(stat => stat.Enabled))
+        {
+            if (stat.Others.Count == 0)
+            {
+                filters.Add(StatFilterNode(stat.Match.Stat.Id, stat.Min));
+                continue;
+            }
+
+            groups.Add(new JsonObject
+            {
+                ["type"] = "count",
+                ["value"] = new JsonObject { ["min"] = 1 },
+                ["filters"] = new JsonArray([.. stat.Others.Prepend(stat.Match.Stat.Id).Select(id => StatFilterNode(id, stat.Min))]),
+            });
+        }
+
+        query["stats"] = groups;
 
         var typeFilters = new JsonObject();
         if (plan.RarityOption is not null)
@@ -79,6 +81,22 @@ public static class TradeQueryBuilder
             allFilters["misc_filters"] = new JsonObject { ["filters"] = miscFilters };
         }
 
+        if (plan.UseWearLevel && (plan.MinWearLevel ?? plan.MaxWearLevel) is not null)
+        {
+            var level = new JsonObject();
+            if (plan.MinWearLevel is { } from)
+            {
+                level["min"] = from;
+            }
+
+            if (plan.MaxWearLevel is { } to)
+            {
+                level["max"] = to;
+            }
+
+            allFilters["req_filters"] = new JsonObject { ["filters"] = new JsonObject { ["lvl"] = level } };
+        }
+
         if (allFilters.Count > 0)
         {
             query["filters"] = allFilters;
@@ -89,6 +107,21 @@ public static class TradeQueryBuilder
             ["query"] = query,
             ["sort"] = new JsonObject { ["price"] = "asc" },
         };
+    }
+
+    private static JsonObject StatFilterNode(string id, double? min)
+    {
+        var filter = new JsonObject
+        {
+            ["id"] = id,
+            ["disabled"] = false,
+        };
+        if (min is { } value)
+        {
+            filter["value"] = new JsonObject { ["min"] = value };
+        }
+
+        return filter;
     }
 
     public static JsonObject BuildExchange(PriceCheckPlan plan)

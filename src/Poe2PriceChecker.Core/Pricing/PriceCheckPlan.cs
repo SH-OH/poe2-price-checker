@@ -16,6 +16,10 @@ public enum PriceCheckMode
 public sealed class StatFilter
 {
     public required StatMatch Match { get; init; }
+
+    /// <summary>비어 있지 않으면 Match의 옵션이나 이 옵션들 가운데 하나만 붙어 있어도 된다. 거래소 옵션 번호다.</summary>
+    public IReadOnlyList<string> Others { get; init; } = [];
+
     public bool Enabled { get; set; }
     public double? Min { get; set; }
 
@@ -53,6 +57,23 @@ public sealed class PriceCheckPlan
 
     /// <summary>아이템 레벨 최솟값으로 좁힐지.</summary>
     public bool UseItemLevel { get; set; }
+
+    /// <summary>착용 레벨 범위. 둘 다 null이면 레벨로 좁힐 수 없는 검색이다.</summary>
+    public int? MinWearLevel { get; init; }
+
+    public int? MaxWearLevel { get; init; }
+
+    /// <summary>"레벨 20~32"처럼 보여 줄 착용 레벨. 없으면 null.</summary>
+    public string? WearLevelText => (MinWearLevel, MaxWearLevel) switch
+    {
+        (null, null) => null,
+        ({ } from, { } to) => $"레벨 {from}~{to}",
+        ({ } from, null) => $"레벨 {from} 이상",
+        (null, { } to) => $"레벨 {to} 이하",
+    };
+
+    /// <summary>착용 레벨 범위로 좁힐지.</summary>
+    public bool UseWearLevel { get; set; }
 
     public string Status { get; set; } = ListingStatus.Securable;
 

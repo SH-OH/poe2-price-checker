@@ -113,6 +113,8 @@
                       ToolTip="켜면 베이스 아이템(예: 철 흉갑)이 같은 매물만 찾습니다. 끄면 같은 종류(예: 갑옷) 전체에서 찾습니다." />
             <CheckBox x:Name="UseItemLevelCheck" Content="아이템 레벨 이상" Margin="0,0,14,4" Click="OnFilterChanged"
                       ToolTip="켜면 아이템 레벨이 이 아이템 이상인 매물만 찾습니다." />
+            <CheckBox x:Name="UseWearLevelCheck" Margin="0,0,14,4" Click="OnFilterChanged"
+                      ToolTip="켜면 이 레벨에 찰 수 있는 매물만 찾습니다. 나중에 쓸 장비를 미리 보려면 끄세요." />
           </WrapPanel>
           <DockPanel Margin="0,0,0,2">
             <TextBlock DockPanel.Dock="Right" Text="최솟값" Width="56" FontSize="11" Foreground="{StaticResource Faint}" TextAlignment="Center" />

@@ -312,7 +312,7 @@ public partial class App : Application
                     saved.BuildCharacterId = id;
                 });
                 buildWindow.FoldedChanged += folded => UpdateSettings(saved => saved.BuildFolded = folded);
-                buildWindow.PriceRequested += item => _ = controller?.ShowUniquePriceAsync(item);
+                buildWindow.PriceRequested += (price, maxLevel) => _ = controller?.ShowBuildPriceAsync(price, maxLevel);
                 buildWindow.Closed += (_, _) => buildWindow = null;
                 buildWindow.Show();
             }

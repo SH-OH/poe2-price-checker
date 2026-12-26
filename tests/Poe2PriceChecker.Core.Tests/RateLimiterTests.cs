@@ -48,6 +48,26 @@ public class RateLimiterTests
         Assert.Equal(TimeSpan.FromSeconds(120), limiter.GetRequiredWait("exchange", Start));
     }
 
+    /// <summary>껐다 켜면 그전에 보낸 요청은 서버만 안다. 여섯 시간 동안 많이 찾았다고 바로 다음 검색을 막으면 안 된다.</summary>
+    [Fact]
+    public void OlderHitsKnownOnlyToTheServerDoNotFillShortWindows()
+    {
+        RateLimitRule[] rules = [new(5, 10), new(15, 60), new(30, 300), new(600, 21600)];
+        var limiter = new RateLimiter();
+        limiter.RecordHit("search", Start);
+        limiter.Update("search", new RateLimitSnapshot(rules, [1, 1, 6, 116], 0), Start);
+        Assert.Equal(TimeSpan.Zero, limiter.GetRequiredWait("search", Start.AddSeconds(2)));
+
+        // 5분 창이 정말 찼으면 그 창에서 빠질 때까지 기다린다.
+        limiter.Update("search", new RateLimitSnapshot(rules, [1, 1, 30, 116], 0), Start);
+        Assert.Equal(TimeSpan.FromSeconds(240), limiter.GetRequiredWait("search", Start));
+
+        // 기간이 같은 규칙 둘(IP와 계정)은 많은 쪽을 따른다.
+        var account = new RateLimiter();
+        account.Update("search", new RateLimitSnapshot([new(5, 10), new(3, 10)], [1, 3], 0), Start);
+        Assert.Equal(TimeSpan.FromSeconds(10), account.GetRequiredWait("search", Start));
+    }
+
     [Fact]
     public void KeysAreIndependent()
     {

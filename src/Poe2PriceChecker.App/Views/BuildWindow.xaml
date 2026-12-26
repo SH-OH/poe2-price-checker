@@ -280,6 +280,49 @@
       <WrapPanel />
     </ItemsPanelTemplate>
 
+    <!-- "시세 보기"로 찾을 것이 여럿일 때 고르는 목록 -->
+    <Style x:Key="PriceMenuItem" TargetType="MenuItem">
+      <Setter Property="Foreground" Value="{StaticResource Text}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="MenuItem">
+            <Border x:Name="Box" Background="Transparent" CornerRadius="4" Padding="10,6">
+              <StackPanel>
+                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" MaxWidth="330" HorizontalAlignment="Left" />
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{StaticResource Line}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PriceMenu" TargetType="ContextMenu">
+      <Setter Property="FontFamily" Value="Malgun Gothic, Segoe UI" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="ItemContainerStyle" Value="{StaticResource PriceMenuItem}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ContextMenu">
+            <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource AccentHover}" BorderThickness="1" CornerRadius="6" Padding="4">
+              <StackPanel>
+                <TextBlock Text="어느 것의 시세를 볼까요?" FontSize="12" Foreground="{StaticResource Gold}" Margin="10,4,10,4" />
+                <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto">
+                  <ItemsPresenter />
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- 이름, 언제, 설명으로 된 카드 -->
     <DataTemplate x:Key="NoteTemplate">
       <Border Style="{StaticResource Card}" Margin="0,0,0,6">
@@ -292,6 +335,19 @@
           <TextBlock Text="{Binding How}" Style="{StaticResource Sub}" Margin="0,2,0,0" />
           <TextBlock Text="{Binding Before}" Style="{StaticResource ChangeBefore}" />
         </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <!-- 원문 가이드 한 줄 -->
+    <DataTemplate x:Key="GuideTemplate">
+      <Border Style="{StaticResource Card}" Margin="0,0,0,6">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="브라우저로 열기" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnGuideClick" />
+          <StackPanel>
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Detail}" Style="{StaticResource Sub}" FontSize="12.5" />
+          </StackPanel>
+        </DockPanel>
       </Border>
     </DataTemplate>
 
@@ -536,7 +592,7 @@
                   <Border Style="{StaticResource Card}" Margin="0,0,0,6">
                     <DockPanel>
                       <Button DockPanel.Dock="Right" Content="시세 보기" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnPriceClick"
-                              Visibility="{Binding PriceVisibility}" ToolTip="거래소에서 이 아이템의 시세를 찾습니다." />
+                              Visibility="{Binding PriceVisibility}" ToolTip="{Binding PriceTip}" />
                       <StackPanel>
                         <WrapPanel>
                           <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" />
@@ -621,7 +677,7 @@
                   <Border BorderBrush="{StaticResource Line}" BorderThickness="{Binding Divider}" Padding="16,11,12,11">
                     <DockPanel>
                       <Button DockPanel.Dock="Right" Content="시세 보기" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnPriceClick"
-                              Visibility="{Binding PriceVisibility}" ToolTip="거래소에서 이 아이템의 시세를 찾습니다." />
+                              Visibility="{Binding PriceVisibility}" ToolTip="{Binding PriceTip}" />
                       <CheckBox Style="{StaticResource TodoCheck}" IsChecked="{Binding Done, Mode=TwoWay}" Click="OnTodoClick" AutomationProperties.Name="{Binding What}">
                         <StackPanel>
                           <WrapPanel>
@@ -689,7 +745,7 @@
               <StackPanel>
               <TextBlock x:Name="AscendancyNow" Style="{StaticResource Sub}" Margin="0,0,0,8" />
               <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4">
-                <views:PassiveTreeView x:Name="AscendancyMap" Fixed="True" Height="300" Cursor="Arrow" />
+                <views:PassiveTreeView x:Name="AscendancyMap" StartText="전직 트리의 시작점" Fixed="True" Height="300" Cursor="Arrow" />
               </Border>
               <Border Style="{StaticResource Card}" Padding="0" Margin="0,8,0,0">
                 <ItemsControl x:Name="AscendancyStepList" Focusable="False">
@@ -799,7 +855,7 @@
                 <TextBlock x:Name="GearTitle" Style="{StaticResource SectionTitle}" />
               </Expander.Header>
             <StackPanel>
-            <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,10" Text="앞에 적힌 옵션일수록 중요해요. 전부 붙은 장비는 드무니까 앞의 두세 개만 맞아도 바꾸세요. '추천'은 다른 가이드 사이트의 팁을 모아 이 빌드에 맞게 고른 보충 설명이에요." />
+            <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,10" Text="앞에 적힌 옵션일수록 중요해요. 전부 붙은 장비는 드무니까 앞의 두세 개만 맞아도 바꾸세요. '시세 보기'는 내 레벨에 찰 수 있는 것 가운데 앞의 옵션이 붙은 가장 싼 매물부터 찾아요. '추천'은 다른 가이드 사이트의 팁을 모아 이 빌드에 맞게 고른 보충 설명이에요." />
             <ItemsControl x:Name="GearList" Focusable="False">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -807,7 +863,7 @@
                     <DockPanel>
                       <TextBlock DockPanel.Dock="Left" Text="{Binding Slot}" Width="128" FontSize="14.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,5,12,0" />
                       <Button DockPanel.Dock="Right" Content="시세 보기" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnPriceClick"
-                              Visibility="{Binding PriceVisibility}" ToolTip="거래소에서 이 아이템의 시세를 찾습니다." />
+                              Visibility="{Binding PriceVisibility}" ToolTip="{Binding PriceTip}" />
                       <StackPanel>
                         <WrapPanel>
                           <ItemsControl ItemsSource="{Binding Stats}" ItemTemplate="{StaticResource ChipTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
@@ -905,6 +961,154 @@
             </Expander>
           </StackPanel>
 
+          <!-- 아틀라스 -->
+          <StackPanel x:Name="AtlasPanel">
+            <Border x:Name="AtlasEarlyBox" Background="#FF2A2212" BorderBrush="#FF7A5B1C" BorderThickness="1" CornerRadius="8" Padding="14,9" Margin="0,0,0,14">
+              <TextBlock Style="{StaticResource Body}" Text="아틀라스는 6막을 끝낸 뒤(레벨 65쯤)에 열려요. 지금은 이런 것이 있다는 정도만 봐 두고, 캠페인을 끝낸 다음 다시 오세요." />
+            </Border>
+            <Expander Style="{StaticResource Section}" Tag="atlas/points" Header="아틀라스 포인트는 이렇게 모아요">
+              <ItemsControl x:Name="AtlasPointList" ItemTemplate="{StaticResource NoteTemplate}" Focusable="False" />
+            </Expander>
+
+            <TextBlock Style="{StaticResource SectionTitle}" Margin="0,0,0,8" Text="어떤 트리를 볼까요?" />
+            <ItemsControl x:Name="AtlasTreeList" ItemsPanel="{StaticResource WrapItems}" Focusable="False" Margin="0,0,0,8">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource ChoiceButton}" Padding="13,7" Margin="0,0,6,6" Click="OnAtlasTreeClick" AutomationProperties.Name="{Binding Name}">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding Progress}" FontSize="12" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,14">
+              <StackPanel>
+                <DockPanel>
+                  <TextBlock x:Name="AtlasProgressText" DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{StaticResource Gold}" VerticalAlignment="Top" Margin="12,1,0,0" />
+                  <TextBlock x:Name="AtlasSummary" Style="{StaticResource Body}" />
+                </DockPanel>
+                <DockPanel x:Name="AtlasNextBox" Margin="0,10,0,0">
+                  <Button DockPanel.Dock="Right" Content="지도에서 보기" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnAtlasNextClick" />
+                  <StackPanel>
+                    <TextBlock x:Name="AtlasNextTitle" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="AtlasNextWhy" Style="{StaticResource Sub}" Margin="0,2,0,0" />
+                  </StackPanel>
+                </DockPanel>
+                <StackPanel x:Name="AtlasCopyBox" Margin="0,12,0,0">
+                  <TextBlock Style="{StaticResource Sub}" Text="다른 캐릭터에 체크해 둔 아틀라스가 있어요. 게임에서 이 캐릭터에도 똑같이 찍혀 있으면 가져오세요." />
+                  <ItemsControl x:Name="AtlasCopyList" ItemsPanel="{StaticResource WrapItems}" Focusable="False" Margin="0,6,0,0">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Content="{Binding Text}" Click="OnAtlasCopyClick" Margin="0,0,6,0" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <Expander x:Name="AtlasMapSection" Style="{StaticResource Section}" Tag="atlas/map" Margin="0,0,0,14">
+              <Expander.Header>
+                <TextBlock x:Name="AtlasMapTitle" Style="{StaticResource SectionTitle}" />
+              </Expander.Header>
+            <StackPanel>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,8">
+                <Button Content="지금 찍을 곳" Click="OnAtlasFocusClick" />
+                <Button Content="전체 트리" Click="OnAtlasWholeClick" />
+                <Button Content="−" Click="OnAtlasZoomOutClick" AutomationProperties.Name="축소" />
+                <Button Content="+" Click="OnAtlasZoomInClick" Margin="0" AutomationProperties.Name="확대" />
+              </StackPanel>
+            <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4">
+              <views:PassiveTreeView x:Name="AtlasMap" StartText="아틀라스 트리의 시작점" Height="400" />
+            </Border>
+            <WrapPanel Margin="0,8,0,0">
+              <Ellipse Width="11" Height="11" Fill="#FFC09A66" /><TextBlock Text="찍은 칸" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
+              <Ellipse Width="11" Height="11" Fill="#FFA78BFA" /><TextBlock Text="지금 구간에 찍을 칸" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
+              <Ellipse Width="11" Height="11" Fill="#FF78716C" /><TextBlock Text="나중에 찍을 칸" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
+              <TextBlock Text="칸에 마우스를 올리면 설명이 떠요. 끌어서 옮기고, 휠로 확대해요" Foreground="{StaticResource Faint}" />
+            </WrapPanel>
+            </StackPanel>
+            </Expander>
+
+            <ItemsControl x:Name="AtlasPhaseList" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Expander Style="{StaticResource Section}" IsExpanded="{Binding Open, Mode=TwoWay}" Margin="0,0,0,14" AutomationProperties.Name="{Binding Name}">
+                    <Expander.Header>
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Progress}" Foreground="{StaticResource Gold}" VerticalAlignment="Center" />
+                        <WrapPanel>
+                          <TextBlock Text="{Binding Name}" Style="{StaticResource SectionTitle}" FontSize="15" />
+                          <TextBlock Text="{Binding When}" Foreground="{StaticResource Muted}" FontWeight="Normal" FontSize="12.5" Margin="8,1,0,0" VerticalAlignment="Center" />
+                        </WrapPanel>
+                      </DockPanel>
+                    </Expander.Header>
+                  <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                      <Button DockPanel.Dock="Right" Content="{Binding AllText}" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnAtlasPhaseClick" />
+                      <TextBlock Text="{Binding Note}" Style="{StaticResource Sub}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <Border Style="{StaticResource Card}" Padding="0">
+                      <ItemsControl ItemsSource="{Binding Steps}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Border BorderBrush="{StaticResource Line}" BorderThickness="{Binding Divider}" Padding="16,9,12,9">
+                              <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="지도에서 보기" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnAtlasStepShowClick" />
+                                <CheckBox Style="{StaticResource TodoCheck}" IsChecked="{Binding Done, Mode=TwoWay}" Click="OnAtlasStepClick" AutomationProperties.Name="{Binding Ko}">
+                                  <StackPanel>
+                                    <WrapPanel>
+                                      <TextBlock Text="{Binding Number}" FontWeight="Bold" Foreground="{Binding Brush}" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                      <TextBlock Text="{Binding Ko}" FontSize="15" FontWeight="SemiBold" />
+                                      <TextBlock Text="{Binding En}" FontSize="12" Foreground="{StaticResource Faint}" VerticalAlignment="Center" Margin="7,1,0,0" />
+                                      <TextBlock Text="{Binding Cost}" FontSize="12.5" Foreground="{StaticResource Gold}" VerticalAlignment="Center" Margin="9,1,0,0" />
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding Why}" Style="{StaticResource Sub}" Margin="0,1,0,0" />
+                                    <DockPanel Margin="0,4,0,0" Visibility="{Binding PickVisibility}">
+                                      <TextBlock DockPanel.Dock="Left" Text="고르기" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Gold}" Margin="0,1,8,0" />
+                                      <TextBlock Style="{StaticResource Body}">
+                                        <Run Text="{Binding Pick, Mode=OneTime}" FontWeight="SemiBold" />
+                                        <Run Text="{Binding PickWhy, Mode=OneTime}" Foreground="{StaticResource Muted}" />
+                                      </TextBlock>
+                                    </DockPanel>
+                                  </StackPanel>
+                                </CheckBox>
+                              </DockPanel>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Border>
+                  </StackPanel>
+                  </Expander>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Expander x:Name="AtlasFreeSection" Style="{StaticResource Section}" Tag="atlas/free" Header="포인트 없이 켜지는 칸">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,8" Text="고유 지도에 처음 들어가면 저절로 켜져요. 포인트가 들지 않고, 위의 75포인트에도 들어가지 않아요." />
+                <ItemsControl x:Name="AtlasFreeList" ItemTemplate="{StaticResource NoteTemplate}" Focusable="False" />
+              </StackPanel>
+            </Expander>
+
+            <Expander Style="{StaticResource Section}" Tag="atlas/cautions" Header="조심할 점">
+              <Border Style="{StaticResource Card}" Padding="16,12,16,6">
+                <ItemsControl x:Name="AtlasCautionList" ItemTemplate="{StaticResource ConTemplate}" Focusable="False" />
+              </Border>
+            </Expander>
+
+            <Expander Style="{StaticResource Section}" Tag="atlas/masters" Header="지도를 도와주는 대가는 누구로 할까요?">
+              <StackPanel>
+                <TextBlock x:Name="AtlasMastersNote" Style="{StaticResource Sub}" Margin="0,0,0,8" />
+                <ItemsControl x:Name="AtlasMasterList" ItemTemplate="{StaticResource NoteTemplate}" Focusable="False" />
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+
           <!-- 도움말 -->
           <StackPanel x:Name="HelpPanel">
             <Expander Style="{StaticResource Section}" Tag="help/terms" Header="어려운 말 풀이">
@@ -925,21 +1129,14 @@
             <Expander Style="{StaticResource Section}" Tag="help/guides" Header="원문 가이드">
             <StackPanel>
           <TextBlock x:Name="SourceNoteText" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
-          <ItemsControl x:Name="GuideList" Focusable="False">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Border Style="{StaticResource Card}" Margin="0,0,0,6">
-                  <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="브라우저로 열기" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnGuideClick" />
-                    <StackPanel>
-                      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                      <TextBlock Text="{Binding Detail}" Style="{StaticResource Sub}" FontSize="12.5" />
-                    </StackPanel>
-                  </DockPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <ItemsControl x:Name="GuideList" ItemTemplate="{StaticResource GuideTemplate}" Focusable="False" />
+            </StackPanel>
+            </Expander>
+
+            <Expander x:Name="AtlasSourceSection" Style="{StaticResource Section}" Tag="help/atlas" Header="아틀라스 원문 가이드">
+            <StackPanel>
+              <TextBlock x:Name="AtlasSourceNote" Style="{StaticResource OptionalText}" Margin="0,0,0,8" />
+              <ItemsControl x:Name="AtlasGuideList" ItemTemplate="{StaticResource GuideTemplate}" Focusable="False" />
             </StackPanel>
             </Expander>
           </StackPanel>

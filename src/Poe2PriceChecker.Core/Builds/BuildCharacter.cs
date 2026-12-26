@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Poe2PriceChecker.Core.Builds;
 
 /// <summary>빌드 찾기에서 따라 키우는 캐릭터 하나. 레벨, 마지막으로 본 탭, 체크한 것을 캐릭터마다 따로 둔다.</summary>
@@ -16,8 +18,24 @@ public sealed class BuildCharacter
     /// <summary>마지막으로 본 탭. 아직 없으면 null.</summary>
     public string? Tab { get; set; }
 
-    /// <summary>체크한 할 일, 패시브, 퀘스트.</summary>
+    /// <summary>아틀라스 탭에서 마지막으로 본 트리의 id. 아직 없으면 null.</summary>
+    public string? AtlasTree { get; set; }
+
+    /// <summary>체크한 할 일, 패시브, 퀘스트, 아틀라스.</summary>
     public HashSet<string> Done { get; set; } = [];
+
+    [JsonIgnore]
+    public bool HasAtlas => Done.Any(IsAtlas);
+
+    /// <summary>다른 캐릭터의 아틀라스 체크를 그대로 가져온다. 이 캐릭터에 있던 아틀라스 체크는 지운다.</summary>
+    public void CopyAtlasFrom(BuildCharacter other)
+    {
+        var copied = other.Done.Where(IsAtlas).ToList();
+        Done.RemoveWhere(IsAtlas);
+        Done.UnionWith(copied);
+    }
+
+    private static bool IsAtlas(string key) => key.StartsWith(BuildAtlas.KeyPrefix, StringComparison.Ordinal);
 
     /// <summary>화면에 보여 줄 이름. 같은 빌드로 둘 이상 키우면 번호로 구분한다.</summary>
     public string DisplayName(string buildName) =>

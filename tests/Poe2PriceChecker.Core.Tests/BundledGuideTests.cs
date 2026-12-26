@@ -227,4 +227,75 @@ public sealed class BundledGuideTests
             }
         });
     }
+
+    [Fact]
+    public void AtlasRoutesCanBeTakenOneByOneAndFillEveryTree()
+    {
+        var atlas = BuildCatalogClient.Bundled().Atlas!;
+
+        Assert.Equal(["기본", "환영", "탐험", "심연", "균열", "사원", "의식"], atlas.Trees.Select(tree => tree.Name));
+        var free = atlas.Free.Select(node => node.Node).ToHashSet();
+        Assert.All(atlas.Trees, tree =>
+        {
+            var map = PassiveTree.Atlas(tree.Name)!;
+            var links = map.Edges
+                .SelectMany(edge => new[] { edge, (From: edge.To, To: edge.From) })
+                .ToLookup(edge => map.Nodes[edge.From].Id, edge => map.Nodes[edge.To].Id);
+            var start = map.StartOf(tree.Name)!.Value;
+            var taken = new HashSet<int> { start };
+            foreach (var node in tree.Steps.SelectMany(step => step.Route))
+            {
+                Assert.True(links[node].Any(taken.Contains), $"{tree.Name} {node}");
+                Assert.True(taken.Add(node), $"{tree.Name} {node}");
+            }
+
+            Assert.Equal(tree.Points, taken.Count - 1);
+            Assert.DoesNotContain(map.Nodes, node => !taken.Contains(node.Id) && !free.Contains(node.Id));
+            Assert.All(tree.Steps, step =>
+            {
+                Assert.Equal(step.Node, step.Route[^1]);
+                Assert.NotEmpty(step.Why);
+                Assert.NotEmpty(map.TextOf(step.Node, tree.Name)!.Stats);
+                Assert.Equal(step.Pick is null, step.PickWhy is null);
+            });
+            Assert.All(tree.Phases, phase => Assert.NotEmpty(phase.Steps));
+        });
+    }
+
+    [Fact]
+    public void AtlasProgressCountsTheSmallNodesOnTheWay()
+    {
+        var tree = BuildCatalogClient.Bundled().Atlas!.Trees[0];
+        var steps = tree.Steps.ToList();
+
+        var fresh = new AtlasProgress(tree, new HashSet<string>());
+        Assert.Equal((steps[0], tree.Phases[0], 0), (fresh.Next, fresh.Phase, fresh.Taken.Count));
+
+        var some = new AtlasProgress(tree, tree.Phases[0].Steps.Select(tree.Key).ToHashSet());
+        Assert.Equal((tree.Phases[1].Steps[0], tree.Phases[1], tree.Phases[0].Points), (some.Next, some.Phase, some.Taken.Count));
+
+        var all = new AtlasProgress(tree, steps.Select(tree.Key).ToHashSet());
+        Assert.Null(all.Next);
+        Assert.Null(all.Phase);
+        Assert.Equal(tree.Points, all.Taken.Count);
+    }
+
+    [Fact]
+    public void EveryGearLineCanBePriced()
+    {
+        Assert.All(BuildCatalogClient.Bundled().Builds, build =>
+        {
+            Assert.All(build.Stages.SelectMany(stage => stage.Gear.Select(gear => (stage, gear))), line =>
+            {
+                Assert.True(line.gear.Prices is { Count: > 0 }, $"{build.Id} {line.stage.From} {line.gear.Slot}");
+                Assert.Equal(line.gear.Prices!.Count, line.gear.Prices.Select(price => price.Label).Distinct().Count());
+            });
+            var prices = build.Stages.SelectMany(stage => stage.Gear.SelectMany(gear => gear.Prices!).Concat(stage.Todos.SelectMany(todo => todo.Prices ?? [])));
+            Assert.All(prices, price =>
+            {
+                Assert.True(price.Item is not null || price.Category is not null, price.Label);
+                Assert.All(price.Stats ?? [], stat => Assert.All(stat.Ids, id => Assert.Matches(@"^(explicit|pseudo|implicit)\.", id)));
+            });
+        });
+    }
 }
