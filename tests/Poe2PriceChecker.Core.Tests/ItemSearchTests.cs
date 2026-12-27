@@ -240,7 +240,7 @@ public sealed class ItemSearchTests : IDisposable
         Assert.Equal([true, false, true], found.Select(listing => listing.HasPrice));
         Assert.Equal("@b hi", found[1].Whisper);
         Assert.True(found[2].IsPriceHint);
-        Assert.Equal("물리 피해 181-421 · 3초 동안 50 회복 · 초당 피해 436.8 (물리 421.4, 원소 15.4) · 홈 2개 · 요구치: 레벨 65, 힘 83", found[2].Properties);
+        Assert.Equal("물리 피해 181-421 · 3초 동안 50 회복 · 초당 피해 436.8 (물리 421.4, 원소 15.4) · 요구치: 레벨 65, 힘 83", found[2].Properties);
     }
 
     [Fact]

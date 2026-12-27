@@ -48,6 +48,8 @@
                         <TextBlock Text="{Binding Reason}" FontSize="12.5" Foreground="{StaticResource Good}" TextWrapping="Wrap" Margin="0,5,0,0" />
                         <TextBlock Text="{Binding Row.Properties}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Visibility="{Binding Row.HasProperties, Converter={StaticResource Visible}}" />
+                        <TextBlock Text="{Binding Row.Sockets.Summary}" FontSize="11.5" Foreground="{StaticResource Gold}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                   Visibility="{Binding Row.HasSockets, Converter={StaticResource Visible}}" />
                         <ItemsControl ItemsSource="{Binding Mods}" Focusable="False" Margin="0,4,0,0">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate>

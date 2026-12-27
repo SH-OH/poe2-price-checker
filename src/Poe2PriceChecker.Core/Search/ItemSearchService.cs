@@ -36,6 +36,9 @@ public sealed record ListedMod(string Category, string Text)
     /// <summary>옵션 수치가 나올 수 있는 범위에서 얼마나 높은지(0~1). 수치가 정해져 있거나 범위를 모르면 null.</summary>
     public double? Roll { get; init; }
 
+    /// <summary>증강물의 "결속됨" 효과. 샤먼 전직의 "마지의 지혜"를 찍은 캐릭터만 받는다.</summary>
+    public bool Bonded { get; init; }
+
     /// <summary>글에 적힌 첫 번째 수치.</summary>
     public double? Value { get; init; }
 
@@ -107,6 +110,9 @@ public sealed record MarketListing(
     public string? Slot { get; init; }
 
     public ListedStats Stats { get; init; } = new();
+
+    /// <summary>증강물 홈과 박힌 룬. 홈이 없거나 젬이면 null.</summary>
+    public ItemSockets? Sockets { get; init; }
 
     /// <summary>피해, 방어도, 요구치처럼 옵션 위에 적힌 수치를 한 줄로 이은 글. 없으면 null.</summary>
     public string? Properties { get; init; }
@@ -555,6 +561,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         var price = listing.Price ?? new ListingPrice();
 
         var item = fetched.Item;
+        var mods = ReadMods(item);
         var name = Text(item, "name");
         var type = Text(item, "typeLine");
         // 즉시 구입 매물에만 골드 수수료가 있다. 접속하지 않은 판매자의 직접 거래 매물은 그것까지 찾아 달라고 했을 때만 나온다.
@@ -571,9 +578,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             BaseType = Text(item, "baseType"),
             Slot = ItemSlots.FromIcon(Text(item, "icon")),
             Stats = ReadStats(item),
+            Sockets = ItemSockets.Read(item, mods),
             Properties = ReadProperties(item),
             Icon = Text(item, "icon"),
-            Mods = ReadMods(item),
+            Mods = mods,
             Seller = listing.Account?.LastCharacterName ?? listing.Account?.Name,
             IsAfk = listing.Account?.Online?.Status == "afk",
             IsOffline = offline,
@@ -595,11 +603,13 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     /// <summary>거래소가 젬에 붙이는 테두리 번호(frameType).</summary>
     private const int GemFrame = 4;
 
-    /// <summary>아이템의 수치와 초당 피해, 홈, 착용 요구치를 읽는다.</summary>
+    internal static bool IsGem(JsonElement item) => item.TryGetProperty("frameType", out var frame) && frame.TryGetInt32(out var kind) && kind == GemFrame;
+
+    /// <summary>아이템의 수치와 초당 피해, 착용 요구치, 젬이면 홈까지 읽는다. 장비의 홈은 ItemSockets가 읽는다.</summary>
     public static string? ReadProperties(JsonElement item)
     {
         var lines = new List<string>();
-        Add(ReadValues(item, "properties", item.TryGetProperty("frameType", out var frame) && frame.TryGetInt32(out var kind) && kind == GemFrame ? GemProperties : null));
+        Add(ReadValues(item, "properties", IsGem(item) ? GemProperties : null));
 
         if (item.TryGetProperty("extended", out var extended) && extended.ValueKind == JsonValueKind.Object && Number("dps") is { } dps)
         {
@@ -607,7 +617,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Add([$"초당 피해 {dps:0.#} ({string.Join(", ", parts.Where(part => part is not null))})"]);
         }
 
-        if (item.TryGetProperty("sockets", out var sockets) && sockets.ValueKind == JsonValueKind.Array && sockets.GetArrayLength() is > 0 and var count)
+        if (IsGem(item) && item.TryGetProperty("sockets", out var sockets) && sockets.ValueKind == JsonValueKind.Array && sockets.GetArrayLength() is > 0 and var count)
         {
             Add([$"홈 {count}개"]);
         }
@@ -669,6 +679,9 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         ("craftedMods", "crafted"),
     ];
 
+    /// <summary>"결속됨" 효과에 붙는 도움말 표시. 서버의 언어와 상관없이 같다.</summary>
+    private const string BondedMark = "[ShamanOnlyMods";
+
     /// <summary>옵션 목록을 읽는다. 거래소는 옵션을 글자 하나로 주기도 하고 { description } 객체로 주기도 한다.</summary>
     public static IReadOnlyList<ListedMod> ReadMods(JsonElement item)
     {
@@ -690,7 +703,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                     continue;
                 }
 
-                var line = new ListedMod(category, StripMarkup(text));
+                var line = new ListedMod(category, StripMarkup(text)) { Bonded = text.Contains(BondedMark, StringComparison.Ordinal) };
                 mods.Add(mod.ValueKind == JsonValueKind.Object ? WithDetail(line, mod) : line);
             }
         }
