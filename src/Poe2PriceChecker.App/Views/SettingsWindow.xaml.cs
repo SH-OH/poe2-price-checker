@@ -31,6 +31,7 @@ public partial class SettingsWindow : Window
             new HotkeyRow("빌드 찾기", BuildHotkeyBox, Hotkey.Builds, settings.BuildHotkey),
             new HotkeyRow("거래소 검색", SearchHotkeyBox, Hotkey.Search, settings.SearchHotkey),
             new HotkeyRow("비싼 아이템", ValuableHotkeyBox, Hotkey.Valuables, settings.ValuableHotkey),
+            new HotkeyRow("보상 고르기", RewardHotkeyBox, Hotkey.Rewards, settings.RewardHotkey),
         ];
         Select(StatusCombo, settings.ListingStatus);
         StatPercentBox.Text = settings.StatMinPercent.ToString(CultureInfo.InvariantCulture);
@@ -220,6 +221,7 @@ public partial class SettingsWindow : Window
         settings.BuildHotkey = hotkeyRows[2].Chosen.ToString();
         settings.SearchHotkey = hotkeyRows[3].Chosen.ToString();
         settings.ValuableHotkey = hotkeyRows[4].Chosen.ToString();
+        settings.RewardHotkey = hotkeyRows[5].Chosen.ToString();
         settings.ListingStatus = (StatusCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? settings.ListingStatus;
         settings.StatMinPercent = percent;
         settings.Contact = string.IsNullOrWhiteSpace(ContactBox.Text) ? null : ContactBox.Text.Trim();

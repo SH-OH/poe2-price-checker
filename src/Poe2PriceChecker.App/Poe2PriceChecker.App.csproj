@@ -33,6 +33,27 @@
   <ItemGroup>
     <!-- 게임 실행: 카카오게임즈 공식 사이트를 프로그램 안에서 띄워 로그인하고 GAME START를 누른다. -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <!-- 보상 고르기: 화면 글자 읽기 엔진(Tesseract). 네이티브 파일만 쓰고 .NET 쪽은 Ocr/TesseractLineReader.cs에서 직접 부른다. -->
+    <PackageReference Include="TesseractOCR" Version="5.5.11" IncludeAssets="native" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 글자 인식 자료. 카카오 서버는 한국어, 해외 서버는 영어를 쓴다. -->
+    <EmbeddedResource Include="..\..\data\ocr\kor.traineddata" LogicalName="Poe2PriceChecker.kor.traineddata" />
+    <EmbeddedResource Include="..\..\data\ocr\eng.traineddata" LogicalName="Poe2PriceChecker.eng.traineddata" />
+  </ItemGroup>
+
+  <!-- 패키지에 함께 든 명령줄 프로그램(tesseract.exe)은 쓰지 않으므로 넣지 않는다. -->
+  <Target Name="SkipTesseractCommandLine" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Filename)%(Extension)' == 'tesseract.exe'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- 글자 인식 엔진은 Visual C++ 런타임을 쓴다. 없는 컴퓨터에서도 되도록 윈도우에서 빌드할 때 함께 넣는다. -->
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+    <VcRuntime Include="$(SystemRoot)\System32\msvcp140.dll;$(SystemRoot)\System32\vcruntime140.dll;$(SystemRoot)\System32\vcruntime140_1.dll" />
+    <None Include="@(VcRuntime->Exists())" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

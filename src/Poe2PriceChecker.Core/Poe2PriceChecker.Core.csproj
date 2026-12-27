@@ -14,6 +14,8 @@
     <EmbeddedResource Include="..\..\data\passive-text.json" LogicalName="Poe2PriceChecker.passive-text.json" />
     <!-- 놓치기 쉬운 비싼 아이템 목록 -->
     <EmbeddedResource Include="..\..\data\valuable-items.json" LogicalName="Poe2PriceChecker.valuable-items.json" />
+    <!-- 베리시움 유적의 보상 이름 (가격은 시세표에서 읽는다) -->
+    <EmbeddedResource Include="..\..\data\remnant-rewards.json" LogicalName="Poe2PriceChecker.remnant-rewards.json" />
     <!-- 고유 아이템 한글 이름 → 영어 이름 -->
     <EmbeddedResource Include="..\..\data\unique-names.json" LogicalName="Poe2PriceChecker.unique-names.json" />
   </ItemGroup>

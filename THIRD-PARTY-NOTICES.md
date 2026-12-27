@@ -87,3 +87,39 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - 전직 트리(`data/ascendancy-tree.json`)의 칸 위치, 이음줄, 이름, 효과도 게임 자료이고, PoE2DB의 1.0 트리 자료에서 옮겼다.
 - 퀘스트 보상(1~4막)과 고유 아이템 효과도 같은 프로젝트의 자료와 대조했다.
 - 빌드 내용(`data/builds.json`)은 이 저장소에 올리지 않는다. 내용은 각 빌드의 `guides`에 적힌 공개 가이드를 읽고 새로 정리한 것이다. 원문 문장은 옮기지 않았고, 창의 "도움말" 탭에서 원문을 열 수 있다.
+
+## 보상 고르기의 글자 읽기
+
+- 글자 읽기 엔진은 [Tesseract](https://github.com/tesseract-ocr/tesseract) 5.5(Apache License 2.0)와 [Leptonica](https://github.com/DanBloomberg/leptonica) 1.87이다. NuGet 패키지 [TesseractOCR](https://www.nuget.org/packages/TesseractOCR)(Apache License 2.0, Copyright 2021-2027 Kees van Spelde)에 든 윈도우용 파일을 고치지 않고 함께 넣는다. 그 패키지의 .NET 코드는 쓰지 않는다.
+- 글자 인식 자료(`data/ocr/kor.traineddata`, `data/ocr/eng.traineddata`)는 [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) 4.1.0(Apache License 2.0)을 그대로 옮겼다. 허가서 전문은 `data/ocr/LICENSE-Apache-2.0.txt`에 있다.
+- 유적 보상의 이름과 개수(`data/remnant-rewards.json`)는 게임 자료이고, [PoE2DB](https://poe2db.tw/kr/)의 룬형태 조합 페이지에서 옮겼다(사이트 내용은 CC BY-NC-SA 3.0). 고유 아이템의 부위는 poe.ninja에서 확인했다.
+
+Leptonica의 허가서:
+
+```
+/*====================================================================*
+ -  Copyright (C) 2001-2020 Leptonica.  All rights reserved.
+ -
+ -  Redistribution and use in source and binary forms, with or without
+ -  modification, are permitted provided that the following conditions
+ -  are met:
+ -  1. Redistributions of source code must retain the above copyright
+ -     notice, this list of conditions and the following disclaimer.
+ -  2. Redistributions in binary form must reproduce the above
+ -     copyright notice, this list of conditions and the following
+ -     disclaimer in the documentation and/or other materials
+ -     provided with the distribution.
+ -
+ -  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ -  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ -  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ -  A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL ANY
+ -  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ -  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ -  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ -  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+ -  OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ -  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ -  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *====================================================================*/
+```

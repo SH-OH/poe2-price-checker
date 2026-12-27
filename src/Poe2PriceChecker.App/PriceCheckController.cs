@@ -17,7 +17,7 @@ namespace Poe2PriceChecker.App;
 
 /// <summary>단축키 → 아이템 복사 → 검색 → 시세 창 표시를 잇는다.</summary>
 /// <param name="updateSettings">설정 하나를 바꿔 저장한다 (시세표 정렬, 고른 서버).</param>
-internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<AppSettings>> updateSettings) : IDisposable
+internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action<Action<AppSettings>> updateSettings) : IDisposable
 {
     /// <summary>"카카오 시세 받기"를 다시 누를 수 있기까지의 시간. 거래소 요청 제한을 아끼려는 것.</summary>
     private static readonly TimeSpan CollectCooldown = TimeSpan.FromMinutes(5);
@@ -1097,6 +1097,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             };
         }
 
+        CloseRewards();
         Place(window, gameHandle);
         if (!window.IsVisible)
         {
@@ -1268,6 +1269,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     public void Dispose()
     {
         running?.Cancel();
+        DisposeRewards();
         UnregisterEscape();
         UnregisterEnter();
         collecting?.Cancel();

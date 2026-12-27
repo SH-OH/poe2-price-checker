@@ -28,6 +28,12 @@ public sealed class AppSettings
     /// <summary>비싼 아이템 목록 단축키.</summary>
     public string ValuableHotkey { get; set; } = "F6";
 
+    /// <summary>보상 고르기 단축키.</summary>
+    public string RewardHotkey { get; set; } = "F7";
+
+    /// <summary>보상 목록을 스스로 찾지 못할 때 직접 고른 자리. 게임 화면에 대한 비율이라 해상도가 바뀌어도 맞는다.</summary>
+    public RewardArea? RewardArea { get; set; }
+
     /// <summary>
     /// 단축키 설정을 마지막으로 고친 판. 2: 기본값이 Alt+Z에서 F2로 바뀐 뒤.
     /// 예전 설정 파일에는 이 값이 없어서 0으로 읽히고, 처음 읽을 때 한 번 고친다.
@@ -91,6 +97,9 @@ public sealed class AppSettings
 
     public PriceCheckOptions ToOptions() => new(League ?? "Standard", ListingStatus, Math.Clamp(StatMinPercent, 1, 100));
 }
+
+/// <summary>게임 화면에서 보상 목록이 있는 자리. 0부터 1까지의 비율이다.</summary>
+public sealed record RewardArea(double Left, double Top, double Right, double Bottom);
 
 public enum PopupPosition
 {
@@ -160,14 +169,16 @@ internal static class SettingsStore
         var builds = Usable(settings.BuildHotkey, Native.Hotkey.Builds, used);
         var search = Usable(settings.SearchHotkey, Native.Hotkey.Search, used);
         var valuables = Usable(settings.ValuableHotkey, Native.Hotkey.Valuables, used);
+        var rewards = Usable(settings.RewardHotkey, Native.Hotkey.Rewards, used);
         if (table.ToString() != settings.TableHotkey || builds.ToString() != settings.BuildHotkey || search.ToString() != settings.SearchHotkey
-            || valuables.ToString() != settings.ValuableHotkey)
+            || valuables.ToString() != settings.ValuableHotkey || rewards.ToString() != settings.RewardHotkey)
         {
-            Log.Write($"[설정] 겹치거나 쓸 수 없는 단축키를 고쳤습니다: 화폐 시세표 {settings.TableHotkey} -> {table}, 빌드 찾기 {settings.BuildHotkey} -> {builds}, 거래소 검색 {settings.SearchHotkey} -> {search}, 비싼 아이템 {settings.ValuableHotkey} -> {valuables}");
+            Log.Write($"[설정] 겹치거나 쓸 수 없는 단축키를 고쳤습니다: 화폐 시세표 {settings.TableHotkey} -> {table}, 빌드 찾기 {settings.BuildHotkey} -> {builds}, 거래소 검색 {settings.SearchHotkey} -> {search}, 비싼 아이템 {settings.ValuableHotkey} -> {valuables}, 보상 고르기 {settings.RewardHotkey} -> {rewards}");
             settings.TableHotkey = table.ToString();
             settings.BuildHotkey = builds.ToString();
             settings.SearchHotkey = search.ToString();
             settings.ValuableHotkey = valuables.ToString();
+            settings.RewardHotkey = rewards.ToString();
             changed = true;
         }
 
@@ -201,7 +212,7 @@ internal static class SettingsStore
         System.Windows.Input.Key[] spare =
         [
             System.Windows.Input.Key.F4, System.Windows.Input.Key.F5, System.Windows.Input.Key.F6, System.Windows.Input.Key.F7,
-            System.Windows.Input.Key.F9, System.Windows.Input.Key.F10,
+            System.Windows.Input.Key.F9, System.Windows.Input.Key.F10, System.Windows.Input.Key.F11,
         ];
         var candidates = spare.Select(key => new Native.Hotkey(System.Windows.Input.ModifierKeys.None, key)).Prepend(fallback);
         if (Native.Hotkey.TryParse(saved, out var parsed) && parsed.Problem() is null)
