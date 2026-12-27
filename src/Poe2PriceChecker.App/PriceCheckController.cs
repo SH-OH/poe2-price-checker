@@ -372,7 +372,8 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                     CurrencyTableWindow.Age(age),
                     -age.TotalMinutes,
                     0,
-                    $"{price.CheckedAt.ToLocalTime():M월 d일 HH:mm} · {how} · 매물 {price.SampleSize}개 기준")));
+                    $"{price.CheckedAt.ToLocalTime():M월 d일 HH:mm} · {how} · 매물 {price.SampleSize}개 기준"),
+                info?.Trend));
         }
 
         // 기준 화폐인 엑잘티드도 넣어 디바인과의 비율을 볼 수 있게 한다.
@@ -386,7 +387,8 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 exalted?.Icon,
                 1,
                 1 / divine.Value,
-                new CurrencyTableWindow.LastCell("기준", 0, 0, "모든 가격은 엑잘티드 오브 1개 기준입니다.")));
+                new CurrencyTableWindow.LastCell("기준", 0, 0, "모든 가격은 엑잘티드 오브 1개 기준입니다."),
+                exalted?.Trend));
         }
 
         var newest = prices.Count == 0 ? (DateTimeOffset?)null : prices.Values.Max(price => price.CheckedAt);

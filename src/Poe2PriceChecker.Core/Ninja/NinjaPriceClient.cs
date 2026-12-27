@@ -8,19 +8,24 @@ public sealed record NinjaReference(double Value, string CurrencyId, DateTimeOff
 
 /// <summary>
 /// 시세표 한 줄. Value는 CurrencyId 화폐 기준 가격이다.
-/// Name, Icon, Change는 시세표 화면에서 쓰는 정보로, 영어 이름, 아이콘 주소, 최근 7일 변동(%)이다.
+/// Name, Icon, Change, Trend는 시세표 화면에서 쓰는 정보로, 영어 이름, 아이콘 주소, 최근 7일 변동(%),
+/// 그 7일 동안의 변동(%, 7일 전 가격 기준, 오래된 것부터)이다. Trend는 화폐류에만 있다.
 /// </summary>
-public sealed record PriceEntry(double Value, string CurrencyId, string? Name = null, string? Icon = null, double? Change = null);
+public sealed record PriceEntry(double Value, string CurrencyId, string? Name = null, string? Icon = null, double? Change = null, IReadOnlyList<double>? Trend = null);
 
 /// <summary>시세표 화면에 보여 줄 한 줄.</summary>
-public sealed record CurrencyRow(string Id, string Type, string EnglishName, string? Icon, double ExaltedValue, double DivineValue, double? Change);
+public sealed record CurrencyRow(string Id, string Type, string EnglishName, string? Icon, double ExaltedValue, double DivineValue, double? Change, IReadOnlyList<double>? Trend = null);
 
 /// <summary>
 /// 디스크에 저장하는 시세표. 종류(Currency, UniqueArmours 등)별로 이름이나 거래소 id → 가격을 담는다.
-/// poe.ninja 원본에서 그래프 데이터 등은 빼고 가격만 남겨 작게 유지한다.
+/// poe.ninja 원본에서 가격과 화면에 쓰는 것만 남겨 작게 유지한다.
 /// </summary>
 public sealed class PriceTable
 {
+    /// <summary>파일에 담는 것이 바뀌면 올린다. 2: 7일 흐름(Trend)을 넣음.</summary>
+    public const int CurrentVersion = 2;
+
+    [JsonPropertyName("version")] public int Version { get; set; }
     [JsonPropertyName("league")] public string League { get; set; } = string.Empty;
     [JsonPropertyName("fetchedAt")] public DateTimeOffset FetchedAt { get; set; }
     [JsonPropertyName("types")] public Dictionary<string, Dictionary<string, PriceEntry>> Types { get; set; } = new(StringComparer.Ordinal);
@@ -228,7 +233,7 @@ public sealed class NinjaPriceClient : IDisposable
                     continue;
                 }
 
-                rows.Add(new CurrencyRow(id, type, entry.Name ?? id, entry.Icon, entry.Value * exaltedPerDivine, entry.Value, entry.Change));
+                rows.Add(new CurrencyRow(id, type, entry.Name ?? id, entry.Icon, entry.Value * exaltedPerDivine, entry.Value, entry.Change, entry.Trend));
             }
         }
 
@@ -302,7 +307,7 @@ public sealed class NinjaPriceClient : IDisposable
         {
             lastAttempt = clock.GetUtcNow();
             var started = System.Diagnostics.Stopwatch.StartNew();
-            var next = new PriceTable { League = leagueName, FetchedAt = clock.GetUtcNow() };
+            var next = new PriceTable { Version = PriceTable.CurrentVersion, League = leagueName, FetchedAt = clock.GetUtcNow() };
             var failed = new List<string>();
             var escaped = Uri.EscapeDataString(leagueName);
 
@@ -423,7 +428,7 @@ public sealed class NinjaPriceClient : IDisposable
             if (!string.IsNullOrEmpty(line.Id) && line.PrimaryValue > 0)
             {
                 var item = overview.Items.FirstOrDefault(candidate => candidate.Id == line.Id);
-                result[line.Id] = new PriceEntry(line.PrimaryValue, primary, item?.Name, item?.Image, line.Sparkline?.TotalChange);
+                result[line.Id] = new PriceEntry(line.PrimaryValue, primary, item?.Name, item?.Image, line.Sparkline?.TotalChange, Trend(line.Sparkline));
             }
         }
 
@@ -455,6 +460,13 @@ public sealed class NinjaPriceClient : IDisposable
         return result;
     }
 
+    /// <summary>선을 그릴 수 있게 빈 값을 뺀다. 점이 둘이 안 되면 null.</summary>
+    private static double[]? Trend(Sparkline? sparkline)
+    {
+        var points = sparkline?.Data?.OfType<double>().Select(value => Math.Round(value, 1)).ToArray();
+        return points is { Length: >= 2 } ? points : null;
+    }
+
     private static void CopyRates(OverviewCore core, Dictionary<string, double> rates)
     {
         foreach (var (currency, rate) in core.Rates ?? [])
@@ -480,7 +492,8 @@ public sealed class NinjaPriceClient : IDisposable
             }
 
             var loaded = JsonSerializer.Deserialize<PriceTable>(File.ReadAllText(path));
-            return loaded?.League == leagueName ? loaded : null;
+            // 예전 판이 저장한 파일에는 7일 흐름이 없어서 쓰지 않고 새로 받는다.
+            return loaded?.League == leagueName && loaded.Version == PriceTable.CurrentVersion ? loaded : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -521,6 +534,7 @@ public sealed class NinjaPriceClient : IDisposable
     private sealed class Sparkline
     {
         [JsonPropertyName("totalChange")] public double? TotalChange { get; set; }
+        [JsonPropertyName("data")] public List<double?>? Data { get; set; }
     }
 
     private sealed class OverviewCore

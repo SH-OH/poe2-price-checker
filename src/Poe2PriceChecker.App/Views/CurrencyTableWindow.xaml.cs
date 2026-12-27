@@ -102,6 +102,7 @@ public partial class CurrencyTableWindow : Window
         KakaoNotice.Visibility = content.InternationalNotice ? Visibility.Visible : Visibility.Collapsed;
         MarkSource(content.KakaoMode);
         LastColumn.Header = content.LastColumnHeader;
+        TrendColumn.Header = content.KakaoMode ? "7일 흐름 (해외)" : "7일 흐름";
         SourceText.Text = content.SourceText;
         UpdateFooter();
 
@@ -241,7 +242,8 @@ public partial class CurrencyTableWindow : Window
 
     /// <summary>표 한 줄. 정렬 키(Name, TypeLabel, Exalted, Divine, ChangeSort)는 SortKeys와 같아야 한다.</summary>
     /// <param name="Extra">마지막 열. 해외 서버는 7일 변동(%), 카카오 서버는 받은 때.</param>
-    public sealed class Row(string name, string englishName, string typeLabel, string? iconPath, double exalted, double? divine, LastCell extra)
+    /// <param name="Trend">poe.ninja의 7일 흐름(%). 카카오 서버 시세에는 지난 가격이 없어서 두 서버 모두 이것을 그린다.</param>
+    public sealed class Row(string name, string englishName, string typeLabel, string? iconPath, double exalted, double? divine, LastCell extra, IReadOnlyList<double>? trend = null)
     {
         private ImageSource? icon;
         private bool iconLoaded;
@@ -256,23 +258,32 @@ public partial class CurrencyTableWindow : Window
         public string DivineText => divine is { } value ? Format(value) : "-";
         public string ChangeText { get; } = extra.Text;
         public string? ChangeTip { get; } = extra.Tip;
+        public IReadOnlyList<double>? Trend { get; } = trend;
+        public Brush TrendBrush { get; } = ToneBrush(trend is null ? 0 : ToneOf(trend[^1]));
+        public string TrendTip { get; } = trend is null
+            ? "7일 흐름이 없습니다."
+            : $"7일 전 가격(점선)과 견준 변화: {string.Join(" → ", trend.Select(ChangeLabel))} (지금)\npoe.ninja 해외 서버 평균입니다. 선의 높이는 화폐마다 따로 맞췄습니다.";
 
-        public Brush ChangeBrush { get; } = extra.Tone switch
+        public Brush ChangeBrush { get; } = ToneBrush(extra.Tone);
+
+        private static Brush ToneBrush(int tone) => tone switch
         {
             > 0 => UpBrush,
             < 0 => DownBrush,
             _ => FlatBrush,
         };
 
+        private static int ToneOf(double? change) => change switch { > 0.5 => 1, < -0.5 => -1, _ => 0 };
+
+        private static string ChangeLabel(double change) =>
+            (change > 0 ? "+" : string.Empty) + change.ToString("0.#", CultureInfo.InvariantCulture) + "%";
+
         /// <summary>해외 서버(poe.ninja) 한 줄.</summary>
         public static Row International(CurrencyRow source, string name)
         {
-            var text = source.Change is { } change
-                ? (change > 0 ? "+" : string.Empty) + change.ToString("0.#", CultureInfo.InvariantCulture) + "%"
-                : "-";
-            var tone = source.Change switch { > 0.5 => 1, < -0.5 => -1, _ => 0 };
+            var text = source.Change is { } change ? ChangeLabel(change) : "-";
             return new Row(name, source.EnglishName, CurrencyTableWindow.TypeLabel(source.Type), source.Icon,
-                source.ExaltedValue, source.DivineValue, new LastCell(text, source.Change ?? 0, tone, "지난 7일 사이 가격 변화"));
+                source.ExaltedValue, source.DivineValue, new LastCell(text, source.Change ?? 0, ToneOf(source.Change), "지난 7일 사이 가격 변화"), source.Trend);
         }
 
         /// <summary>아이콘은 처음 화면에 보일 때 받는다. 실패하면 비워 둔다.</summary>

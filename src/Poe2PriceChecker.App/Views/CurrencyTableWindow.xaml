@@ -2,10 +2,11 @@
         Icon="pack://application:,,,/Assets/app.ico"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:Poe2PriceChecker.App.Views"
         Title="화폐 시세표"
-        Width="640"
+        Width="760"
         Height="680"
-        MinWidth="460"
+        MinWidth="700"
         MinHeight="360"
         WindowStyle="None"
         ResizeMode="CanResizeWithGrip"
@@ -18,7 +19,7 @@
         BorderBrush="{StaticResource Line}"
         BorderThickness="1">
   <Window.Resources>
-    <Style TargetType="DataGridColumnHeader">
+    <Style x:Key="ColumnHeader" TargetType="DataGridColumnHeader">
       <Setter Property="Foreground" Value="{StaticResource Muted}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Cursor" Value="Hand" />
@@ -48,6 +49,11 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource ColumnHeader}" />
+    <Style x:Key="TrendHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource ColumnHeader}">
+      <Setter Property="Cursor" Value="Arrow" />
+      <Setter Property="ToolTip" Value="최근 7일 동안의 가격 흐름입니다. 점선은 7일 전 가격이고, 네모가 지금입니다. poe.ninja 해외 서버 평균입니다." />
+    </Style>
     <Style TargetType="DataGridCell">
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Padding" Value="8,0" />
@@ -69,7 +75,7 @@
       </Style.Triggers>
     </Style>
     <Style TargetType="DataGridRow">
-      <Setter Property="Height" Value="34" />
+      <Setter Property="Height" Value="36" />
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
           <Setter Property="Background" Value="{StaticResource PanelRaised}" />
@@ -162,6 +168,13 @@
           <DataGridTextColumn Header="종류" Width="86" Binding="{Binding TypeLabel}" SortMemberPath="TypeLabel" Foreground="{StaticResource Muted}" />
           <DataGridTextColumn Header="엑잘티드" Width="96" Binding="{Binding ExaltedText}" SortMemberPath="Exalted" ElementStyle="{StaticResource Right}" />
           <DataGridTextColumn Header="디바인" Width="86" Binding="{Binding DivineText}" SortMemberPath="Divine" ElementStyle="{StaticResource Right}" />
+          <DataGridTemplateColumn x:Name="TrendColumn" Header="7일 흐름" Width="132" CanUserSort="False" HeaderStyle="{StaticResource TrendHeader}">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate>
+                <views:TrendLine Values="{Binding Trend}" Stroke="{Binding TrendBrush}" Height="28" ToolTip="{Binding TrendTip}" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
           <DataGridTemplateColumn x:Name="LastColumn" Header="7일 변동" Width="96" SortMemberPath="ChangeSort" CanUserSort="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate>
