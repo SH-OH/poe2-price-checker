@@ -51,9 +51,10 @@ public sealed class TradeApiTests : IDisposable
         Assert.Equal("Seller", result.Listings[0].Seller);
         Assert.True(result.Listings[0].IsOnline);
         Assert.False(result.Listings[1].IsOnline);
-        Assert.Equal("https://poe.kakaogames.com/trade2/search/poe2/Standard/AbC123", result.TradePage!.ToString());
 
         var search = handler.Requests.Single(request => request.Method == HttpMethod.Post);
+        Assert.StartsWith("https://poe.kakaogames.com/trade2/search/poe2/Standard?q=", result.TradePage!.AbsoluteUri);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(search.Body!), TestData.SearchIn(result.TradePage)));
         Assert.Equal("https://poe.kakaogames.com/api/trade2/search/Standard", search.Url);
         Assert.Contains("explicit.stat_3299347043", search.Body);
         Assert.Contains(handler.Requests, request => request.Url == "https://poe.kakaogames.com/api/trade2/fetch/r1,r2?query=AbC123");

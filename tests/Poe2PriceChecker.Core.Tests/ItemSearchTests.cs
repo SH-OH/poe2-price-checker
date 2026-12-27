@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Search;
 using Poe2PriceChecker.Core.Trade;
@@ -256,7 +257,8 @@ public sealed class ItemSearchTests : IDisposable
 
         Assert.Equal(844, result.Total);
         Assert.False(result.HasMore);
-        Assert.Equal("https://poe.kakaogames.com/trade2/search/poe2/Standard/Q1", result.SearchPage!.ToString());
+        Assert.StartsWith("https://poe.kakaogames.com/trade2/search/poe2/Standard?q=", result.SearchPage!.AbsoluteUri);
+        Assert.True(JsonNode.DeepEquals(result.Query.BuildSearch(), TestData.SearchIn(result.SearchPage)));
         Assert.Null(result.ExchangePage);
         Assert.Equal(2, result.Listings.Count);
 
@@ -428,6 +430,8 @@ public sealed class ItemSearchTests : IDisposable
         Assert.Equal(1, Searches());
         var narrowed = await service.SearchAsync(query with { MinLevel = 80, Sort = SearchSort.PriceDescending }, "Standard");
         Assert.Equal((2, true, clock.GetUtcNow()), (narrowed.Total, narrowed.SortedHere, narrowed.FoundAt));
+        // 웹 거래소는 처음 찾은 넓은 조건이 아니라 지금 조건과 정렬로 연다.
+        Assert.True(JsonNode.DeepEquals(narrowed.Query.BuildSearch(), TestData.SearchIn(narrowed.SearchPage!)));
 
         // 매물만 보고 알 수 없는 조건, 다른 리그는 새로 찾는다.
         await Sellers(query with { Method = BuyMethod.IncludeOffline });

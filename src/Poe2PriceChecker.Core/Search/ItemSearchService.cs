@@ -255,7 +255,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         if (!refresh && FindBase(query, league) is { } known)
         {
             await LoadMoreAsync(known, cancellationToken, wait);
-            if (Reuse(known, query) is { } reused)
+            if (Reuse(known, query, league) is { } reused)
             {
                 log("[거래소 검색] 받아 둔 매물 안에서 다시 정렬하거나 좁힘");
                 Remember(reused, league);
@@ -320,7 +320,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
                 result.Total += response.Total;
                 result.HasEveryId &= response.Result.Count >= response.Total;
-                result.SearchPage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(league, response.Id);
+                result.SearchPage = api.Server.SearchPage(league, query.BuildSearch());
                 listings.AddRange(await FetchNextAsync(result, catalog, wait, cancellationToken));
             }
             catch (TradeApiException ex) when (query.UsesExchange && failure is null)
@@ -492,7 +492,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             {
                 result.Total = response.Total;
                 result.HasEveryId = complete;
-                result.SearchPage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(league, response.Id);
+                result.SearchPage = api.Server.SearchPage(league, query.BuildSearch());
             }
             else if (response.Result.Count == 0)
             {
@@ -623,10 +623,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         Recent().LastOrDefault(entry => entry.Result is { HasEveryId: true, PendingIds.Count: <= PageSize }
             && query.IsWithin(entry.Result.Query)
             && Key(query.Like(entry.Result.Query), league) == entry.Key
-            && Reuse(entry.Result, query) is not null).Result;
+            && Reuse(entry.Result, query, league) is not null).Result;
 
     /// <summary>받아 둔 매물을 이 검색에 맞게 거르고 정렬한다. 환율을 몰라 값을 견줄 수 없으면 null.</summary>
-    private ItemSearchResult? Reuse(ItemSearchResult known, ItemSearchQuery query)
+    private ItemSearchResult? Reuse(ItemSearchResult known, ItemSearchQuery query, string league)
     {
         var kept = known.All.Where(query.Accepts).ToList();
         var sameStats = query.StatSorts.SequenceEqual(known.Query.StatSorts);
@@ -642,7 +642,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Total = kept.Count == known.All.Count ? known.Total : kept.Count(listing => listing.Venue != MarketVenue.InGameExchange),
             HasEveryId = true,
             SortedHere = known.SortedHere || (resort && query.Sort != SearchSort.Newest),
-            SearchPage = query.UsesItemSearch ? known.SearchPage : null,
+            // 받아 둔 매물이 더 넓은 조건의 것이어도, 웹에서는 지금 조건으로 찾는다.
+            SearchPage = query.UsesItemSearch ? api.Server.SearchPage(league, query.BuildSearch()) : null,
             ExchangePage = query.UsesExchange ? known.ExchangePage : null,
         };
         var ordered = resort ? Sort(kept, query.Sort) : kept;
