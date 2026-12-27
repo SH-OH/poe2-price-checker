@@ -739,40 +739,12 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         {
             StatId = id,
             Tier = tier,
-            Roll = AverageRoll(values, ranges),
+            Roll = RollQuality.Of(line.Text, id, ranges),
             Value = id is not null && values.Count > 0 ? values[0] : null,
             // "stat.explicit.stat_1"에서 앞의 "stat."을 떼면 거래소 옵션 목록의 id와 같다.
             SearchId = hash is not null && hash.StartsWith("stat.", StringComparison.Ordinal) ? hash["stat.".Length..] : hash,
             Ranges = summable && sums is { Count: > 0 } ? sums : null,
         };
-    }
-
-    /// <summary>
-    /// 글에 적힌 수치를 차례로 범위와 맞춰, 범위 안에서 얼마나 높은지 평균을 낸다. 글에는 범위가 없는 숫자("4초 이내")도 있어서 범위에 드는 숫자만 쓴다.
-    /// 줄어드는 수치(음수 범위)는 어느 쪽이 좋은지 글마다 달라서 뺀다.
-    /// </summary>
-    private static double? AverageRoll(IReadOnlyList<double> values, IReadOnlyList<(double Min, double Max)> ranges)
-    {
-        var rolls = new List<double>();
-        var next = 0;
-        foreach (var (min, max) in ranges.Where(range => range.Min >= 0))
-        {
-            for (var index = next; index < values.Count; index++)
-            {
-                if (values[index] >= min && values[index] <= max)
-                {
-                    next = index + 1;
-                    if (max > min)
-                    {
-                        rolls.Add((values[index] - min) / (max - min));
-                    }
-
-                    break;
-                }
-            }
-        }
-
-        return rolls.Count > 0 ? rolls.Average() : null;
     }
 
     private static double? Number(JsonElement element, string property) =>
