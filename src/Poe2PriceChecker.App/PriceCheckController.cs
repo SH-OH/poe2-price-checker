@@ -240,20 +240,38 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
     }
 
     /// <summary>거래소 검색 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
-    public async Task OpenSearchAsync()
+    /// <param name="plan">시세 창에서 보던 것. 있으면 그 아이템과 조건으로 바꿔 매물을 보여 준다.</param>
+    public async Task OpenSearchAsync(PriceCheckPlan? plan = null)
     {
         if (search is null)
         {
             return;
         }
 
+        if (plan is not null)
+        {
+            Log.Write($"[거래소 검색] 시세 창에서 열기: {plan.Item.DisplayName}");
+        }
+
+        // 시세 창이 5분 안에 같은 조건으로 찾았으면 그 답을 이어받아 거래소 검색 횟수를 아낀다.
+        var earlier = plan is not null && plan.League == settings.ToOptions().League ? service?.FindEarlierSearch(plan) : null;
         if (searchWindow is not null)
         {
             searchWindow.Activate();
+            if (plan is not null)
+            {
+                searchWindow.ShowPlan(plan, earlier);
+            }
+
             return;
         }
 
         searchWindow = new SearchWindow();
+        if (plan is not null)
+        {
+            searchWindow.ShowPlan(plan, earlier);
+        }
+
         searchWindow.Closed += (_, _) => searchWindow = null;
         WindowMemory.Attach(searchWindow, "Search", settings, updateSettings);
         searchWindow.Show();
@@ -1069,6 +1087,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
                 Allowance = plan => api?.GetAllowance(plan.Mode == PriceCheckMode.Exchange),
                 ValuablePriceText = ValuablePriceText,
             };
+            window.OpenSearchRequested += plan => _ = OpenSearchAsync(plan);
             window.CurrencyTableRequested += () => _ = OpenCurrencyTableAsync();
             window.RecentRequested += ShowRecentCheck;
             window.SearchRequested += async (plan, useCache) =>
@@ -1121,7 +1140,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         {
             var topLeft = toDip.Transform(new Point(game.Left, game.Top));
             var bottomRight = toDip.Transform(new Point(game.Right, game.Bottom));
-            popup.PlaceFixed(PriceWindowLayout.BesideInventory(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y));
+            popup.PlaceFixed(PriceWindowLayout.BesideInventory(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y, popup.WidthForButtons));
             return;
         }
 

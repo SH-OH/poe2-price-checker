@@ -37,6 +37,7 @@ public partial class PriceWindow : Window
     public PriceWindow()
     {
         InitializeComponent();
+        WidthForButtons = MeasureButtons();
         Deactivated += (_, _) =>
         {
             // 사용자가 창을 눌러 썼다가 게임으로 돌아가면 닫는다. 화폐 시세표처럼 이 프로그램의 다른 창으로
@@ -96,7 +97,40 @@ public partial class PriceWindow : Window
         window.Dispatcher.BeginInvoke(window.Close, DispatcherPriority.ApplicationIdle);
     }
 
-    private const double ContentWidth = 420;
+    /// <summary>버튼 줄이 접히지 않는 창 너비. 화면이 좁으면 이보다 좁게 놓고 버튼을 두 줄로 접는다.</summary>
+    public double WidthForButtons { get; }
+
+    /// <summary>검색 버튼에 쓰는 글. 글이 바뀌어도 버튼 줄이 접히지 않게 가장 긴 것에 창 너비를 맞춘다.</summary>
+    private static class SearchLabel
+    {
+        public const string First = "거래소에서 찾기 (Enter)";
+        public const string Searching = "찾는 중…";
+        public const string Again = "다시 검색";
+        public const string Changed = "바뀐 조건으로 검색";
+        public static readonly string[] All = [First, Searching, Again, Changed];
+    }
+
+    /// <summary>글꼴에 따라 글 너비가 달라지므로 버튼을 실제로 재서 정한다.</summary>
+    private double MeasureButtons()
+    {
+        var unlimited = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        var shown = SearchButton.Content;
+        var row = 0.0;
+        foreach (var label in SearchLabel.All)
+        {
+            SearchButton.Content = label;
+            ButtonRow.InvalidateMeasure();
+            ButtonRow.Measure(unlimited);
+            row = Math.Max(row, ButtonRow.DesiredSize.Width);
+        }
+
+        SearchButton.Content = shown;
+        // 내용이 길면 스크롤 막대가 생겨 그만큼 좁아진다.
+        return Math.Ceiling(row + Body.Margin.Left + Body.Margin.Right + ScrollBarWidth + BorderThickness.Left + BorderThickness.Right);
+    }
+
+    /// <summary>App.xaml의 스크롤 막대 너비.</summary>
+    private const double ScrollBarWidth = 10;
 
     /// <summary>true인 동안에는 창이 앞에서 물러나도 닫지 않는다. 다음 아이템을 이 창에 이어서 보여 줄 때 쓴다.</summary>
     public bool KeepOpen { get; set; }
@@ -117,7 +151,7 @@ public partial class PriceWindow : Window
     /// <summary>높이를 내용에 맞춘다. 위치와 위아래 한계는 부르는 쪽에서 정한다.</summary>
     public void FitToContent()
     {
-        Width = ContentWidth;
+        Width = WidthForButtons;
         Height = double.NaN;
         SizeToContent = SizeToContent.Height;
     }
@@ -178,6 +212,9 @@ public partial class PriceWindow : Window
     /// <summary>"방금 본 아이템"에서 하나를 눌렀을 때.</summary>
     public event Action<RecentCheck>? RecentRequested;
 
+    /// <summary>"인게임 거래소에서 보기"를 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.</summary>
+    public event Action<PriceCheckPlan>? OpenSearchRequested;
+
     /// <summary>"화폐 시세표" 버튼을 눌렀을 때.</summary>
     public event Action? CurrencyTableRequested;
 
@@ -211,6 +248,7 @@ public partial class PriceWindow : Window
         ListingsPanel.Visibility = Visibility.Collapsed;
         ReferenceText.Visibility = Visibility.Collapsed;
         SearchButton.IsEnabled = false;
+        OpenSearchButton.IsEnabled = false;
         OpenTradeButton.IsEnabled = false;
         FooterText.Text = "Esc로 닫기";
         UpdateAllowance();
@@ -275,7 +313,8 @@ public partial class PriceWindow : Window
         UpdateAllowance();
 
         SearchButton.IsEnabled = true;
-        SearchButton.Content = "거래소에서 찾기 (Enter)";
+        SearchButton.Content = SearchLabel.First;
+        OpenSearchButton.IsEnabled = false;
         OpenTradeButton.IsEnabled = false;
         ListingsPanel.Visibility = Visibility.Collapsed;
         ReferenceText.Visibility = Visibility.Collapsed;
@@ -318,6 +357,7 @@ public partial class PriceWindow : Window
             return;
         }
 
+        OpenSearchButton.IsEnabled = true;
         SetVerdict(
             "poe.ninja 시세 (해외 서버 평균)",
             ReferencePrice(reference, instant.ReferenceCurrencyName),
@@ -337,7 +377,8 @@ public partial class PriceWindow : Window
 
         waiting = wait;
         SearchButton.IsEnabled = false;
-        SearchButton.Content = "찾는 중…";
+        SearchButton.Content = SearchLabel.Searching;
+        OpenSearchButton.IsEnabled = false;
         searchStarted = DateTime.Now;
         SetVerdict(
             "검색 중",
@@ -392,7 +433,8 @@ public partial class PriceWindow : Window
         searchTimer.Stop();
         UpdateAllowance();
         SearchButton.IsEnabled = true;
-        SearchButton.Content = "다시 검색";
+        SearchButton.Content = SearchLabel.Again;
+        OpenSearchButton.IsEnabled = true;
         showingResult = true;
         tradePage = result.TradePage;
         OpenTradeButton.IsEnabled = tradePage is not null;
@@ -549,7 +591,8 @@ public partial class PriceWindow : Window
         searchTimer.Stop();
         UpdateAllowance();
         SearchButton.IsEnabled = plan is not null;
-        SearchButton.Content = "다시 검색";
+        SearchButton.Content = SearchLabel.Again;
+        OpenSearchButton.IsEnabled = plan is not null;
         SetVerdict("검색하지 못했습니다", message, null, null, big: false);
     }
 
@@ -716,7 +759,7 @@ public partial class PriceWindow : Window
         UpdateFilterHeader();
         if (SearchButton.IsEnabled)
         {
-            SearchButton.Content = "바뀐 조건으로 검색 (Enter)";
+            SearchButton.Content = SearchLabel.Changed;
         }
     }
 
@@ -768,6 +811,15 @@ public partial class PriceWindow : Window
         var useCache = !showingResult || filtersEdited;
         filtersEdited = false;
         await SearchRequested(plan, useCache);
+    }
+
+    private void OnOpenSearchClick(object sender, RoutedEventArgs e)
+    {
+        if (plan is not null)
+        {
+            ApplyEdits();
+            OpenSearchRequested?.Invoke(plan);
+        }
     }
 
     private void OnOpenTradeClick(object sender, RoutedEventArgs e)

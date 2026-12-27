@@ -234,8 +234,9 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
     /// <param name="refresh">받아 둔 매물이 있어도 거래소에서 새로 찾는다.</param>
     /// <param name="wait">요청 제한에 닿아 기다리는 동안 남은 시간을 보려고 넘긴다. 넘기지 않아도 기다리기는 한다.</param>
+    /// <param name="earlier">시세 창이 같은 조건으로 방금 받은 응답. 있으면 거래소에 다시 검색하지 않고 매물 내용만 받는다.</param>
     public async Task<ItemSearchResult> SearchAsync(
-        ItemSearchQuery query, string league, CancellationToken cancellationToken = default, bool refresh = false, RequestWait? wait = null)
+        ItemSearchQuery query, string league, CancellationToken cancellationToken = default, bool refresh = false, RequestWait? wait = null, EarlierSearch? earlier = null)
     {
         wait ??= new RequestWait();
         var exact = FindExact(query, league);
@@ -257,7 +258,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         }
 
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
-        var result = new ItemSearchResult(query, clock.GetUtcNow()) { HasEveryId = true };
+        var result = new ItemSearchResult(query, earlier?.At ?? clock.GetUtcNow()) { HasEveryId = true };
         var listings = new List<MarketListing>();
         TradeApiException? failure = null;
 
@@ -271,7 +272,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
             try
             {
-                var response = await api.ExchangeAsync(league, query.BuildExchange(), cancellationToken, wait);
+                var response = earlier?.Exchange ?? await api.ExchangeAsync(league, query.BuildExchange(), cancellationToken, wait);
                 listings.AddRange(BulkListings(response, query, catalog));
                 result.Total += response.Total;
                 result.HasEveryId &= response.GetResults().Count >= response.Total;
@@ -288,7 +289,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         {
             try
             {
-                var response = await api.SearchAsync(league, query.BuildSearch(), cancellationToken, wait);
+                var response = earlier?.Items ?? await api.SearchAsync(league, query.BuildSearch(), cancellationToken, wait);
                 result.QueryId = response.Id;
                 foreach (var id in response.Result)
                 {

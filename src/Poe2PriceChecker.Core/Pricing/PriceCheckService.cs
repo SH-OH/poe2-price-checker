@@ -79,6 +79,9 @@ public sealed class PriceCheckResult
 /// <summary>단축키를 누르자마자 보여 줄 수 있는 것. 시세표 가격과 최근 같은 검색 결과.</summary>
 public sealed record InstantPrice(NinjaReference? Reference, string? ReferenceCurrencyName, PriceCheckResult? Cached);
 
+/// <summary>거래소가 검색에 답한 것. 거래소 검색 창이 이어받아 같은 검색을 다시 하지 않게 한다.</summary>
+public sealed record EarlierSearch(DateTimeOffset At, SearchResponse? Items = null, ExchangeResponse? Exchange = null);
+
 /// <summary>클립보드 텍스트를 받아 검색 계획을 세우고 거래소에서 시세를 가져온다.</summary>
 /// <remarks>kakaoPrices가 있으면 카카오 서버에서 확인한 화폐 시세를 화폐 시세표용으로 모아 둔다(요청을 더 하지 않는다).</remarks>
 public sealed class PriceCheckService(
@@ -96,6 +99,7 @@ public sealed class PriceCheckService(
 
     private readonly TimeProvider clock = clock ?? TimeProvider.System;
     private readonly Dictionary<string, (DateTimeOffset At, PriceCheckResult Result)> results = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, EarlierSearch> searches = new(StringComparer.Ordinal);
     private readonly Lock resultsGate = new();
 
     public ServerInfo Server => api.Server;
@@ -165,6 +169,7 @@ public sealed class PriceCheckService(
         if (plan.Mode == PriceCheckMode.Exchange)
         {
             var response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken, wait);
+            Keep(new EarlierSearch(clock.GetUtcNow(), Exchange: response));
             listings = ExchangeListings(response, catalog, ListingsToShow, ninja is null ? null : ninja.ExaltedPerUnit);
             if (kakaoPrices is not null && api.Server.Server == GameServer.Kakao
                 && plan.ExchangeWant is { } want && kakaoPrices.Estimate(listings) is { } estimate)
@@ -178,6 +183,7 @@ public sealed class PriceCheckService(
         else
         {
             var response = await api.SearchAsync(plan.League, TradeQueryBuilder.BuildSearch(plan), cancellationToken, wait);
+            Keep(new EarlierSearch(clock.GetUtcNow(), Items: response));
             total = response.Total;
             tradePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(plan.League, response.Id);
             listings = await FetchListingsAsync(response, 0, wait);
@@ -224,6 +230,14 @@ public sealed class PriceCheckService(
         }
 
         return final;
+
+        void Keep(EarlierSearch search)
+        {
+            lock (resultsGate)
+            {
+                searches[key] = search;
+            }
+        }
 
         PriceCheckResult Build(bool sellPending)
         {
@@ -360,6 +374,22 @@ public sealed class PriceCheckService(
     {
         var body = plan.Mode == PriceCheckMode.Exchange ? TradeQueryBuilder.BuildExchange(plan) : TradeQueryBuilder.BuildSearch(plan);
         return $"{api.Server.Host}|{plan.League}|{plan.Mode}|{body.ToJsonString()}";
+    }
+
+    /// <summary>이 계획과 똑같은 조건으로 5분 안에 찾은 거래소의 답. 없으면 null.</summary>
+    public EarlierSearch? FindEarlierSearch(PriceCheckPlan plan)
+    {
+        var key = CacheKey(plan);
+        lock (resultsGate)
+        {
+            var now = clock.GetUtcNow();
+            foreach (var expired in searches.Where(entry => now - entry.Value.At >= ResultCacheDuration).Select(entry => entry.Key).ToList())
+            {
+                searches.Remove(expired);
+            }
+
+            return searches.GetValueOrDefault(key);
+        }
     }
 
     private PriceCheckResult? TryGetCached(string key)
