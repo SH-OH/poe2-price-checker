@@ -43,7 +43,7 @@ public sealed class BuyPickTests : IDisposable
         Assert.Equal((Life, 2, 0.75, 115.0), (mods[1].StatId, mods[1].Tier, mods[1].Roll, mods[1].Value));
         Assert.Equal((11, 0.25), (mods[2].Tier, mods[2].Roll));
         Assert.Null(mods[3].Roll);
-        Assert.Equal((1, null), (mods[4].Tier, mods[4].Roll));
+        Assert.Equal((1, 0.5), (mods[4].Tier, mods[4].Roll));
         Assert.Equal(new ListedMod("explicit", "힘 +30"), mods[5]);
     }
 
@@ -168,6 +168,56 @@ public sealed class BuyPickTests : IDisposable
         Assert.Equal(0, picks.Single(pick => pick.Listing.Name == "나").Compared);
 
         Assert.Equal(PickBasis.PriceOnly, BuyPicker.Pick([Unique("가", 10, null)], Rings).Picks[0].Basis);
+    }
+
+    [Theory]
+    // 2026-12-27 카카오 매물의 글과 범위. 타락하면 원래 범위를 벗어난다.
+    [InlineData("물리 피해 160% 증가", "stat_1509134228", 150, 200, 0.2)]
+    [InlineData("물리 피해 224% 증가", "stat_1509134228", 150, 200, 1.48)]
+    [InlineData("물리 피해 130% 증가", "stat_1509134228", 150, 200, -0.4)]
+    [InlineData("공격 속도 15% 감소", "stat_210067635", -15, -10, 0.0)]
+    [InlineData("공격 속도 9% 감소", "stat_210067635", -15, -10, 1.2)]
+    [InlineData("플라스크 충전 소모량 15% 감소", "stat_644456512", 15, 10, 1.0)]
+    [InlineData("플라스크 충전 소모량 11% 감소", "stat_644456512", 15, 10, 0.2)]
+    [InlineData("호신부 충전 소모량 5% 감소", "stat_1570770415", 10, -10, 0.75)]
+    [InlineData("호신부 충전 소모량 6% 증가", "stat_1570770415", 10, -10, 0.2)]
+    [InlineData("플레이어에게 적용되는 감전 지속시간 50% 감소", "stat_99927264", 30, 50, 1.0)]
+    [InlineData("디버프의 감속 효력 20% 감소", "stat_924253255", -20, -10, 1.0)]
+    [InlineData("피격 시 받는 물리 피해 -4", "stat_321765853", -5, -3, 0.5)]
+    [InlineData("화염 저항 -10%", "stat_3372524247", -20, 20, 0.25)]
+    [InlineData("최근 4초 이내 치명타 명중 시 시전 속도 18% 증가", "stat_1", 10, 20, 0.8)]
+    [InlineData("투사체 공격 사용 불가", "stat_1961849903", 1, 1, null)]
+    public void RollIsHowGoodTheNumberIs(string text, string stat, double min, double max, double? expected)
+    {
+        var roll = RollQuality.Of(text, stat, [(min, max)]);
+        Assert.Equal(expected is null, roll is null);
+        Assert.Equal(expected ?? 0, roll ?? 0, 6);
+    }
+
+    [Theory]
+    [InlineData("공격 시 화염 피해 5~20 추가", 0.25)]
+    [InlineData("공격 시 화염 피해 11~30 추가", 1.35)]
+    public void RollOfTwoNumbersIsTheirAverage(string text, double expected) =>
+        Assert.Equal(expected, RollQuality.Of(text, "stat_1573130764", [(5, 10), (15, 25)])!.Value, 6);
+
+    [Fact]
+    public void CorruptedUniqueWeaponsAreJudgedByEveryModAndDamage()
+    {
+        // 2026-12-27에 순위가 뒤집힌 폭정의 손아귀 매물. 물리 피해와 공격 속도가 빠지고 힘만 견줬다.
+        static MarketListing Grip(double exalted, int physical, int slower, int strength, double damage)
+        {
+            ListedMod Line(string text, string stat, double min, double max) => new("explicit", text) { StatId = stat, Roll = RollQuality.Of(text, stat, [(min, max)]) };
+            return Ring(exalted, Line($"물리 피해 {physical}% 증가", "stat_1509134228", 150, 200), Line($"공격 속도 {slower}% 감소", "stat_210067635", -15, -10), Line($"힘 +{strength}", "stat_4080418644", 15, 30))
+                with { Rarity = "Unique", Name = "폭정의 손아귀", Slot = ItemSlots.AttackWeapon, Corrupted = true, Stats = new() { DamagePerSecond = damage } };
+        }
+
+        var picks = BuyPicker.Pick(
+        [
+            Grip(154, 224, 9, 27, 49.64), Grip(231, 223, 10, 22, 48.96), Grip(262, 220, 15, 29, 55.08), Grip(308, 221, 13, 31, 56.29),
+            Grip(308, 223, 16, 13, 45.56), Grip(360, 227, 14, 27, 46.92), Grip(360, 220, 16, 16, 44.89), Grip(720, 225, 17, 24, 45.22),
+        ], Rings).Picks;
+        Assert.Equal((1, PickBasis.RollsAndDamage), (picks[0].Position, picks[0].Basis));
+        Assert.True(picks[0].Roll > 1);
     }
 
     [Fact]
