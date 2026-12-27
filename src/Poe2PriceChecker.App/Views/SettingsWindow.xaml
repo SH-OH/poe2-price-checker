@@ -77,6 +77,7 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <TextBlock Grid.Row="0" Text="시세 확인" VerticalAlignment="Center" Margin="0,3" Foreground="{StaticResource Muted}" />
         <TextBox Grid.Row="0" Grid.Column="1" x:Name="PriceHotkeyBox" Tag="Price" Style="{StaticResource HotkeyBoxStyle}" AutomationProperties.Name="시세 확인 단축키" />
@@ -93,6 +94,9 @@
         <TextBlock Grid.Row="4" Text="비싼 아이템" VerticalAlignment="Center" Margin="0,3" Foreground="{StaticResource Muted}" />
         <TextBox Grid.Row="4" Grid.Column="1" x:Name="ValuableHotkeyBox" Tag="Valuable" Style="{StaticResource HotkeyBoxStyle}" AutomationProperties.Name="비싼 아이템 단축키" />
         <Button Grid.Row="4" Grid.Column="2" Tag="Valuable" Content="기본값 (F6)" Margin="6,3,0,3" Padding="10,3" Click="OnDefaultHotkeyClick" />
+        <TextBlock Grid.Row="5" Text="보상 고르기" VerticalAlignment="Center" Margin="0,3" Foreground="{StaticResource Muted}" />
+        <TextBox Grid.Row="5" Grid.Column="1" x:Name="RewardHotkeyBox" Tag="Reward" Style="{StaticResource HotkeyBoxStyle}" AutomationProperties.Name="보상 고르기 단축키" />
+        <Button Grid.Row="5" Grid.Column="2" Tag="Reward" Content="기본값 (F7)" Margin="6,3,0,3" Padding="10,3" Click="OnDefaultHotkeyClick" />
       </Grid>
 
       <TextBlock Grid.Row="3" Text="매물 종류" VerticalAlignment="Center" Margin="0,4" />
@@ -139,6 +143,7 @@
       <LineBreak /><LineBreak />
       이 프로그램은 Grinding Gear Games, 카카오게임즈와 관련이 없는 비공식 도구입니다.
       게임 파일이나 메모리를 건드리지 않고, 단축키를 누를 때마다 아이템 텍스트를 한 번 복사하고, 검색할 때마다 거래소에 한 번 요청합니다.
+      보상 고르기는 화면에 보이는 글자를 이 컴퓨터 안에서 읽습니다. 화면 그림은 저장하거나 보내지 않습니다.
     </TextBlock>
 
     <DockPanel Margin="0,12,0,0">

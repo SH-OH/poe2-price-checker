@@ -73,7 +73,7 @@ public partial class App : Application
             RegisterHotkeys();
         }
 
-        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"아이템에 마우스를 올리고 {settings.Hotkey}: 시세 확인\n{settings.TableHotkey}: 화폐 시세표, {settings.BuildHotkey}: 빌드 찾기, {settings.SearchHotkey}: 거래소 검색, {settings.ValuableHotkey}: 비싼 아이템", Forms.ToolTipIcon.Info);
+        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"아이템에 마우스를 올리고 {settings.Hotkey}: 시세 확인\n{settings.TableHotkey}: 화폐 시세표, {settings.BuildHotkey}: 빌드 찾기, {settings.SearchHotkey}: 거래소 검색, {settings.ValuableHotkey}: 비싼 아이템, {settings.RewardHotkey}: 보상 고르기", Forms.ToolTipIcon.Info);
 
         updater = new AppUpdater(UserAgent(settings.Contact));
         if (settings.CheckForUpdates)
@@ -180,6 +180,7 @@ public partial class App : Application
                 item.ShortcutKeyDisplayString = key();
             }
         };
+        menu.Items.Add("보상 목록 자리 고르기", null, (_, _) => controller?.ChooseRewardAreaNext());
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
         menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
         menu.Items.Add("기록 폴더 열기", null, (_, _) => OpenLogFolder());
@@ -231,6 +232,7 @@ public partial class App : Application
             ("빌드 찾기", settings.BuildHotkey, Hotkey.Builds, OnBuildHotkey),
             ("거래소 검색", settings.SearchHotkey, Hotkey.Search, () => _ = controller.OnSearchHotkeyAsync()),
             ("비싼 아이템", settings.ValuableHotkey, Hotkey.Valuables, () => _ = controller.OnValuablesHotkeyAsync()),
+            ("보상 고르기", settings.RewardHotkey, Hotkey.Rewards, () => _ = controller.OnRewardHotkeyAsync()),
         ];
         var failed = new List<string>();
         foreach (var (name, saved, fallback, run) in all)
@@ -407,7 +409,7 @@ public partial class App : Application
             settings = updated;
             SettingsStore.Save(settings);
             controller?.Apply(settings);
-            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}, {settings.TableHotkey}, {settings.BuildHotkey}, {settings.SearchHotkey}, {settings.ValuableHotkey}");
+            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}, {settings.TableHotkey}, {settings.BuildHotkey}, {settings.SearchHotkey}, {settings.ValuableHotkey}, {settings.RewardHotkey}");
         }
 
         if (!string.IsNullOrEmpty(settings.League))
