@@ -252,6 +252,14 @@ public sealed class BuildCatalogTests : IDisposable
         var unique = await Plan(new BuildPrice("헤드헌터", new BuildItem("헤드헌터", "Headhunter")));
         Assert.Equal(("헤드헌터", "unique", ItemRarity.Unique), (unique!.Name, unique.RarityOption, unique.Item.Rarity));
         Assert.False(unique.UseWearLevel);
+        Assert.Empty(unique.Stats);
+
+        // 정해 둔 옵션이 붙은 고유 아이템만 찾는다.
+        var special = await Plan(new BuildPrice("헤드헌터", new BuildItem("헤드헌터", "Headhunter"), Stats: [new BuildPriceStat("생명력", ["explicit.stat_3299347043"], 40)]));
+        Assert.Equal(("헤드헌터", "unique"), (special!.Name, special.RarityOption));
+        Assert.Equal(("explicit.stat_3299347043", 40d, true), (special.Stats.Single().Match.Stat.Id, special.Stats.Single().Min!.Value, special.Stats.Single().Enabled));
+        var query = TradeQueryBuilder.BuildSearch(special)["query"]!;
+        Assert.Contains("explicit.stat_3299347043", query["stats"]!.ToJsonString());
 
         var currency = await Plan(new BuildPrice("신성한 오브", new BuildItem("신성한 오브", "Divine Orb")));
         Assert.Equal(PriceCheckMode.Exchange, currency!.Mode);

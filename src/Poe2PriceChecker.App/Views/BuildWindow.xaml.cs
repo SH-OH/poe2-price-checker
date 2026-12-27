@@ -419,7 +419,7 @@ public partial class BuildWindow : Window
             : rows.All(row => row.State == AscendancyState.Later) ? $"아직 찍을 것이 없어요. 첫 전직은 레벨 {rows[0].From}쯤이에요. "
             : "이번 구간에는 새로 찍을 것이 없어요. ")
             + "전직 시험을 하나 깰 때마다 2포인트를 받고, 게임에서는 패시브 창 한가운데의 그림에서 찍어요.";
-        AscendancyMap.ShowMarks(tree, shown.Ascendancy, rows.Select(row => new PassiveMark(row.Nodes, $"{row.Number} {row.Ko}", row.State, $"{row.Number} {row.When}")).ToList());
+        AscendancyMap.ShowMarks(tree, shown.Ascendancy, rows.Select(row => new PassiveMark([.. row.Free, .. row.Nodes], $"{row.Number} {row.Ko}", row.State, $"{row.Number} {row.When}")).ToList());
         AscendancyStepList.ItemsSource = rows;
     }
 
@@ -1173,6 +1173,7 @@ public partial class BuildWindow : Window
         public AscendancyState State { get; } = state;
         public int From { get; } = step.From;
         public IReadOnlyList<int> Nodes { get; } = step.Nodes ?? [];
+        public IReadOnlyList<int> Free { get; } = step.Free ?? [];
         public string Number { get; } = $"{number}.";
         public string Ko { get; } = step.Ko;
         public string En { get; } = step.En;
@@ -1189,7 +1190,9 @@ public partial class BuildWindow : Window
         };
 
         /// <summary>지나가는 작은 칸까지 찍는 순서.</summary>
-        public string Route { get; } = "찍는 순서: " + string.Join(" → ", (step.Nodes ?? []).Select(id => tree?.TextOf(id, string.Empty)?.Ko).OfType<string>());
+        public string Route { get; } = "찍는 순서: " + string.Join(" → ",
+            (step.Free ?? []).Select(id => tree?.TextOf(id, string.Empty)?.Ko).OfType<string>().Select(name => $"{name}(전직하면 저절로 켜져요)")
+                .Concat((step.Nodes ?? []).Select(id => tree?.TextOf(id, string.Empty)?.Ko).OfType<string>()));
     }
 
     /// <summary>목록으로 만드는 접히는 구역.</summary>

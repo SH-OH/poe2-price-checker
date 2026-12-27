@@ -364,6 +364,12 @@ public sealed class PriceCheckService(
             return ninja.FindExchange(plan.ExchangeWant.Id);
         }
 
+        // 시세표에는 이름만 있어서, 빌드 찾기가 옵션까지 정해 찾는 고유 아이템의 값은 알 수 없다.
+        if (plan.Item.RawText.Length == 0 && plan.Valuable is null && plan.Stats.Exists(stat => stat.Enabled))
+        {
+            return null;
+        }
+
         return plan.Item.Rarity == ItemRarity.Unique && plan.Name is not null && !plan.Item.Unidentified
             ? ninja.FindUnique(plan.Name, plan.Category ?? catalog.FindUnique(plan.Name)?.Category)
             : null;

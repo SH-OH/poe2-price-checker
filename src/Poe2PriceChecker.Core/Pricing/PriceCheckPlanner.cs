@@ -195,7 +195,10 @@ public static class PriceCheckPlanner
         {
             if (catalog.FindUnique(name) is { } unique)
             {
-                return Create(new ParsedItem { Language = language, RawText = string.Empty, Rarity = ItemRarity.Unique, Name = unique.Name, TypeLine = unique.Type }, catalog, strings, options);
+                var plan = Create(new ParsedItem { Language = language, RawText = string.Empty, Rarity = ItemRarity.Unique, Name = unique.Name, TypeLine = unique.Type }, catalog, strings, options);
+                // 같은 고유 아이템이라도 이 옵션이 붙은 것만 쓸모 있을 때가 있다(저주 스킬 레벨이 붙은 최정점 등).
+                plan.Stats.AddRange(FiltersFor(price));
+                return plan;
             }
 
             if (catalog.FindExchangeItem(name) is not null)
@@ -222,15 +225,18 @@ public static class PriceCheckPlanner
             MinWearLevel = price.MinLevel,
             MaxWearLevel = maxLevel,
             UseWearLevel = (price.MinLevel ?? maxLevel) is not null,
-            Stats = (price.Stats ?? []).Select(stat => new StatFilter
-            {
-                Match = new StatMatch(new ItemModLine(stat.Text, ModKind.Explicit), new StatDefinition(stat.Ids[0], stat.Ids[0].Split('.')[0], stat.Text), []),
-                Others = stat.Ids.Skip(1).ToList(),
-                Enabled = !stat.Off,
-                Min = stat.Min,
-            }).ToList(),
+            Stats = FiltersFor(price),
         };
     }
+
+    private static List<StatFilter> FiltersFor(BuildPrice price) =>
+        (price.Stats ?? []).Select(stat => new StatFilter
+        {
+            Match = new StatMatch(new ItemModLine(stat.Text, ModKind.Explicit), new StatDefinition(stat.Ids[0], stat.Ids[0].Split('.')[0], stat.Text), []),
+            Others = stat.Ids.Skip(1).ToList(),
+            Enabled = !stat.Off,
+            Min = stat.Min,
+        }).ToList();
 
     private static bool IsExchangeCandidate(ParsedItem item) =>
         item.Rarity is ItemRarity.Currency or ItemRarity.Normal or ItemRarity.Unknown or ItemRarity.DivinationCard;
