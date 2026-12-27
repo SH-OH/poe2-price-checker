@@ -59,6 +59,9 @@ public sealed class PriceCheckResult
     /// <summary>Converted의 화폐 이름.</summary>
     public string? ConvertedCurrencyName { get; init; }
 
+    /// <summary>매물은 받았지만 추천 판매가를 정하려고 매물을 더 받는 중인 중간 결과. 곧 완성된 결과가 이어서 온다.</summary>
+    public bool SellPending { get; init; }
+
     /// <summary>Sell의 화폐 이름.</summary>
     public string? SellCurrencyName { get; init; }
 
@@ -140,7 +143,11 @@ public sealed class PriceCheckService(
     /// <summary>
     /// 거래소에서 시세를 찾는다. useCache가 true면 5분 안의 같은 검색 결과를 먼저 쓴다.
     /// </summary>
-    public async Task<PriceCheckResult> RunAsync(PriceCheckPlan plan, CancellationToken cancellationToken = default, bool useCache = true, RequestWait? wait = null)
+    /// <param name="onListings">
+    /// 추천 판매가를 정하는 데 매물이 더 필요하면, 더 받기 전에 먼저 받은 매물로 부른다(SellPending이 true). 필요 없으면 부르지 않는다.
+    /// </param>
+    public async Task<PriceCheckResult> RunAsync(
+        PriceCheckPlan plan, CancellationToken cancellationToken = default, bool useCache = true, RequestWait? wait = null, Action<PriceCheckResult>? onListings = null)
     {
         var key = CacheKey(plan);
         if (useCache && TryGetCached(key) is { } cached)
@@ -151,40 +158,52 @@ public sealed class PriceCheckService(
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
         var reference = FindReference(plan, catalog);
 
-        PriceCheckResult result;
+        int total;
+        List<PriceListing> listings;
+        Uri? tradePage;
         SellPrice? sell = null;
         if (plan.Mode == PriceCheckMode.Exchange)
         {
             var response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken, wait);
-            var listings = ExchangeListings(response, catalog, ListingsToShow, ninja is null ? null : ninja.ExaltedPerUnit);
+            listings = ExchangeListings(response, catalog, ListingsToShow, ninja is null ? null : ninja.ExaltedPerUnit);
             if (kakaoPrices is not null && api.Server.Server == GameServer.Kakao
                 && plan.ExchangeWant is { } want && kakaoPrices.Estimate(listings) is { } estimate)
             {
                 kakaoPrices.Record(want.Id, estimate.Value, KakaoPriceBook.FromCheck, estimate.SampleSize);
             }
 
-            result = new PriceCheckResult
-            {
-                Mode = plan.Mode,
-                Total = response.Total,
-                Listings = listings,
-                TradePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.ExchangePage(plan.League, response.Id),
-            };
+            total = response.Total;
+            tradePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.ExchangePage(plan.League, response.Id);
         }
         else
         {
             var response = await api.SearchAsync(plan.League, TradeQueryBuilder.BuildSearch(plan), cancellationToken, wait);
-            var listings = await FetchListingsAsync(response, 0);
+            total = response.Total;
+            tradePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(plan.League, response.Id);
+            listings = await FetchListingsAsync(response, 0, wait);
             if (plan.Item.RawText.Length > 0 && !plan.SearchesWithOneMissing)
             {
                 // 싼 매물이 모두 방금 올라온 것이면 더 비싸도 팔린다는 뜻이다. 어디서부터 쌓이는지 다음 매물까지 본다.
                 var fresh = listings.Count(listing => clock.GetUtcNow() - listing.Indexed < SellPrice.Fresh);
-                var more = fresh >= ListingsToShow / 2 ? await FetchListingsAsync(response, ListingsToShow) : [];
+                List<PriceListing> more = [];
+                if (fresh >= ListingsToShow / 2 && response.Result.Count > ListingsToShow)
+                {
+                    onListings?.Invoke(Build(sellPending: true));
+                    try
+                    {
+                        // 매물은 이미 보여 주었으므로, 요청 제한에 닿았으면 오래 기다리지 않고 받은 매물만으로 정한다.
+                        more = await FetchListingsAsync(response, ListingsToShow, null);
+                    }
+                    catch (TradeApiException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                    }
+                }
+
                 sell = SellPrice.From([.. listings, .. more], ninja is null ? null : ninja.ExaltedPerUnit, clock.GetUtcNow());
             }
 
-            async Task<List<PriceListing>> FetchListingsAsync(SearchResponse found, int skip) =>
-                (await api.FetchAsync(found.Id, found.Result.Skip(skip).Take(ListingsToShow).ToList(), cancellationToken, wait))
+            async Task<List<PriceListing>> FetchListingsAsync(SearchResponse found, int skip, RequestWait? fetchWait) =>
+                (await api.FetchAsync(found.Id, found.Result.Skip(skip).Take(ListingsToShow).ToList(), cancellationToken, fetchWait))
                 .Where(item => item.Listing?.Price is not null)
                 .Select(item => new PriceListing(
                     item.Listing!.Price!.Amount,
@@ -196,43 +215,41 @@ public sealed class PriceCheckService(
                     item.Listing.Indexed,
                     Item: ReadItem(item.Item, plan)))
                 .ToList();
-
-            result = new PriceCheckResult
-            {
-                Mode = plan.Mode,
-                Total = response.Total,
-                Listings = listings,
-                TradePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(plan.League, response.Id),
-            };
         }
 
-        var summary = PriceSummary.From(result.Listings, ninja is not null && api.Server.HasPoeNinja ? ninja.ExaltedPerUnit : null);
-        var converted = sell is not null ? Convert(sell.Amount, sell.CurrencyId)
-            : summary is not null ? Convert(summary.TypicalAmount, summary.TypicalCurrencyId)
-            : null;
-        var final = new PriceCheckResult
-        {
-            Mode = result.Mode,
-            Total = result.Total,
-            Listings = result.Listings,
-            TradePage = result.TradePage,
-            Reference = reference,
-            ReferenceCurrencyName = reference is null ? null : catalog.CurrencyName(reference.CurrencyId),
-            Status = plan.Mode == PriceCheckMode.Exchange ? ListingStatus.Online : plan.Status,
-            Summary = summary,
-            SummaryCurrencyName = summary is null ? null : catalog.CurrencyName(summary.TypicalCurrencyId),
-            Sell = sell,
-            SellCurrencyName = sell is null ? null : catalog.CurrencyName(sell.CurrencyId),
-            Converted = converted,
-            ConvertedCurrencyName = converted is null ? null : catalog.CurrencyName(converted.CurrencyId),
-        };
-
+        var final = Build(sellPending: false);
         lock (resultsGate)
         {
             results[key] = (clock.GetUtcNow(), final);
         }
 
         return final;
+
+        PriceCheckResult Build(bool sellPending)
+        {
+            var summary = PriceSummary.From(listings, ninja is not null && api.Server.HasPoeNinja ? ninja.ExaltedPerUnit : null);
+            var converted = sellPending ? null
+                : sell is not null ? Convert(sell.Amount, sell.CurrencyId)
+                : summary is not null ? Convert(summary.TypicalAmount, summary.TypicalCurrencyId)
+                : null;
+            return new PriceCheckResult
+            {
+                Mode = plan.Mode,
+                Total = total,
+                Listings = listings,
+                TradePage = tradePage,
+                Reference = reference,
+                ReferenceCurrencyName = reference is null ? null : catalog.CurrencyName(reference.CurrencyId),
+                Status = plan.Mode == PriceCheckMode.Exchange ? ListingStatus.Online : plan.Status,
+                Summary = summary,
+                SummaryCurrencyName = summary is null ? null : catalog.CurrencyName(summary.TypicalCurrencyId),
+                Sell = sell,
+                SellPending = sellPending,
+                SellCurrencyName = sell is null ? null : catalog.CurrencyName(sell.CurrencyId),
+                Converted = converted,
+                ConvertedCurrencyName = converted is null ? null : catalog.CurrencyName(converted.CurrencyId),
+            };
+        }
     }
 
     /// <summary>익숙한 화폐로 견줄 수 있게 바꾼다.</summary>
@@ -303,13 +320,14 @@ public sealed class PriceCheckService(
                 offer.Item.Stock));
         }
 
-        // 환율을 하나도 모르면 화폐 이름대로 모아 적어도 같은 화폐끼리는 싼 순서가 되게 한다.
+        // 환율을 모르면 거래소가 먼저 보여 준 화폐부터 모으고, 같은 화폐끼리는 싼 순서로 놓는다.
+        var currencies = listings.Select(listing => listing.CurrencyId).Distinct().ToList();
         double? Value(PriceListing listing) => exaltedPerUnit?.Invoke(listing.CurrencyId) is { } rate and > 0 ? listing.UnitPrice * rate : null;
         return
         [
             .. listings.OrderBy(listing => Value(listing) is null)
                 .ThenBy(Value)
-                .ThenBy(listing => listing.CurrencyId, StringComparer.Ordinal)
+                .ThenBy(listing => currencies.IndexOf(listing.CurrencyId))
                 .ThenBy(listing => listing.UnitPrice)
                 .Take(max),
         ];

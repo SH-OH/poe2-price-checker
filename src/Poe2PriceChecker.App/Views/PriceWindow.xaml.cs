@@ -56,6 +56,46 @@ public partial class PriceWindow : Window
         ResultList.SizeChanged += (_, _) => FitPriceColumn();
     }
 
+    private const string PreloadItem = """
+        아이템 종류: 반지
+        아이템 희귀도: 희귀
+        미리 준비
+        사파이어 반지
+        --------
+        아이템 레벨: 80
+        --------
+        생명력 최대치 +42
+        """;
+
+    /// <summary>
+    /// 창을 화면 밖에 한 번 띄웠다가 닫는다. 창을 처음 만들 때는 화면 구성과 글꼴을 읽느라 1초 가까이 걸리므로,
+    /// 프로그램을 켤 때 미리 해 두어 첫 시세 확인이 늦지 않게 한다. 게임의 포커스는 뺏지 않는다.
+    /// </summary>
+    public static void Preload()
+    {
+        var item = ItemParser.Parse(PreloadItem);
+        var plan = new PriceCheckPlan
+        {
+            Item = item,
+            Mode = PriceCheckMode.Search,
+            League = string.Empty,
+            Stats = [.. item.Mods.Select(line => new StatFilter { Match = new StatMatch(line, new StatDefinition(string.Empty, "explicit", line.Text), []) })],
+        };
+        var listing = new PriceListing(1, "exalted", "엑잘티드 오브", null, IsOnline: false, IsAfk: false, DateTimeOffset.UtcNow);
+        var window = new PriceWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+        window.ShowPlan(plan);
+        window.ShowResult(new PriceCheckResult
+        {
+            Mode = plan.Mode,
+            Total = 1,
+            Listings = [listing],
+            Summary = PriceSummary.From([listing], null),
+        });
+        window.Show();
+        // 그리기까지 끝난 뒤에 닫아야 그리는 데 필요한 것도 준비된다.
+        window.Dispatcher.BeginInvoke(window.Close, DispatcherPriority.ApplicationIdle);
+    }
+
     private const double ContentWidth = 420;
 
     /// <summary>true인 동안에는 창이 앞에서 물러나도 닫지 않는다. 다음 아이템을 이 창에 이어서 보여 줄 때 쓴다.</summary>
@@ -429,6 +469,10 @@ public partial class PriceWindow : Window
                 null,
                 big: true);
             ShowReason($"게임 안 화폐 거래소에서 이 비율로 팔면 됩니다. poe.ninja가 {FormatAgo(result.Reference!.FetchedAt)} 모은 해외 서버 평균입니다. 아래 목록은 판매자와 직접 거래하는 매물입니다.");
+        }
+        else if (result.SellPending)
+        {
+            SetVerdict("추천 판매가", "추천 판매가 계산 중…", $"가장 싼 매물 {cheapest} · {count}", null, big: false);
         }
         else if (result.Sell is { } sell)
         {

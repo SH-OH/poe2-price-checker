@@ -47,7 +47,7 @@
         <Setter.Value>
           <ControlTemplate TargetType="ListViewItem">
             <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" Padding="0,2.5">
-              <GridViewRowPresenter VerticalAlignment="Center" />
+              <GridViewRowPresenter Margin="-3,0,0,0" VerticalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
               <DataTrigger Binding="{Binding Recommended}" Value="True">

@@ -232,6 +232,130 @@ public sealed class TradeApiTests : IDisposable
         Assert.True(File.Exists(Path.Combine(cacheRoot, "kakao", "stats.json")));
     }
 
+    [Fact]
+    public async Task OldCatalogIsUsedAtOnceAndRefreshedBehind()
+    {
+        using (var first = new TradeApiClient(ServerInfo.Kakao, "test-agent", DataRoutes(korean: true)))
+        {
+            await new TradeDataStore(first, cacheRoot).GetCatalogAsync();
+        }
+
+        MakeSavedDataOld();
+        var newer = TestData.StaticJson(korean: true).Replace(System.Text.Json.JsonEncodedText.Encode("신성한 오브").ToString(), "새 이름");
+        var handler = new FakeHandler()
+            .On(HttpMethod.Get, "data/stats", TestData.StatsJson(korean: true))
+            .On(HttpMethod.Get, "data/items", TestData.ItemsJson(korean: true))
+            .On(HttpMethod.Get, "data/static", newer);
+        var gate = new GateHandler(handler);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test-agent", gate);
+        var store = new TradeDataStore(api, cacheRoot);
+
+        // 거래소가 아직 답하지 않았는데도 저장된 데이터를 돌려준다.
+        Assert.Equal("신성한 오브", (await store.GetCatalogAsync()).CurrencyName("divine"));
+        Assert.False(store.Refreshing!.IsCompleted);
+
+        gate.Open.SetResult();
+        await store.Refreshing;
+        Assert.Equal("새 이름", (await store.GetCatalogAsync()).CurrencyName("divine"));
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal(newer, await File.ReadAllTextAsync(Path.Combine(cacheRoot, "kakao", "static.json")));
+    }
+
+    [Fact]
+    public async Task OldCatalogStaysWhenRefreshFails()
+    {
+        using (var first = new TradeApiClient(ServerInfo.Kakao, "test-agent", DataRoutes(korean: true)))
+        {
+            await new TradeDataStore(first, cacheRoot).GetCatalogAsync();
+        }
+
+        MakeSavedDataOld();
+        // 하나만 받고 나머지는 실패한다. 받은 하나만 바꿔 저장하면 서로 맞지 않는 데이터가 된다.
+        var stats = Path.Combine(cacheRoot, "kakao", "stats.json");
+        var before = await File.ReadAllTextAsync(stats);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test-agent", new FakeHandler().On(HttpMethod.Get, "data/stats", """{"result":[]}"""));
+        var store = new TradeDataStore(api, cacheRoot);
+
+        var catalog = await store.GetCatalogAsync();
+        await store.Refreshing!;
+
+        Assert.Same(catalog, await store.GetCatalogAsync());
+        Assert.Same(catalog, await store.GetCatalogAsync(forceRefresh: true));
+        Assert.Equal(before, await File.ReadAllTextAsync(stats));
+    }
+
+    [Fact]
+    public async Task BrokenSavedDataIsDownloadedAgain()
+    {
+        Directory.CreateDirectory(Path.Combine(cacheRoot, "kakao"));
+        foreach (var kind in new[] { "stats", "items", "static" })
+        {
+            await File.WriteAllTextAsync(Path.Combine(cacheRoot, "kakao", $"{kind}.json"), """{"result":[{"id":""");
+        }
+
+        var handler = DataRoutes(korean: true);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test-agent", handler);
+
+        Assert.Equal("신성한 오브", (await new TradeDataStore(api, cacheRoot).GetCatalogAsync()).CurrencyName("divine"));
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
+    /// <summary>싼 매물 10개 가운데 절반이 방금 올라왔으면 10개를 더 받는데, 그 전에 받은 매물부터 알린다.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.OK, 9)]
+    [InlineData(HttpStatusCode.InternalServerError, 5)]
+    public async Task ListingsAreReportedBeforeFetchingMoreForTheSellPrice(HttpStatusCode second, double suggested)
+    {
+        static string Listings(int from, double price) => "{\"result\":[" + string.Join(',', Enumerable.Range(from, 10).Select(i =>
+            $$$"""{"id":"r{{{i}}}","listing":{"indexed":"{{{DateTimeOffset.UtcNow:O}}}","account":{"name":"s"},"price":{"amount":{{{price}}},"currency":"exalted"}},"item":{}}""")) + "]}";
+        var ids = string.Join(',', Enumerable.Range(0, 20).Select(i => $"\"r{i}\""));
+        var handler = DataRoutes(korean: true)
+            .On(HttpMethod.Post, "search/", $$"""{"id":"Q","result":[{{ids}}],"total":20}""")
+            .On(HttpMethod.Get, "fetch/r0,", Listings(0, 5))
+            .On(HttpMethod.Get, "fetch/r10,", Listings(10, 9), second);
+        // 첫 응답을 받기 전의 기본 제한(2초에 1번) 때문에 실제로 기다리지 않도록 시계를 돌린다.
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test-agent", handler, clock: clock);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot), clock: clock);
+        var plan = await service.PlanAsync(TestData.KoreanRareRing, new PriceCheckOptions("Standard"));
+
+        var early = new List<(PriceCheckResult Result, int Requests)>();
+        var final = await service.RunAsync(plan, onListings: result => early.Add((result, handler.Requests.Count)));
+
+        var (listings, requests) = Assert.Single(early);
+        Assert.Equal(requests + 1, handler.Requests.Count);
+        Assert.True(listings.SellPending);
+        Assert.Null(listings.Sell);
+        Assert.Equal((10, 20), (listings.Listings.Count, listings.Total));
+        Assert.NotNull(listings.Summary);
+        Assert.False(final.SellPending);
+        Assert.Equal(suggested, final.Sell!.Amount);
+        Assert.Equal(listings.Listings, final.Listings);
+
+        // 저장해 둔 결과를 다시 쓸 때는 완성된 것이므로 중간 결과를 알리지 않는다.
+        Assert.False((await service.RunAsync(plan, onListings: _ => Assert.Fail("중간 결과를 알리면 안 된다"))).SellPending);
+    }
+
+    private void MakeSavedDataOld()
+    {
+        foreach (var file in Directory.GetFiles(Path.Combine(cacheRoot, "kakao")))
+        {
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow - TradeDataStore.MaxAge - TimeSpan.FromHours(1));
+        }
+    }
+
+    /// <summary>Open을 풀 때까지 답하지 않는 거래소.</summary>
+    private sealed class GateHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public TaskCompletionSource Open { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Open.Task.WaitAsync(cancellationToken);
+            return await base.SendAsync(request, cancellationToken);
+        }
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(cacheRoot))

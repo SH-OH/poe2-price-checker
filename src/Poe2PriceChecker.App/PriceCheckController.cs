@@ -104,7 +104,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             kakaoBook.Changed += OnKakaoPricesChanged;
         }
 
-        store = new TradeDataStore(api, AppPaths.CacheDirectory);
+        store = new TradeDataStore(api, AppPaths.CacheDirectory, log: Log.Write);
         valuables ??= new ValuableCatalogClient(userAgent, AppPaths.CacheDirectory, log: Log.Write);
         valuableBook = new ValuablePriceBook(AppPaths.CacheDirectory, log: Log.Write);
         valuableBook.Use(server.Server, settings.ToOptions().League);
@@ -1003,7 +1003,15 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             }
 
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            var result = await service.RunAsync(plan, token, useCache, wait);
+            var result = await service.RunAsync(plan, token, useCache, wait, listings =>
+            {
+                // 추천 판매가를 정하는 동안 매물부터 보여 준다. 그사이 다른 아이템으로 바꿨으면 건드리지 않는다.
+                if (!token.IsCancellationRequested)
+                {
+                    Log.Write($"[검색] 매물 먼저 표시 {watch.ElapsedMilliseconds}ms");
+                    popup.ShowResult(listings);
+                }
+            });
             token.ThrowIfCancellationRequested();
             Log.Write($"[검색] 완료 {watch.ElapsedMilliseconds}ms{(result.CachedAt is null ? "" : " (최근 결과 다시 씀)")}");
             popup.ShowResult(result);
