@@ -67,6 +67,47 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- 매물의 옵션 한 줄. 누르면 검색 조건에 더하고, 다시 누르면 뺀다. -->
+    <Style x:Key="ModButton" TargetType="Button">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Foreground" Value="{StaticResource Text}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="ToolTipService.InitialShowDelay" Value="600" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Box" Background="Transparent" CornerRadius="4" Padding="4,1,6,1">
+              <DockPanel>
+                <Grid DockPanel.Dock="Left" Width="15">
+                  <TextBlock x:Name="Mark" Text="+" Foreground="{StaticResource Faint}" />
+                  <Path x:Name="Check" Data="M 0 4 L 3 7 L 9 0.5" Stroke="{StaticResource Good}" StrokeThickness="1.6" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,5,0,0" Visibility="Collapsed" />
+                </Grid>
+                <ContentPresenter />
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{StaticResource Line}" />
+                <Setter TargetName="Mark" Property="Foreground" Value="{StaticResource Text}" />
+              </Trigger>
+              <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="#FF2E1065" />
+                <Setter TargetName="Mark" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding CanPick}" Value="False">
+                <Setter TargetName="Mark" Property="Text" Value="" />
+              </DataTrigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Box" Property="Background" Value="Transparent" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <BooleanToVisibilityConverter x:Key="Visible" />
   </Window.Resources>
 
@@ -263,8 +304,16 @@
                                Visibility="{Binding HasInfo, Converter={StaticResource Visible}}" />
                     <TextBlock Text="{Binding Properties}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,1,0,0"
                                Visibility="{Binding HasProperties, Converter={StaticResource Visible}}" />
-                    <TextBlock Text="{Binding Mods}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
-                               Visibility="{Binding HasMods, Converter={StaticResource Visible}}" />
+                    <ItemsControl ItemsSource="{Binding Mods}" Focusable="False" Margin="-4,4,0,0"
+                                  Visibility="{Binding HasMods, Converter={StaticResource Visible}}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Button Style="{StaticResource ModButton}" IsEnabled="{Binding CanPick}" Click="OnModClick" ToolTip="{Binding Help}" AutomationProperties.Name="{Binding Text}">
+                            <TextBlock TextWrapping="Wrap"><Run Text="{Binding Text, Mode=OneWay}" /><Run Text="{Binding Range, Mode=OneWay}" FontSize="11.5" Foreground="{StaticResource Bronze}" /></TextBlock>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <TextBlock Text="{Binding SellerText}" FontSize="11.5" Foreground="{StaticResource Faint}" TextWrapping="Wrap" Margin="0,4,0,0" />
                   </StackPanel>
                   <StackPanel Grid.Column="2" MaxWidth="210">

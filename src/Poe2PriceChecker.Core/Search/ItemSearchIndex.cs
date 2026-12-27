@@ -77,6 +77,7 @@ public sealed class ItemSearchIndex
 
     private readonly List<(SearchTarget Target, string[] Keys)> targets = [];
     private readonly List<(StatDefinition Stat, string Key)> stats = [];
+    private readonly Dictionary<string, StatDefinition> statsById = new(StringComparer.Ordinal);
 
     /// <param name="englishNames">화폐 id별 영어 이름. 카카오 거래소 자료에는 영어 이름이 없어서 시세표에서 빌린다.</param>
     public ItemSearchIndex(TradeCatalog catalog, IReadOnlyDictionary<string, string>? englishNames = null)
@@ -119,6 +120,7 @@ public sealed class ItemSearchIndex
             if (StatCategoryLabel(stat.Category) is not null)
             {
                 stats.Add((stat, Normalize(stat.Text)));
+                statsById.TryAdd(stat.Id, stat);
             }
         }
     }
@@ -177,6 +179,9 @@ public sealed class ItemSearchIndex
             .Select(entry => entry.Stat)
             .ToList();
     }
+
+    /// <summary>거래소 id로 옵션을 찾는다. 검색 조건으로 쓸 수 없는 옵션이면 null.</summary>
+    public StatDefinition? FindStat(string id) => statsById.GetValueOrDefault(id);
 
     /// <summary>옵션 분류의 화면용 이름. 검색 조건으로 보여 주지 않는 분류면 null.</summary>
     public static string? StatCategoryLabel(string category) => category switch

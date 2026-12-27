@@ -12,8 +12,14 @@ public enum PickBasis
     /// <summary>옵션 점수와 방어 수치를 반씩.</summary>
     ModsAndDefence,
 
-    /// <summary>고유 아이템의 옵션 수치가 범위에서 얼마나 높은지.</summary>
+    /// <summary>고유 아이템의 옵션 수치가 범위에서 얼마나 좋은지.</summary>
     Rolls,
+
+    /// <summary>고유 무기의 옵션 수치와 초당 피해를 반씩.</summary>
+    RollsAndDamage,
+
+    /// <summary>고유 갑옷의 옵션 수치와 방어 수치를 반씩.</summary>
+    RollsAndDefence,
 
     /// <summary>검색 조건에 넣은 옵션의 수치.</summary>
     WantedStats,
@@ -34,7 +40,7 @@ public enum PickBasis
 /// <param name="Losses">이 매물보다 확실히 나은 매물 수.</param>
 /// <param name="Compared">견준 다른 매물 수. 종류가 같은 매물끼리만 견준다.</param>
 /// <param name="GoodMods">점수를 얻은 옵션. 점수가 높은 것부터.</param>
-/// <param name="Roll">고유 아이템의 옵션 수치가 범위에서 얼마나 높은지(0~1). 다른 아이템이면 null.</param>
+/// <param name="Roll">고유 아이템의 옵션 수치가 범위에서 얼마나 좋은지. 가장 나쁘면 0, 가장 좋으면 1이고 타락하면 벗어날 수 있다. 다른 아이템이면 null.</param>
 public sealed record BuyPick(MarketListing Listing, int Position, PickBasis Basis, int Wins, int Losses, int Compared, IReadOnlyList<ListedMod> GoodMods, double? Roll);
 
 /// <summary>추천 결과.</summary>
@@ -137,10 +143,10 @@ public static class BuyPicker
         {
             case "unique":
                 var rolls = group.Select(candidate => RollOf(candidate.Listing)).ToList();
-                return rolls.All(roll => roll is null)
-                    ? (PickBasis.PriceOnly, Plain(group))
-                    // 수치가 모두 정해진 매물이 섞여 있으면 가운데로 본다.
-                    : (PickBasis.Rolls, group.Select((candidate, index) => new Judged(candidate, rolls[index] ?? 0.5, [], rolls[index])).ToList());
+                var known = rolls.Any(roll => roll is not null);
+                // 수치가 모두 정해진 매물이 섞여 있으면 가운데로 본다.
+                var rolled = group.Select((candidate, index) => new Judged(candidate, known ? rolls[index] ?? 0.5 : 0, [], rolls[index])).ToList();
+                return WithAmount(first.Slot, known ? PickBasis.Rolls : PickBasis.PriceOnly, PickBasis.RollsAndDamage, PickBasis.RollsAndDefence, rolled);
             case "gem":
                 return ByRanks(PickBasis.Gem, group, stats => stats.GemLevel, stats => stats.Quality, stats => stats.Sockets);
             case "normal":
@@ -158,26 +164,31 @@ public static class BuyPicker
             return new Judged(candidate, mods.Sum(entry => entry.Score), mods.OrderByDescending(entry => entry.Score).Select(entry => entry.Mod).ToList(), null);
         }).ToList();
 
-        // 무기와 갑옷은 옵션만큼 초당 피해와 방어 수치도 값을 가른다. 단위가 달라 순위로 바꿔 더한다.
-        var (basis, amount) = first.Slot switch
+        return WithAmount(first.Slot, PickBasis.Mods, PickBasis.ModsAndDamage, PickBasis.ModsAndDefence, scored);
+    }
+
+    /// <summary>무기와 갑옷은 옵션만큼 초당 피해와 방어 수치도 값을 가른다. 단위가 달라 순위로 바꿔 더한다.</summary>
+    private static (PickBasis Basis, List<Judged> Judged) WithAmount(string? slot, PickBasis alone, PickBasis withDamage, PickBasis withDefence, List<Judged> judged)
+    {
+        var (basis, amount) = slot switch
         {
-            ItemSlots.AttackWeapon => (PickBasis.ModsAndDamage, (Func<ListedStats, double>)(stats => stats.DamagePerSecond)),
-            ItemSlots.BodyArmour => (PickBasis.ModsAndDefence, stats => stats.Defence),
-            _ => (PickBasis.Mods, null!),
+            ItemSlots.AttackWeapon => (withDamage, (Func<ListedStats, double>)(stats => stats.DamagePerSecond)),
+            ItemSlots.BodyArmour => (withDefence, stats => stats.Defence),
+            _ => (alone, null!),
         };
-        if (amount is null || group.All(candidate => amount(candidate.Listing.Stats) <= 0))
+        if (amount is null || judged.All(one => amount(one.Item.Listing.Stats) <= 0))
         {
-            return (PickBasis.Mods, scored);
+            return (alone, judged);
         }
 
-        var byScore = Ranks(scored.Select(one => one.Quality).ToList());
-        var byAmount = Ranks(group.Select(candidate => amount(candidate.Listing.Stats)).ToList());
-        return (basis, scored.Select((one, index) => one with { Quality = (byScore[index] + byAmount[index]) / 2 }).ToList());
+        var byMods = Ranks(judged.Select(one => one.Quality).ToList());
+        var byAmount = Ranks(judged.Select(one => amount(one.Item.Listing.Stats)).ToList());
+        return (basis, judged.Select((one, index) => one with { Quality = (byMods[index] + byAmount[index]) / 2 }).ToList());
     }
 
     private static List<Judged> Plain(IReadOnlyList<Candidate> group) => group.Select(candidate => new Judged(candidate, 0, [], null)).ToList();
 
-    /// <summary>옵션마다 수치가 나올 수 있는 범위에서 얼마나 높은지의 평균.</summary>
+    /// <summary>옵션마다 수치가 나올 수 있는 범위에서 얼마나 좋은지의 평균.</summary>
     private static double? RollOf(MarketListing listing)
     {
         var rolls = listing.Mods.Where(mod => mod.Category is not ("implicit" or "enchant" or "rune")).Select(mod => mod.Roll).OfType<double>().ToList();

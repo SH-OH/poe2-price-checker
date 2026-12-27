@@ -124,8 +124,8 @@ public partial class BuyPickPanel : UserControl
             // 옵션으로 고르지 않았으면 모두 똑같이 보여 준다.
             var graded = pick.GoodMods.Count > 0;
             Mods = [.. listing.Mods.Select(mod => new ModRow(
-                mod.Category == "explicit" ? mod.Text : $"[{ItemSearchIndex.StatCategoryLabel(mod.Category)}] {mod.Text}",
-                mod.Tier is { } tier ? $"  T{tier}" : string.Empty,
+                SearchWindow.ModRow.LabelOf(mod),
+                SearchWindow.ModRow.RangeOf(mod),
                 !graded || pick.GoodMods.Contains(mod) ? TextBrush : MutedBrush))];
         }
 
@@ -153,7 +153,9 @@ public partial class BuyPickPanel : UserControl
             {
                 PickBasis.ModsAndDamage => "가격, 옵션, 초당 피해를 봤습니다.",
                 PickBasis.ModsAndDefence => "가격, 옵션, 방어 수치를 봤습니다.",
-                PickBasis.Rolls when pick.Roll is { } roll => $"옵션 수치는 나올 수 있는 범위의 {roll * 100:0}% 지점입니다.",
+                PickBasis.Rolls => RollText(pick),
+                PickBasis.RollsAndDamage => $"가격, 옵션, 초당 피해를 봤습니다. {RollText(pick)}".TrimEnd(),
+                PickBasis.RollsAndDefence => $"가격, 옵션, 방어 수치를 봤습니다. {RollText(pick)}".TrimEnd(),
                 PickBasis.WantedStats => "가격과 검색 조건에 넣은 옵션의 수치만 봤습니다.",
                 PickBasis.Gem => "가격과 젬 레벨, 퀄리티, 홈을 봤습니다.",
                 PickBasis.Base => "가격과 아이템 레벨, 퀄리티, 홈을 봤습니다.",
@@ -162,6 +164,14 @@ public partial class BuyPickPanel : UserControl
             };
             return basis is null ? result : $"{result} {basis}";
         }
+
+        private static string? RollText(BuyPick pick) => pick.Roll switch
+        {
+            null => null,
+            > 1 => "옵션 수치는 평균이 원래 범위의 최고치를 넘습니다.",
+            < 0 => "옵션 수치는 평균이 원래 범위의 최저치보다 낮습니다.",
+            { } roll => $"옵션 수치는 평균이 범위의 {roll * 100:0}% 지점입니다.",
+        };
 
         private static Brush Resource(string key) => (Brush)Application.Current.FindResource(key);
     }

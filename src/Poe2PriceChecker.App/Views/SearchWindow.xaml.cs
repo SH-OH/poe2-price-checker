@@ -388,6 +388,7 @@ public partial class SearchWindow : Window
 
     private void OnFiltersEdited()
     {
+        MarkPickedMods();
         UpdateFilterHeader();
         MarkEdited();
     }
@@ -653,7 +654,7 @@ public partial class SearchWindow : Window
             {
                 if (i >= listings.Count || !ReferenceEquals(listings[i].Listing, found.Listings[i]))
                 {
-                    listings.Insert(i, new ListingRow(found.Listings[i]));
+                    listings.Insert(i, new ListingRow(found.Listings[i], ConditionOf));
                 }
             }
         }
@@ -662,16 +663,76 @@ public partial class SearchWindow : Window
             listings.Clear();
             foreach (var listing in found.Listings)
             {
-                listings.Add(new ListingRow(listing));
+                listings.Add(new ListingRow(listing, ConditionOf));
             }
 
             ListingList.ScrollIntoView(listings[0]);
+        }
+
+        MarkPickedMods();
+        if (listings.Any(row => row.Mods.Any(mod => mod.CanPick)))
+        {
+            ResultDetail.Text += "\n옵션을 누르면 검색 조건에 추가됩니다.";
         }
 
         MoreButton.Visibility = found.HasMore ? Visibility.Visible : Visibility.Collapsed;
         MoreButton.Content = "10개 더 보기";
         MoreButton.IsEnabled = true;
         ResultPanel.Visibility = Visibility.Visible;
+    }
+
+    // ---- 매물의 옵션으로 조건 더하기 ----
+
+    /// <summary>매물의 옵션을 검색 조건으로 바꾼다. 화폐류처럼 옵션으로 찾을 수 없는 대상이면 null.</summary>
+    private ModCondition? ConditionOf(ListedMod mod) =>
+        index is { } names && result?.Query.Target.HasMods == true ? ModCondition.From(mod, names) : null;
+
+    private void OnModClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ModRow { Condition: { } condition } } line || StatPanel.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        var before = line.TranslatePoint(default, this).Y;
+        if (StatGroups.Has(condition.Stat.Id))
+        {
+            StatGroups.RemoveStat(condition.Stat.Id);
+        }
+        else
+        {
+            StatGroups.AddStat(condition.Stat, ItemSearchIndex.StatCategoryLabel(condition.Stat.Category) ?? condition.Stat.Category, condition.Stat.Text.ReplaceLineEndings(" "), condition);
+        }
+
+        // 위의 조건 칸이 늘거나 줄어 목록이 밀린 만큼 되돌린다. 그래야 옵션을 잇달아 누를 때 누르던 줄이 제자리에 있다.
+        UpdateLayout();
+        if (FindScroll(ListingList) is { } scroll)
+        {
+            scroll.ScrollToVerticalOffset(scroll.VerticalOffset + line.TranslatePoint(default, this).Y - before);
+        }
+    }
+
+    /// <summary>조건에 걸린 옵션을 매물에도 표시한다. 조건 칸에서 직접 빼거나 체크를 풀어도 맞춘다.</summary>
+    private void MarkPickedMods()
+    {
+        foreach (var mod in listings.SelectMany(row => row.Mods))
+        {
+            mod.IsPicked = mod.Condition is { } condition && StatGroups.Has(condition.Stat.Id);
+        }
+    }
+
+    private static ScrollViewer? FindScroll(DependencyObject parent)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if ((child as ScrollViewer ?? FindScroll(child)) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     private static bool IsFromItemSearch(MarketListing listing) => listing.Venue is MarketVenue.Instant or MarketVenue.InPerson;
@@ -848,8 +909,51 @@ public partial class SearchWindow : Window
         public string Text => Stat.Text.ReplaceLineEndings(" ");
     }
 
+    /// <summary>매물에 적힌 옵션 한 줄.</summary>
+    public sealed class ModRow(ListedMod mod, ModCondition? condition) : INotifyPropertyChanged
+    {
+        private bool isPicked;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public ModCondition? Condition => condition;
+        public bool CanPick => condition is not null;
+        public string Text { get; } = LabelOf(mod);
+        public string Range { get; } = RangeOf(mod);
+
+        public string Help { get; } = string.Join("\n", new[]
+        {
+            "누르면 검색 조건에 더하고, 다시 누르면 뺍니다.",
+            mod.RangeText is null ? null
+                : mod.Tier is { } tier ? $"괄호 안은 이 옵션 단계(T{tier})에서 나올 수 있는 최소치와 최대치입니다. T1이 가장 좋습니다."
+                : "괄호 안은 이 옵션이 나올 수 있는 최소치와 최대치입니다. 퀄리티나 타락으로 넘기도 합니다.",
+        }.Where(line => line is not null));
+
+        /// <summary>검색 조건에 걸려 있는지.</summary>
+        public bool IsPicked
+        {
+            get => isPicked;
+            set
+            {
+                if (isPicked != value)
+                {
+                    isPicked = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPicked)));
+                }
+            }
+        }
+
+        public static string LabelOf(ListedMod mod) =>
+            mod.Category == "explicit" ? mod.Text : $"[{ItemSearchIndex.StatCategoryLabel(mod.Category)}] {mod.Text}";
+
+        /// <summary>옵션 오른쪽에 붙일 범위와 단계. 예: "  (36~40) T2".</summary>
+        public static string RangeOf(ListedMod mod) =>
+            (mod.RangeText is { } range ? $"  ({range})" : string.Empty) + (mod.Tier is { } tier ? $"  T{tier}" : string.Empty);
+    }
+
     /// <summary>매물 한 줄.</summary>
-    public sealed class ListingRow(MarketListing listing) : INotifyPropertyChanged
+    /// <param name="conditionOf">옵션을 검색 조건으로 바꾸는 방법. 옵션을 누를 수 없는 곳에서는 null.</param>
+    public sealed class ListingRow(MarketListing listing, Func<ListedMod, ModCondition?>? conditionOf = null) : INotifyPropertyChanged
     {
         private static readonly Brush InstantBrush = Brush("#FF4ADE80");
         private static readonly Brush MeetBrush = Brush("#FFC4B5FD");
@@ -890,10 +994,9 @@ public partial class SearchWindow : Window
         public string? Properties => listing.Properties;
         public bool HasProperties => Properties is not null;
 
-        public string Mods { get; } = string.Join("\n", listing.Mods.Select(mod =>
-            mod.Category == "explicit" ? mod.Text : $"[{ItemSearchIndex.StatCategoryLabel(mod.Category)}] {mod.Text}"));
+        public IReadOnlyList<ModRow> Mods { get; } = [.. listing.Mods.Select(mod => new ModRow(mod, conditionOf?.Invoke(mod)))];
 
-        public bool HasMods => Mods.Length > 0;
+        public bool HasMods => Mods.Count > 0;
 
         public string Price { get; } = PriceOf(listing);
 
