@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Poe2PriceChecker.Core.Ninja;
@@ -23,7 +24,35 @@ public enum MarketVenue
 }
 
 /// <summary>매물에 적힌 옵션 한 줄. Category는 implicit, explicit 등.</summary>
-public sealed record ListedMod(string Category, string Text);
+public sealed record ListedMod(string Category, string Text)
+{
+    /// <summary>옵션 번호. 예: stat_3299347043. 거래소가 알려 주지 않았으면 null.</summary>
+    public string? StatId { get; init; }
+
+    /// <summary>옵션 단계. 1이 가장 좋다. 고유 아이템처럼 단계가 없으면 null.</summary>
+    public int? Tier { get; init; }
+
+    /// <summary>옵션 수치가 나올 수 있는 범위에서 얼마나 높은지(0~1). 수치가 정해져 있거나 범위를 모르면 null.</summary>
+    public double? Roll { get; init; }
+
+    /// <summary>글에 적힌 첫 번째 수치.</summary>
+    public double? Value { get; init; }
+}
+
+/// <summary>옵션이 아니라 아이템 자체의 수치. 매물끼리 견줄 때 쓴다.</summary>
+public sealed record ListedStats
+{
+    /// <summary>초당 피해. 최대 퀄리티 기준이다.</summary>
+    public double DamagePerSecond { get; init; }
+
+    /// <summary>방어도, 회피, 에너지 보호막의 합. 최대 퀄리티 기준이다.</summary>
+    public double Defence { get; init; }
+
+    /// <summary>젬 레벨. 젬이 아니면 0.</summary>
+    public int GemLevel { get; init; }
+    public int Quality { get; init; }
+    public int Sockets { get; init; }
+}
 
 /// <summary>매물 하나.</summary>
 /// <param name="Amount">낼 화폐 개수. 묶음 거래면 묶음 전체 값이다.</param>
@@ -42,6 +71,17 @@ public sealed record MarketListing(
     public string? Rarity { get; init; }
     public int? ItemLevel { get; init; }
     public bool Corrupted { get; init; }
+
+    /// <summary>옵션이 보이지 않는 미확인 아이템.</summary>
+    public bool Unidentified { get; init; }
+
+    /// <summary>옵션 이름이 붙지 않은 베이스 유형.</summary>
+    public string? BaseType { get; init; }
+
+    /// <summary>장비 부위의 거래소 분류. 예: accessory.ring. 알아내지 못했으면 null.</summary>
+    public string? Slot { get; init; }
+
+    public ListedStats Stats { get; init; } = new();
 
     /// <summary>피해, 방어도, 요구치처럼 옵션 위에 적힌 수치를 한 줄로 이은 글. 없으면 null.</summary>
     public string? Properties { get; init; }
@@ -330,6 +370,15 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         Show(result, Arrange([.. result.All, .. next], result.Query));
     }
 
+    /// <summary>같은 검색의 매물을 count개가 될 때까지 이어서 받는다. 검색은 다시 하지 않는다. 묶음 판매는 이미 다 받았으므로 세지 않는다.</summary>
+    public async Task LoadAsync(ItemSearchResult result, int count, CancellationToken cancellationToken = default, RequestWait? wait = null)
+    {
+        while (result.HasMore && result.Listings.Count(listing => listing.Venue is MarketVenue.Instant or MarketVenue.InPerson) < count)
+        {
+            await LoadMoreAsync(result, cancellationToken, wait);
+        }
+    }
+
     private async Task<List<MarketListing>> FetchNextAsync(ItemSearchResult result, TradeCatalog catalog, RequestWait wait, CancellationToken cancellationToken)
     {
         var ids = result.PendingIds.Take(PageSize).ToList();
@@ -493,6 +542,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Rarity = Text(item, "rarity"),
             ItemLevel = item.TryGetProperty("ilvl", out var level) && level.TryGetInt32(out var number) && number > 0 ? number : null,
             Corrupted = item.TryGetProperty("corrupted", out var corrupted) && corrupted.ValueKind == JsonValueKind.True,
+            Unidentified = item.TryGetProperty("identified", out var identified) && identified.ValueKind == JsonValueKind.False,
+            BaseType = Text(item, "baseType"),
+            Slot = ItemSlots.FromIcon(Text(item, "icon")),
+            Stats = ReadStats(item),
             Properties = ReadProperties(item),
             Icon = Text(item, "icon"),
             Mods = ReadMods(item),
@@ -607,14 +660,120 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                 var text = mod.ValueKind == JsonValueKind.String ? mod.GetString()
                     : mod.ValueKind == JsonValueKind.Object ? Text(mod, "description")
                     : null;
-                if (!string.IsNullOrWhiteSpace(text))
+                if (string.IsNullOrWhiteSpace(text))
                 {
-                    mods.Add(new ListedMod(category, StripMarkup(text)));
+                    continue;
                 }
+
+                var line = new ListedMod(category, StripMarkup(text));
+                mods.Add(mod.ValueKind == JsonValueKind.Object ? WithDetail(line, mod) : line);
             }
         }
 
         return mods;
+    }
+
+    /// <summary>
+    /// 옵션의 번호와 단계, 수치 범위를 읽는다. 모양: { hash: "stat.explicit.stat_1", mods: [{ tier: "P1", magnitudes: [{ min: "35", max: "40" }] }] }.
+    /// 단계의 P와 S는 접두어와 접미어고, 뒤의 숫자는 1이 가장 좋다.
+    /// </summary>
+    private static ListedMod WithDetail(ListedMod line, JsonElement mod)
+    {
+        int? tier = null;
+        var ranges = new List<(double Min, double Max)>();
+        if (mod.TryGetProperty("mods", out var parts) && parts.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var part in parts.EnumerateArray().Where(part => part.ValueKind == JsonValueKind.Object))
+            {
+                // 옵션 둘이 한 줄로 합쳐졌으면 더 좋은 쪽의 단계를 쓴다.
+                if (Text(part, "tier") is { Length: > 1 } text && int.TryParse(text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0)
+                {
+                    tier = Math.Min(tier ?? number, number);
+                }
+
+                if (part.TryGetProperty("magnitudes", out var magnitudes) && magnitudes.ValueKind == JsonValueKind.Array)
+                {
+                    ranges.AddRange(magnitudes.EnumerateArray().Select(range => (Number(range, "min"), Number(range, "max")))
+                        .Where(range => range is { Item1: not null, Item2: not null }).Select(range => (range.Item1!.Value, range.Item2!.Value)));
+                }
+            }
+        }
+
+        var values = Numbers().Matches(line.Text).Select(match => double.Parse(match.Value, CultureInfo.InvariantCulture)).ToList();
+        var id = Text(mod, "hash") is { } hash ? hash[(hash.LastIndexOf('.') + 1)..] : null;
+        return line with { StatId = id, Tier = tier, Roll = AverageRoll(values, ranges), Value = id is not null && values.Count > 0 ? values[0] : null };
+    }
+
+    /// <summary>
+    /// 글에 적힌 수치를 차례로 범위와 맞춰, 범위 안에서 얼마나 높은지 평균을 낸다. 글에는 범위가 없는 숫자("4초 이내")도 있어서 범위에 드는 숫자만 쓴다.
+    /// 줄어드는 수치(음수 범위)는 어느 쪽이 좋은지 글마다 달라서 뺀다.
+    /// </summary>
+    private static double? AverageRoll(IReadOnlyList<double> values, IReadOnlyList<(double Min, double Max)> ranges)
+    {
+        var rolls = new List<double>();
+        var next = 0;
+        foreach (var (min, max) in ranges.Where(range => range.Min >= 0))
+        {
+            for (var index = next; index < values.Count; index++)
+            {
+                if (values[index] >= min && values[index] <= max)
+                {
+                    next = index + 1;
+                    if (max > min)
+                    {
+                        rolls.Add((values[index] - min) / (max - min));
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return rolls.Count > 0 ? rolls.Average() : null;
+    }
+
+    private static double? Number(JsonElement element, string property) =>
+        !element.TryGetProperty(property, out var value) ? null
+        : value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? number
+        : value.ValueKind == JsonValueKind.String && double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number) ? number
+        : null;
+
+    /// <summary>아이템 자체의 수치를 읽는다. properties의 번호는 젬 레벨 5, 퀄리티 6이다.</summary>
+    private static ListedStats ReadStats(JsonElement item)
+    {
+        var extended = item.TryGetProperty("extended", out var found) && found.ValueKind == JsonValueKind.Object ? found : default;
+        double Extended(string name) => extended.ValueKind == JsonValueKind.Object ? Number(extended, name) ?? 0 : 0;
+        return new ListedStats
+        {
+            DamagePerSecond = Extended("dps"),
+            Defence = Extended("ar") + Extended("ev") + Extended("es"),
+            GemLevel = Property(5),
+            Quality = Property(6),
+            Sockets = Count("sockets"),
+        };
+
+        int Count(string name) => item.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0;
+
+        int Property(int type)
+        {
+            if (!item.TryGetProperty("properties", out var list) || list.ValueKind != JsonValueKind.Array)
+            {
+                return 0;
+            }
+
+            foreach (var entry in list.EnumerateArray())
+            {
+                if (entry.TryGetProperty("type", out var id) && id.TryGetInt32(out var number) && number == type
+                    && entry.TryGetProperty("values", out var values) && values.ValueKind == JsonValueKind.Array && values.GetArrayLength() > 0
+                    && values[0].ValueKind == JsonValueKind.Array && values[0].GetArrayLength() > 0 && values[0][0].ValueKind == JsonValueKind.String
+                    && Numbers().Match(values[0][0].GetString()!) is { Success: true } match)
+                {
+                    return (int)double.Parse(match.Value, CultureInfo.InvariantCulture);
+                }
+            }
+
+            return 0;
+        }
     }
 
     /// <summary>"[Resistances|화염] 저항"처럼 도움말 표시가 든 글을 "화염 저항"으로 바꾼다.</summary>
@@ -622,4 +781,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
     [GeneratedRegex(@"\[(?:[^\]|]*\|)?([^\]|]*)\]")]
     private static partial Regex Markup();
+
+    [GeneratedRegex(@"\d+(?:\.\d+)?")]
+    private static partial Regex Numbers();
 }

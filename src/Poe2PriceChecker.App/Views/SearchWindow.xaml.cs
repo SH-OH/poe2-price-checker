@@ -42,6 +42,9 @@ public partial class SearchWindow : Window
     private RequestWait waiting = new();
     private bool loadingMore;
 
+    /// <summary>구매 추천에 쓸 매물을 받는 중이면 그것을 멈추는 손잡이.</summary>
+    private CancellationTokenSource? picking;
+
     /// <summary>코드가 이름 칸을 채우는 동안에는 자동 완성을 띄우지 않는다.</summary>
     private bool settingText;
 
@@ -65,6 +68,9 @@ public partial class SearchWindow : Window
             FilterScroll.MaxHeight = Math.Max(110, ActualHeight - 430);
             StatScroll.MaxHeight = Math.Max(90, ActualHeight - 560);
         };
+        PickPanel.CloseRequested += ClosePicks;
+        PickPanel.BuyOnWeb += () => Open(result?.SearchPage);
+        PickPanel.ShowInList += ShowInList;
         UpdateFilterHeader();
         EmptyText.Text = StartHint;
         FooterText.Text = "Esc로 닫기 · Grinding Gear Games, 카카오게임즈와 관련 없는 비공식 도구입니다.";
@@ -87,6 +93,7 @@ public partial class SearchWindow : Window
             conditionTimer.Stop();
             allowanceTimer.Stop();
             running?.Cancel();
+            picking?.Cancel();
         };
         waitTimer.Tick += (_, _) => EmptyText.Text = SearchingText();
         conditionTimer.Tick += (_, _) => _ = SearchAsync(reuse: true);
@@ -98,6 +105,7 @@ public partial class SearchWindow : Window
     public async Task UseAsync(ItemSearchService newService, string serverName, string leagueName)
     {
         running?.Cancel();
+        ClosePicks();
         waitTimer.Stop();
         conditionTimer.Stop();
         service = newService;
@@ -138,9 +146,15 @@ public partial class SearchWindow : Window
         }
     }
 
-    /// <summary>Esc: 자동 완성이 떠 있으면 그것만 닫고, 아니면 창을 닫는다.</summary>
+    /// <summary>Esc: 구매 추천이나 자동 완성이 떠 있으면 그것만 닫고, 아니면 창을 닫는다.</summary>
     public void HandleEscape()
     {
+        if (PickPanel.IsOpen)
+        {
+            ClosePicks();
+            return;
+        }
+
         if (NamePopup.IsOpen || StatPopup.IsOpen)
         {
             ClosePopups();
@@ -154,6 +168,12 @@ public partial class SearchWindow : Window
     /// <summary>Enter를 눌렀을 때. 시세 창이 Enter를 전역 단축키로 잡고 있으면 그쪽에서 부른다.</summary>
     public void HandleEnter()
     {
+        // 추천에 가려진 검색 칸에서 새로 찾지 않는다.
+        if (PickPanel.IsOpen)
+        {
+            return;
+        }
+
         if (StatPopup.IsOpen)
         {
             PickStat();
@@ -261,6 +281,7 @@ public partial class SearchWindow : Window
 
     private void StopSearch()
     {
+        ClosePicks();
         running?.Cancel();
         running = null;
         waitTimer.Stop();
@@ -457,6 +478,7 @@ public partial class SearchWindow : Window
         }
 
         running?.Cancel();
+        ClosePicks();
         var cancel = running = new CancellationTokenSource();
         var refresh = !reuse && result is { } shown && ItemSearchService.IsSame(shown.Query, query);
         var wait = waiting = new RequestWait();
@@ -561,7 +583,13 @@ public partial class SearchWindow : Window
         AllowanceText.Visibility = AllowanceText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (loadingMore)
         {
-            MoreButton.Content = waiting.LeftText(DateTimeOffset.UtcNow) is { } left ? $"거래소에 막히지 않게 기다리는 중, {left} 뒤 자동으로 받습니다..." : "받는 중...";
+            var wait = waiting.LeftText(DateTimeOffset.UtcNow);
+            if (picking is not null)
+            {
+                PickPanel.ShowMessage(PickingText(wait));
+            }
+
+            MoreButton.Content = wait is { } left ? $"거래소에 막히지 않게 기다리는 중, {left} 뒤 자동으로 받습니다..." : "받는 중...";
         }
     }
 
@@ -581,6 +609,8 @@ public partial class SearchWindow : Window
         var query = found.Query;
         ResultHeader.Visibility = Visibility.Visible;
         OpenSearchPageButton.Visibility = found.SearchPage is not null && found.Listings.Any(IsFromItemSearch) ? Visibility.Visible : Visibility.Collapsed;
+        PickButton.Visibility = found.HasMore || found.Listings.Any(IsFromItemSearch) ? Visibility.Visible : Visibility.Collapsed;
+        PickButton.IsEnabled = true;
         OpenExchangePageButton.Visibility = found.ExchangePage is not null ? Visibility.Visible : Visibility.Collapsed;
         ResultWarning.Text = found.Warning ?? string.Empty;
         ResultWarning.Visibility = found.Warning is null ? Visibility.Collapsed : Visibility.Visible;
@@ -654,6 +684,7 @@ public partial class SearchWindow : Window
         }
 
         MoreButton.IsEnabled = false;
+        PickButton.IsEnabled = false;
         MoreButton.Content = "받는 중...";
         var wait = waiting = new RequestWait();
         loadingMore = true;
@@ -673,8 +704,82 @@ public partial class SearchWindow : Window
             if (result == shown)
             {
                 MoreButton.IsEnabled = true;
+                PickButton.IsEnabled = true;
                 MoreButton.Content = ex is TradeApiException ? $"{ex.Message} (눌러서 다시 시도)" : "받지 못했습니다. 눌러서 다시 시도하세요.";
             }
+        }
+    }
+
+    // ---- 구매 추천 ----
+
+    /// <summary>검색 결과 앞쪽 매물을 마저 받아 살 만한 것을 고른다. 검색은 다시 하지 않는다.</summary>
+    private async void OnPickClick(object sender, RoutedEventArgs e)
+    {
+        if (service is not { } current || result is not { } shown || loadingMore)
+        {
+            return;
+        }
+
+        ClosePopups();
+        var cancel = picking = new CancellationTokenSource();
+        string? problem = null;
+        if (shown.HasMore)
+        {
+            MoreButton.IsEnabled = PickButton.IsEnabled = false;
+            PickPanel.ShowMessage(PickingText(null));
+            var wait = waiting = new RequestWait();
+            loadingMore = true;
+            try
+            {
+                await current.LoadAsync(shown, BuyPicker.MaxListings, cancel.Token, wait);
+            }
+            catch (OperationCanceledException)
+            {
+                // 추천을 닫았거나 새로 찾았다. 그때까지 받은 매물은 목록에 더한다.
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"[구매 추천] 매물을 더 받지 못함: {ex.Message}");
+                problem = ex is TradeApiException ? ex.Message : "인터넷 연결을 확인하고 다시 눌러 주세요.";
+            }
+
+            loadingMore = false;
+            if (result == shown)
+            {
+                ShowResult(shown, keepPosition: true);
+            }
+        }
+
+        if (picking != cancel)
+        {
+            return;
+        }
+
+        picking = null;
+        if (result == shown)
+        {
+            var found = BuyPicker.Pick(shown.Listings, shown.Query);
+            Log.Write($"[구매 추천] {found.Seen}개 중 {found.Compared}개 비교: {string.Join(", ", found.Picks.Select(pick => $"{pick.Position}번째 {pick.Basis} +{pick.Wins}-{pick.Losses}"))}");
+            PickPanel.ShowPicks(found, shown.SearchPage is not null, problem);
+        }
+    }
+
+    private static string PickingText(string? left) =>
+        left is null ? "견줄 매물을 받는 중..." : $"거래소에 막히지 않게 잠깐 기다리는 중입니다.\n{left} 뒤 이어서 받습니다.";
+
+    private void ClosePicks()
+    {
+        picking?.Cancel();
+        picking = null;
+        PickPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowInList(MarketListing listing)
+    {
+        ClosePicks();
+        if (listings.FirstOrDefault(row => ReferenceEquals(row.Listing, listing)) is { } row)
+        {
+            ListingList.ScrollIntoView(row);
         }
     }
 
