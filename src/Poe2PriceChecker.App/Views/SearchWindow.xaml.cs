@@ -62,6 +62,7 @@ public partial class SearchWindow : Window
         }
 
         StatGroups.Edited += OnFiltersEdited;
+        StatGroups.SortsChanged += OnStatSortsChanged;
         StatGroups.Submitted += () => _ = SearchAsync();
         FilterPanel.Edited += OnFiltersEdited;
         FilterPanel.Submitted += () => _ = SearchAsync();
@@ -360,6 +361,7 @@ public partial class SearchWindow : Window
         QuantityPanel.Visibility = Show(current?.Kind == SearchTargetKind.Exchange);
         FilterArea.Visibility = Show(current?.HasFilters ?? true);
         FilterPanel.UseCategory(CategoryPanel.Visibility == Visibility.Visible ? SearchFields.Tag(CategoryCombo) : current?.Category);
+        ShowSortScope();
         UpdateFilterHeader();
 
         static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
@@ -435,6 +437,7 @@ public partial class SearchWindow : Window
 
     private void OnFiltersEdited()
     {
+        ShowSortScope();
         MarkPickedMods();
         UpdateFilterHeader();
         MarkEdited();
@@ -487,7 +490,35 @@ public partial class SearchWindow : Window
     }
 
     /// <summary>고르는 조건(사는 방법, 정렬 등)은 바꾸면 바로 다시 찾는다. 여러 개를 고를 수 있으니 잠깐 기다렸다가 한 번만 찾는다.</summary>
-    private void OnConditionChanged(object sender, SelectionChangedEventArgs e)
+    private void OnConditionChanged(object sender, SelectionChangedEventArgs e) => SearchSoon();
+
+    private void OnSortChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SortFrontItem is not null)
+        {
+            SortFrontItem.Content = $"{FrontOf(Enum.Parse<SearchSort>(SearchFields.Tag(SortCombo)!))} 50개만";
+        }
+
+        SearchSoon();
+    }
+
+    private void OnStatSortsChanged()
+    {
+        ShowSortScope();
+        SearchSoon();
+    }
+
+    /// <summary>옵션 정렬을 쓸 때만 어디까지 정렬할지 고르게 한다.</summary>
+    private void ShowSortScope() => SortScopePanel.Visibility = StatGroups.Sorts.Count > 0 && StatPanel.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private static string FrontOf(SearchSort sort) => sort switch
+    {
+        SearchSort.PriceDescending => "가장 비싼",
+        SearchSort.Newest => "최근 올린",
+        _ => "가장 싼",
+    };
+
+    private void SearchSoon()
     {
         if (IsLoaded && (result is not null || running is not null))
         {
@@ -540,7 +571,7 @@ public partial class SearchWindow : Window
         {
             var watch = Stopwatch.StartNew();
             var found = await current.SearchAsync(query, league, cancel.Token, refresh, wait, earlier);
-            Log.Write($"[거래소 검색] {query.Target.Kind} '{query.Target.Text}', {query.Method}, {query.Sort}, 옵션 묶음 {query.StatGroups.Count}개, 필터 {string.Join(", ", query.Filters.Where(value => value.Filter.Id != "account").Select(value => value.Summary))}: {found.Total}개 ({watch.ElapsedMilliseconds}ms)");
+            Log.Write($"[거래소 검색] {query.Target.Kind} '{query.Target.Text}', {query.Method}, {query.Sort}, 옵션 정렬 {query.StatSorts.Count}개{(query is { SortsByStats: true, SortsFrontOnly: true } ? "(앞쪽만)" : string.Empty)}, 옵션 묶음 {query.StatGroups.Count}개, 필터 {string.Join(", ", query.Filters.Where(value => value.Filter.Id != "account").Select(value => value.Summary))}: {found.Total}개 ({watch.ElapsedMilliseconds}ms)");
             if (!cancel.IsCancellationRequested)
             {
                 result = found;
@@ -587,6 +618,8 @@ public partial class SearchWindow : Window
             {
                 Method = Enum.Parse<BuyMethod>(Tag(MethodCombo)),
                 Sort = Enum.Parse<SearchSort>(Tag(SortCombo)),
+                StatSorts = wanted.HasMods ? StatGroups.Sorts : [],
+                SortsFrontOnly = Tag(SortScopeCombo) == "front",
                 Rarity = Tag(RarityCombo) is { Length: > 0 } rarity ? rarity : null,
                 Corrupted = Tag(CorruptedCombo) is { Length: > 0 } corrupted ? corrupted == "true" : null,
                 MinLevel = level ? (int?)SearchFields.Read(LevelBox) : null,
@@ -676,6 +709,7 @@ public partial class SearchWindow : Window
         };
         ResultDetail.Text = query.Target.Kind == SearchTargetKind.Exchange
             ? $"1개 값 기준으로 {order}."
+            : query.SortsByStats ? StatOrderText(found)
             : $"{order}. 화폐가 섞여 있으면 {(found.SortedHere ? "poe.ninja 환율로" : "거래소가")} 환산한 순서입니다.";
         if (DateTimeOffset.UtcNow - found.FoundAt >= TimeSpan.FromMinutes(1))
         {
@@ -727,6 +761,25 @@ public partial class SearchWindow : Window
         MoreButton.Content = "10개 더 보기";
         MoreButton.IsEnabled = true;
         ResultPanel.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>옵션 정렬을 어떻게 했는지. 예: "모든 소환수 스킬 레벨 높은 순입니다. 수치가 같으면 싼 것이 위입니다."</summary>
+    private static string StatOrderText(ItemSearchResult found)
+    {
+        var query = found.Query;
+        var keys = string.Join(" → ", query.StatSorts.Select(sort => $"{StatName(sort.Stat)} {(sort.Descending ? "높은 순" : "낮은 순")}"));
+        var tie = query.Sort switch
+        {
+            SearchSort.PriceDescending => "비싼 것",
+            SearchSort.Newest => "최근 올린 것",
+            _ => "싼 것",
+        };
+        var text = (query.SortsFrontOnly ? $"{FrontOf(query.Sort)} 매물 {found.Listings.Count}개를 정렬: " : string.Empty) + $"{keys}. 수치가 같으면 {tie}이 위입니다.";
+        return !query.SortsFrontOnly && !found.HasMore && found.Total > found.Listings.Count ? $"{text} 위에서 {found.Listings.Count}개까지 보입니다." : text;
+
+        // 수치 자리를 뺀 옵션 이름. 예: "접근해 있는 동료가 주는 피해 증가".
+        static string StatName(StatDefinition stat) =>
+            string.Join(' ', stat.Text.Replace("+#", "#").Replace("#%", "#").Replace("#", " ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     // ---- 매물의 옵션으로 조건 더하기 ----
@@ -1089,7 +1142,7 @@ public partial class SearchWindow : Window
         public bool HasSockets => Sockets is not null;
 
         /// <summary>소켓 칸에 보이는 증강물 효과를 뺀 옵션.</summary>
-        public IReadOnlyList<ModRow> Mods { get; } = [.. listing.Mods.Where(mod => listing.Sockets is null || mod.Category != "rune").Select(mod => new ModRow(mod, conditionOf?.Invoke(mod)))];
+        public IReadOnlyList<ModRow> Mods { get; } = [.. listing.Totals.Concat(listing.Mods).Where(mod => listing.Sockets is null || mod.Category != "rune").Select(mod => new ModRow(mod, conditionOf?.Invoke(mod)))];
 
         public bool HasMods => Mods.Count > 0;
 

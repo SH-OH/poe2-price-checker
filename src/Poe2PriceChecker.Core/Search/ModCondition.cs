@@ -42,7 +42,7 @@ public sealed partial record ModCondition(StatDefinition Stat, double? Min, doub
     }
 
     /// <summary>거래소가 이 옵션을 찾을 때 견주는 값. 수치가 둘이면("5~20 피해 추가") 평균이다. 수치가 없는 옵션이면 null.</summary>
-    private static double? ValueOf(ListedMod mod, string statText)
+    internal static double? ValueOf(ListedMod mod, string statText)
     {
         var (pattern, numbers) = StatText.FromItemLine(mod.Text);
         var bare = StatText.SplitQualifier(statText)?.Text ?? statText;
@@ -60,11 +60,21 @@ public sealed partial record ModCondition(StatDefinition Stat, double? Min, doub
 
         // 거래소는 "13% 감소"를 "#% 증가"의 -13으로 다룬다. 범위의 부호가 그것을 알려 준다. 범위가 없으면 문구가 같은지로 가린다.
         var average = values.Average();
-        var negative = mod.Ranges is { } ranges && ranges.All(range => range.Max <= 0) ? true
+        var negative = mod.Category == "pseudo" ? average < 0
+            : mod.Ranges is { } ranges && ranges.All(range => range.Max <= 0) ? true
             : mod.Ranges is { } positive && positive.All(range => range.Min >= 0) ? false
             : pattern == statPattern ? average < 0
             : average > 0;
         return Math.Round(negative ? -Math.Abs(average) : Math.Abs(average), 2);
+    }
+
+    /// <summary>거래소가 이 옵션으로 정렬할 때 견주는 매물의 수치. 옵션이 붙지 않았으면 null.</summary>
+    internal static double? ValueIn(MarketListing listing, StatDefinition stat)
+    {
+        var values = listing.Mods.Concat(listing.Totals).Where(mod => mod.SearchId is { } id
+                && (id == stat.Id || (stat.Category == "explicit" && id.IndexOf('.') is > 0 and var dot && FoundAsExplicit.Contains(id[..dot]) && "explicit" + id[dot..] == stat.Id)))
+            .Select(mod => ValueOf(mod, stat.Text) ?? 0).ToList();
+        return values.Count > 0 ? values.Sum() : null;
     }
 
     private static bool Rolls(IReadOnlyList<Parsing.RollRange>? ranges) => ranges is { Count: > 0 } && ranges.Any(range => range.Min != range.Max);

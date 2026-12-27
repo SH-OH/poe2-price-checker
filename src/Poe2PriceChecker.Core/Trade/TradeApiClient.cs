@@ -134,7 +134,7 @@ public sealed class TradeApiClient : IDisposable
         return result;
     }
 
-    public async Task<IReadOnlyList<FetchResult>> FetchAsync(string queryId, IReadOnlyList<string> ids, CancellationToken cancellationToken = default, RequestWait? wait = null)
+    public async Task<IReadOnlyList<FetchResult>> FetchAsync(string queryId, IReadOnlyList<string> ids, CancellationToken cancellationToken = default, RequestWait? wait = null, IReadOnlyList<string>? totals = null)
     {
         if (ids.Count == 0)
         {
@@ -143,8 +143,9 @@ public sealed class TradeApiClient : IDisposable
 
         // 거래소는 한 번에 최대 10개까지 조회한다.
         var joined = string.Join(',', ids.Take(10));
+        var pseudos = string.Concat((totals ?? []).Select(id => $"&pseudos%5B%5D={Uri.EscapeDataString(id)}"));
         using var response = await SendAsync(
-            FetchKey, () => new HttpRequestMessage(HttpMethod.Get, $"fetch/{joined}?query={Uri.EscapeDataString(queryId)}"), wait, cancellationToken);
+            FetchKey, () => new HttpRequestMessage(HttpMethod.Get, $"fetch/{joined}?query={Uri.EscapeDataString(queryId)}{pseudos}"), wait, cancellationToken);
         var result = await ReadAsync<FetchResponse>(response, cancellationToken);
         return result.Result.Where(item => item is not null).Select(item => item!).ToList();
     }
