@@ -4,7 +4,17 @@ using Poe2PriceChecker.Core.Parsing;
 namespace Poe2PriceChecker.Core.Trade;
 
 /// <summary>거래소 옵션 하나. 예: id "explicit.stat_3299347043", 분류 "explicit".</summary>
-public sealed record StatDefinition(string Id, string Category, string Text);
+public sealed record StatDefinition(string Id, string Category, string Text)
+{
+    /// <summary>
+    /// 분류와 문구가 똑같은 나머지 옵션의 id. 거래소는 "주문 피해 #% 증폭"을 지팡이, 마법봉, 집중구용으로 따로 등록해 두는데
+    /// 화면에서는 가릴 수 없으므로, 하나로 보여 주고 찾을 때는 이 가운데 하나만 붙어 있어도 되게 한다.
+    /// </summary>
+    public IReadOnlyList<string> SameIds { get; init; } = [];
+
+    /// <summary>이름이 같은 옵션까지 쳐서 이 id의 옵션인지.</summary>
+    public bool Is(string id) => Id == id || SameIds.Contains(id);
+}
 
 /// <summary>아이템 옵션 줄과 거래소 옵션을 맞춘 결과.</summary>
 /// <param name="Ranges">Values와 같은 순서의 굴림 범위(고급 복사일 때만). 모르면 null.</param>
@@ -73,6 +83,7 @@ public sealed class TradeCatalog
     private readonly Dictionary<string, ExchangeItem> exchangeByText = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ExchangeItem> exchangeById = new(StringComparer.Ordinal);
     private readonly List<StatDefinition> searchableStats = [];
+    private readonly Dictionary<string, StatDefinition> statsById = new(StringComparer.Ordinal);
 
     private TradeCatalog(string statsJson, string itemsJson, string staticJson)
     {
@@ -248,8 +259,11 @@ public sealed class TradeCatalog
     /// <summary>화폐 거래소에서 사고파는 아이템 (화폐, 룬, 에센스, 경로석 등).</summary>
     public IReadOnlyCollection<ExchangeItem> ExchangeItems => exchangeById.Values;
 
-    /// <summary>검색 조건으로 고를 수 있는 옵션. 유사(합계) 옵션도 들어 있다. 순서는 거래소와 같다.</summary>
+    /// <summary>검색 조건으로 고를 수 있는 옵션. 유사(합계) 옵션도 들어 있다. 이름이 같은 옵션은 하나로 합쳤고, 순서는 거래소와 같다.</summary>
     public IReadOnlyList<StatDefinition> SearchableStats => searchableStats;
+
+    /// <summary>거래소 id로 옵션을 찾는다. 이름이 같은 옵션은 어느 id로 찾아도 같은 것이 나온다. 없으면 null.</summary>
+    public StatDefinition? FindStat(string id) => statsById.GetValueOrDefault(id);
 
     public UniqueItem? FindUnique(string name) => uniquesByName.GetValueOrDefault(name);
 
@@ -269,11 +283,18 @@ public sealed class TradeCatalog
         foreach (var group in document.RootElement.GetProperty("result").EnumerateArray())
         {
             var category = group.GetProperty("id").GetString() ?? string.Empty;
-            foreach (var entry in group.GetProperty("entries").EnumerateArray())
+            var byText = new Dictionary<string, StatDefinition>(StringComparer.Ordinal);
+            foreach (var same in group.GetProperty("entries").EnumerateArray()
+                .Select(entry => (Id: entry.GetProperty("id").GetString(), Text: entry.GetProperty("text").GetString()))
+                .Where(entry => entry is { Id: not null, Text.Length: > 0 }).GroupBy(entry => entry.Text!, entry => entry.Id!))
             {
-                if (entry.GetProperty("id").GetString() is { } statId && entry.GetProperty("text").GetString() is { Length: > 0 } statText)
+                var ids = same.Distinct().ToList();
+                var stat = new StatDefinition(ids[0], category, same.Key) { SameIds = ids.Count > 1 ? ids[1..] : [] };
+                searchableStats.Add(stat);
+                byText[stat.Text] = stat;
+                foreach (var id in ids)
                 {
-                    searchableStats.Add(new StatDefinition(statId, category, statText));
+                    statsById.TryAdd(id, stat);
                 }
             }
 
@@ -291,7 +312,13 @@ public sealed class TradeCatalog
                     continue;
                 }
 
-                var stat = new StatDefinition(id, category, text);
+                // 이름이 같은 옵션은 첫 번째 것 하나로 다룬다.
+                var stat = byText[text];
+                if (stat.Id != id)
+                {
+                    continue;
+                }
+
                 var (pattern, slots) = StatText.FromTradeText(text);
                 Add(pattern, new StatCandidate(stat, slots, null));
 

@@ -241,7 +241,7 @@ public sealed class StatGroupPanel : StackPanel
         foreach (var group in groups)
         {
             var stats = group.Rows.Where(row => row.Use.IsChecked == true)
-                .Select(row => new StatCondition(row.Stat.Id, SearchFields.Read(row.Min), SearchFields.Read(row.Max))).ToList();
+                .Select(row => new StatCondition(row.Stat, SearchFields.Read(row.Min), SearchFields.Read(row.Max))).ToList();
             if (stats.Count > 0)
             {
                 var need = group.Kind == StatGroupKind.Count && SearchFields.Read(group.Need) is { } count ? Math.Clamp((int)Math.Ceiling(count), 1, stats.Count) : (int?)null;

@@ -121,6 +121,10 @@ public sealed class ItemSearchIndex
             {
                 stats.Add((stat, Normalize(stat.Text)));
                 statsById.TryAdd(stat.Id, stat);
+                foreach (var id in stat.SameIds)
+                {
+                    statsById.TryAdd(id, stat);
+                }
             }
         }
     }
@@ -184,7 +188,7 @@ public sealed class ItemSearchIndex
     public SearchTarget? FindTarget(SearchTargetKind kind, string value) =>
         targets.Select(entry => entry.Target).FirstOrDefault(target => target.Kind == kind && target.Value == value);
 
-    /// <summary>거래소 id로 옵션을 찾는다. 검색 조건으로 쓸 수 없는 옵션이면 null.</summary>
+    /// <summary>거래소 id로 옵션을 찾는다. 이름이 같은 옵션은 어느 id로 찾아도 같은 것이 나온다. 검색 조건으로 쓸 수 없는 옵션이면 null.</summary>
     public StatDefinition? FindStat(string id) => statsById.GetValueOrDefault(id);
 
     /// <summary>옵션 분류의 화면용 이름. 검색 조건으로 보여 주지 않는 분류면 null.</summary>

@@ -120,9 +120,12 @@ public static class GearScore
         var wanted = new HashSet<string>();
         foreach (var stat in query.Target.HasMods ? query.StatGroups.Where(group => group.Kind != StatGroupKind.Not).SelectMany(group => group.Stats) : [])
         {
-            // 거래소의 옵션 id는 "explicit.stat_3299347043"처럼 분류가 앞에 붙는다.
-            var id = stat.StatId[(stat.StatId.IndexOf('.') + 1)..];
-            wanted.UnionWith(Totals.TryGetValue(id, out var parts) ? parts : [id]);
+            foreach (var full in stat.Ids)
+            {
+                // 거래소의 옵션 id는 "explicit.stat_3299347043"처럼 분류가 앞에 붙는다.
+                var id = full[(full.IndexOf('.') + 1)..];
+                wanted.UnionWith(Totals.TryGetValue(id, out var parts) ? parts : [id]);
+            }
         }
 
         return wanted;

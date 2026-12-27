@@ -31,7 +31,15 @@ public enum SearchSort
 }
 
 /// <summary>검색에 넣은 옵션 조건 하나.</summary>
-public sealed record StatCondition(string StatId, double? Min, double? Max = null);
+public sealed record StatCondition(string StatId, double? Min, double? Max = null)
+{
+    public StatCondition(StatDefinition stat, double? min, double? max = null) : this(stat.Id, min, max) => SameIds = stat.SameIds;
+
+    /// <summary>이름이 같은 나머지 옵션의 id. StatId나 이 가운데 하나만 맞으면 된다.</summary>
+    public IReadOnlyList<string> SameIds { get; init; } = [];
+
+    internal IEnumerable<string> Ids => SameIds.Prepend(StatId);
+}
 
 /// <summary>옵션 조건을 묶는 방법. 웹 거래소의 능력치 묶음과 같다.</summary>
 public enum StatGroupKind
@@ -78,7 +86,7 @@ public sealed record ItemSearchQuery(SearchTarget Target)
     public bool SortsByStats => StatSorts.Count > 0 && Target.HasMods;
 
     /// <summary>거래소에 보내는 정렬 하나로 순서가 모두 정해지는지. 거래소는 옵션 수치가 같으면 싼 것부터 준다(2026-12-28 확인).</summary>
-    internal bool IsSortedByTrade => !SortsByStats || (!SortsFrontOnly && StatSorts.Count == 1 && Sort == SearchSort.PriceAscending);
+    internal bool IsSortedByTrade => !SortsByStats || (!SortsFrontOnly && StatSorts is [{ Stat.SameIds.Count: 0 }] && Sort == SearchSort.PriceAscending);
 
     /// <summary>매물에 함께 적어 달라고 할 합계 옵션. 달라고 하지 않으면 거래소가 합계를 알려 주지 않는다.</summary>
     internal IReadOnlyList<string> TotalIds => !Target.HasMods ? [] :
@@ -209,7 +217,7 @@ public sealed record ItemSearchQuery(SearchTarget Target)
             Add("type_filters", "category", new JsonObject { ["option"] = category });
         }
 
-        var groups = Target.HasMods ? StatGroups.Where(group => group.Stats.Count > 0).Select(ToJson).ToArray<JsonNode?>() : [];
+        var groups = Target.HasMods ? StatGroups.Where(group => group.Stats.Count > 0).SelectMany(StatQuery.ToJson).ToArray<JsonNode?>() : [];
         query["stats"] = groups.Length > 0 ? new JsonArray(groups) : new JsonArray(new JsonObject { ["type"] = "and", ["filters"] = new JsonArray() });
 
         if (Target.HasRarity && Rarity is not null)
@@ -295,35 +303,7 @@ public sealed record ItemSearchQuery(SearchTarget Target)
         };
     }
 
-    private static JsonObject ToJson(StatGroup group)
-    {
-        var stats = new JsonArray();
-        foreach (var stat in group.Stats)
-        {
-            var filter = new JsonObject { ["id"] = stat.StatId, ["disabled"] = false };
-            if ((stat.Min ?? stat.Max) is not null)
-            {
-                var value = new JsonObject();
-                SetRange(value, stat.Min, stat.Max);
-                filter["value"] = value;
-            }
-
-            stats.Add(filter);
-        }
-
-        var json = new JsonObject { ["type"] = group.Kind.ToString().ToLowerInvariant(), ["filters"] = stats };
-        if (group.Kind == StatGroupKind.Count)
-        {
-            // 적지 않으면 하나만 맞아도 된다.
-            var value = new JsonObject();
-            SetRange(value, group.Min ?? (group.Max is null ? 1 : null), group.Max);
-            json["value"] = value;
-        }
-
-        return json;
-    }
-
-    private static void SetRange(JsonObject target, double? min, double? max)
+    internal static void SetRange(JsonObject target, double? min, double? max)
     {
         if (min is not null)
         {

@@ -121,6 +121,9 @@ public sealed record MarketListing(
 
     /// <summary>검색 조건이나 정렬에 쓴 합계 옵션. Mods를 더한 값이라 따로 둔다.</summary>
     public IReadOnlyList<ListedMod> Totals { get; init; } = [];
+
+    /// <summary>거래소가 매긴 매물 번호. 묶음 매물에는 없다.</summary>
+    public string? Id { get; init; }
     public string? Seller { get; init; }
     public bool IsAfk { get; init; }
 
@@ -268,7 +271,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
         if (!query.IsSortedByTrade)
         {
-            var ranked = await RankAsync(query, league, catalog, wait, cancellationToken);
+            var ranked = await RankSameNamesAsync(query, league, catalog, wait, cancellationToken);
             if (ranked.Warning is null)
             {
                 Remember(ranked, league);
@@ -357,6 +360,107 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         };
         Show(result, SortByStats(front.All, query.StatSorts));
         return result;
+    }
+
+    /// <summary>
+    /// 전체 매물을 옵션 수치로 정렬한다. 거래소는 옵션 id 하나로만 정렬하므로, 이름이 같은 옵션이 여럿이면 id마다 따로 정렬해 합친다.
+    /// 대개 아이템 종류마다 한 가지 id만 붙어 있어서 나머지 검색은 비어 있다.
+    /// </summary>
+    private async Task<ItemSearchResult> RankSameNamesAsync(ItemSearchQuery query, string league, TradeCatalog catalog, RequestWait wait, CancellationToken cancellationToken)
+    {
+        var at = query.StatSorts.TakeWhile(sort => sort.Stat.SameIds.Count == 0).Count();
+        if (at == query.StatSorts.Count)
+        {
+            return await RankAsync(query, league, catalog, wait, cancellationToken);
+        }
+
+        var stat = query.StatSorts[at].Stat;
+        // 이 옵션이 없는 매물도 맨 뒤에 나올 수 있게 첫 검색에는 조건을 더하지 않는다.
+        var first = await RankSameNamesAsync(By(stat.Id), league, catalog, wait, cancellationToken);
+        var warning = first.Warning;
+        var others = new List<ItemSearchResult>();
+        if (!first.HasEveryId)
+        {
+            foreach (var id in stat.SameIds)
+            {
+                try
+                {
+                    var only = By(id) with { StatGroups = [.. query.StatGroups, new StatGroup(StatGroupKind.And, [new StatCondition(id, null)])] };
+                    var found = await RankSameNamesAsync(only, league, catalog, wait, cancellationToken);
+                    warning ??= found.Warning;
+                    if (found.All.Count > 0)
+                    {
+                        others.Add(found);
+                    }
+                }
+                catch (TradeApiException ex)
+                {
+                    warning ??= $"이름이 같은 옵션 가운데 일부는 정렬에 넣지 못했습니다. {ex.Message}";
+                    break;
+                }
+            }
+        }
+
+        // 한 가지 id만 붙어 있으면 거래소가 준 순서 그대로다. "더 보기"도 이어서 할 수 있다.
+        var own = Single(stat.Id);
+        var whole = first.HasEveryId ? null
+            : others.Count == 0 ? first
+            : others.Count == 1 && at == 0 && first.All.All(listing => ModCondition.ValueIn(listing, own) is null) ? others[0]
+            : null;
+        if (whole is not null)
+        {
+            var same = Copy(whole);
+            same.QueryId = whole.QueryId;
+            foreach (var id in whole.PendingIds)
+            {
+                same.PendingIds.Enqueue(id);
+            }
+
+            Show(same, whole.All);
+            return same;
+        }
+
+        foreach (var list in others.Prepend(first))
+        {
+            while (list.HasMore)
+            {
+                await LoadMoreAsync(list, cancellationToken, wait);
+            }
+        }
+
+        // 첫 검색의 뒤쪽에는 다른 id가 붙은 매물이 정렬되지 않은 채 섞여 있다. 그것은 그 id로 찾은 목록에 제대로 있다.
+        var mine = others.Count == 0 ? first.All
+            : first.All.Where(listing => ModCondition.ValueIn(listing, own) is not null || ModCondition.ValueIn(listing, stat) is null);
+        var all = SortByStats(Sort([.. mine.Concat(others.SelectMany(list => list.All)).DistinctBy(listing => listing.Id ?? (object)listing)], query.Sort), query.StatSorts);
+        // 다 받지 못한 목록은 그 마지막 매물까지만 순서를 안다.
+        foreach (var list in others.Prepend(first).Where(list => !list.HasEveryId && list.All.Count > 0))
+        {
+            var last = all.FindIndex(listing => ReferenceEquals(listing, list.All[^1]));
+            if (last >= 0)
+            {
+                all.RemoveRange(last + 1, all.Count - last - 1);
+            }
+        }
+
+        var result = Copy(first);
+        Show(result, all);
+        return result;
+
+        StatDefinition Single(string id) => stat with { Id = id, SameIds = [] };
+
+        ItemSearchQuery By(string id) => query with
+        {
+            StatSorts = [.. query.StatSorts.Select((sort, index) => index == at ? sort with { Stat = Single(id) } : sort)],
+        };
+
+        ItemSearchResult Copy(ItemSearchResult source) => new(query, first.FoundAt)
+        {
+            SortedHere = true,
+            Total = first.Total,
+            HasEveryId = first.HasEveryId,
+            SearchPage = source.SearchPage,
+            Warning = warning,
+        };
     }
 
     /// <summary>
@@ -754,6 +858,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Icon = Text(item, "icon"),
             Mods = mods,
             Totals = ReadMods(item, TotalLists),
+            Id = fetched.Id.Length > 0 ? fetched.Id : null,
             Seller = listing.Account?.LastCharacterName ?? listing.Account?.Name,
             IsAfk = listing.Account?.Online?.Status == "afk",
             IsOffline = offline,

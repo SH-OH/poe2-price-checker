@@ -72,7 +72,7 @@ public sealed partial record ModCondition(StatDefinition Stat, double? Min, doub
     internal static double? ValueIn(MarketListing listing, StatDefinition stat)
     {
         var values = listing.Mods.Concat(listing.Totals).Where(mod => mod.SearchId is { } id
-                && (id == stat.Id || (stat.Category == "explicit" && id.IndexOf('.') is > 0 and var dot && FoundAsExplicit.Contains(id[..dot]) && "explicit" + id[dot..] == stat.Id)))
+                && (stat.Is(id) || (stat.Category == "explicit" && id.IndexOf('.') is > 0 and var dot && FoundAsExplicit.Contains(id[..dot]) && stat.Is("explicit" + id[dot..]))))
             .Select(mod => ValueOf(mod, stat.Text) ?? 0).ToList();
         return values.Count > 0 ? values.Sum() : null;
     }
