@@ -73,7 +73,7 @@ public partial class SearchWindow : Window
             StatScroll.MaxHeight = Math.Max(90, ActualHeight - 560);
         };
         PickPanel.CloseRequested += ClosePicks;
-        PickPanel.BuyOnWeb += () => Open(result?.SearchPage);
+        PickPanel.BuyOnWeb += OpenListing;
         PickPanel.ShowInList += ShowInList;
         UpdateFilterHeader();
         EmptyText.Text = StartHint;
@@ -922,7 +922,7 @@ public partial class SearchWindow : Window
         {
             var found = BuyPicker.Pick(shown.Listings, shown.Query);
             Log.Write($"[구매 추천] {found.Seen}개 중 {found.Compared}개 비교: {string.Join(", ", found.Picks.Select(pick => $"{pick.Position}번째 {pick.Basis} +{pick.Wins}-{pick.Losses}"))}");
-            PickPanel.ShowPicks(found, shown.SearchPage is not null, problem);
+            PickPanel.ShowPicks(found, problem);
         }
     }
 
@@ -966,6 +966,16 @@ public partial class SearchWindow : Window
     }
 
     private void OnOpenSearchPageClick(object sender, RoutedEventArgs e) => Open(result?.SearchPage);
+
+    private void OnBuyOnWebClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is ListingRow row)
+        {
+            OpenListing(row.Listing);
+        }
+    }
+
+    private void OpenListing(MarketListing listing) => Open(service?.ListingPage(listing, league));
 
     private void OnOpenExchangePageClick(object sender, RoutedEventArgs e) => Open(result?.ExchangePage);
 
@@ -1184,6 +1194,9 @@ public partial class SearchWindow : Window
 
         public string? Whisper => listing.Whisper;
         public bool HasWhisper => Whisper is not null;
+
+        /// <summary>즉시 구입 매물은 귓속말이 아니라 웹 거래소에서 산다.</summary>
+        public bool CanBuyOnWeb { get; } = ListingSearch.For(listing) is not null;
 
         public string WhisperLabel
         {

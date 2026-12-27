@@ -277,8 +277,8 @@
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
         <Button x:Name="PickButton" Content="구매 추천" Style="{StaticResource PrimaryButton}" Margin="6,0,0,0" Click="OnPickClick"
                 ToolTip="검색 결과 앞쪽 50개의 즉시 구입 매물을 가격과 옵션으로 견줘 살 만한 것을 1~3위로 보여 줍니다. 거래소 검색 횟수는 쓰지 않습니다." />
-        <Button x:Name="OpenSearchPageButton" Content="웹 거래소에서 사기" Margin="6,0,0,0" Click="OnOpenSearchPageClick"
-                ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 즉시 구입은 거래소에 로그인한 뒤 매물의 구입 버튼을 누르면 판매자 은신처로 이동합니다." />
+        <Button x:Name="OpenSearchPageButton" Content="웹 거래소에서 전체 보기" Margin="6,0,0,0" Click="OnOpenSearchPageClick"
+                ToolTip="같은 조건과 정렬로 찾은 결과를 브라우저의 거래소에서 엽니다. 매물 하나만 보려면 그 매물의 '웹 거래소에서 사기'를 누르세요." />
         <Button x:Name="OpenExchangePageButton" Content="웹 화폐 거래소" Margin="6,0,0,0" Click="OnOpenExchangePageClick"
                 ToolTip="같은 검색을 브라우저의 대량 거래 페이지에서 엽니다." />
       </StackPanel>
@@ -407,6 +407,9 @@
                     <Button Content="{Binding WhisperLabel}" Tag="{Binding}" Click="OnWhisperClick" HorizontalAlignment="Right" Margin="0,5,0,0" Padding="9,3" FontSize="12"
                             ToolTip="복사한 뒤 게임 채팅창에 붙여 넣으면 판매자에게 구매 귓속말이 갑니다."
                             Visibility="{Binding HasWhisper, Converter={StaticResource Visible}}" />
+                    <Button Content="웹 거래소에서 사기" Tag="{Binding}" Click="OnBuyOnWebClick" HorizontalAlignment="Right" Margin="0,5,0,0" Padding="9,3" FontSize="12"
+                            ToolTip="브라우저의 거래소에서 이 매물만 바로 엽니다. 로그인한 뒤 '은신처로 이동'을 누르면 판매자 은신처로 갑니다."
+                            Visibility="{Binding CanBuyOnWeb, Converter={StaticResource Visible}}" />
                   </StackPanel>
                 </Grid>
               </Border>

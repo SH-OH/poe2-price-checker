@@ -182,10 +182,11 @@ public sealed class PriceCheckService(
         }
         else
         {
-            var response = await api.SearchAsync(plan.League, TradeQueryBuilder.BuildSearch(plan), cancellationToken, wait);
+            var search = TradeQueryBuilder.BuildSearch(plan);
+            var response = await api.SearchAsync(plan.League, search, cancellationToken, wait);
             Keep(new EarlierSearch(clock.GetUtcNow(), Items: response));
             total = response.Total;
-            tradePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(plan.League, response.Id);
+            tradePage = api.Server.SearchPage(plan.League, search);
             listings = await FetchListingsAsync(response, 0, wait);
             if (plan.Item.RawText.Length > 0 && !plan.SearchesWithOneMissing)
             {

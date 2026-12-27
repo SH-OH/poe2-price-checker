@@ -163,7 +163,7 @@ public sealed class PlanSearchTests : IDisposable
         Assert.Equal(15, shown.Total);
         Assert.True(shown.HasMore);
         Assert.Equal(found, shown.FoundAt);
-        Assert.Equal("https://poe.kakaogames.com/trade2/search/poe2/Standard/Q1", shown.SearchPage!.ToString());
+        Assert.True(JsonNode.DeepEquals(shown.Query.BuildSearch(), TestData.SearchIn(shown.SearchPage!)));
 
         var currency = Plan(TestData.KoreanCurrency);
         await prices.RunAsync(currency);

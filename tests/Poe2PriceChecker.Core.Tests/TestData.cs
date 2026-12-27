@@ -9,6 +9,9 @@ namespace Poe2PriceChecker.Core.Tests;
 /// </summary>
 internal static class TestData
 {
+    /// <summary>거래소 페이지 주소(?q=)에 담긴 검색 요청 본문.</summary>
+    public static JsonNode? SearchIn(Uri page) => JsonNode.Parse(Uri.UnescapeDataString(page.Query["?q=".Length..]));
+
     private static readonly (string Id, string English, string Korean)[] Stats =
     [
         ("explicit.stat_3299347043", "# to maximum Life", "생명력 최대치 #"),

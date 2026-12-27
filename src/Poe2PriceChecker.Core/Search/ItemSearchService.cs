@@ -125,6 +125,9 @@ public sealed record MarketListing(
     /// <summary>거래소가 매긴 매물 번호. 묶음 매물에는 없다.</summary>
     public string? Id { get; init; }
     public string? Seller { get; init; }
+
+    /// <summary>판매자 계정. 예: 이름#1234. Seller는 접속한 캐릭터 이름일 수 있다.</summary>
+    public string? Account { get; init; }
     public bool IsAfk { get; init; }
 
     /// <summary>판매자가 접속해 있지 않다. 지금은 살 수 없다.</summary>
@@ -227,6 +230,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             : new InstantPrice(reference, (await store.GetCatalogAsync(cancellationToken: cancellationToken)).CurrencyName(reference.CurrencyId), null);
     }
 
+    /// <summary>웹 거래소에서 이 매물 하나만 바로 보여 주는 페이지. 웹에서 사는 즉시 구입 매물에만 있다.</summary>
+    public Uri? ListingPage(MarketListing listing, string league) =>
+        ListingSearch.For(listing) is { } search ? api.Server.SearchPage(league, search) : null;
+
     /// <summary>5분 안에 받은 매물로 이 검색에 답할 수 있는지.</summary>
     public bool CanReuse(ItemSearchQuery query, string league) => FindExact(query, league) is not null || FindBase(query, league) is not null;
 
@@ -255,7 +262,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         if (!refresh && FindBase(query, league) is { } known)
         {
             await LoadMoreAsync(known, cancellationToken, wait);
-            if (Reuse(known, query) is { } reused)
+            if (Reuse(known, query, league) is { } reused)
             {
                 log("[거래소 검색] 받아 둔 매물 안에서 다시 정렬하거나 좁힘");
                 Remember(reused, league);
@@ -320,7 +327,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
                 result.Total += response.Total;
                 result.HasEveryId &= response.Result.Count >= response.Total;
-                result.SearchPage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(league, response.Id);
+                result.SearchPage = api.Server.SearchPage(league, query.BuildSearch());
                 listings.AddRange(await FetchNextAsync(result, catalog, wait, cancellationToken));
             }
             catch (TradeApiException ex) when (query.UsesExchange && failure is null)
@@ -492,7 +499,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             {
                 result.Total = response.Total;
                 result.HasEveryId = complete;
-                result.SearchPage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(league, response.Id);
+                result.SearchPage = api.Server.SearchPage(league, query.BuildSearch());
             }
             else if (response.Result.Count == 0)
             {
@@ -623,10 +630,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         Recent().LastOrDefault(entry => entry.Result is { HasEveryId: true, PendingIds.Count: <= PageSize }
             && query.IsWithin(entry.Result.Query)
             && Key(query.Like(entry.Result.Query), league) == entry.Key
-            && Reuse(entry.Result, query) is not null).Result;
+            && Reuse(entry.Result, query, league) is not null).Result;
 
     /// <summary>받아 둔 매물을 이 검색에 맞게 거르고 정렬한다. 환율을 몰라 값을 견줄 수 없으면 null.</summary>
-    private ItemSearchResult? Reuse(ItemSearchResult known, ItemSearchQuery query)
+    private ItemSearchResult? Reuse(ItemSearchResult known, ItemSearchQuery query, string league)
     {
         var kept = known.All.Where(query.Accepts).ToList();
         var sameStats = query.StatSorts.SequenceEqual(known.Query.StatSorts);
@@ -642,7 +649,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Total = kept.Count == known.All.Count ? known.Total : kept.Count(listing => listing.Venue != MarketVenue.InGameExchange),
             HasEveryId = true,
             SortedHere = known.SortedHere || (resort && query.Sort != SearchSort.Newest),
-            SearchPage = query.UsesItemSearch ? known.SearchPage : null,
+            // 받아 둔 매물이 더 넓은 조건의 것이어도, 웹에서는 지금 조건으로 찾는다.
+            SearchPage = query.UsesItemSearch ? api.Server.SearchPage(league, query.BuildSearch()) : null,
             ExchangePage = query.UsesExchange ? known.ExchangePage : null,
         };
         var ordered = resort ? Sort(kept, query.Sort) : kept;
@@ -860,6 +868,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Totals = ReadMods(item, TotalLists),
             Id = fetched.Id.Length > 0 ? fetched.Id : null,
             Seller = listing.Account?.LastCharacterName ?? listing.Account?.Name,
+            Account = listing.Account?.Name,
             IsAfk = listing.Account?.Online?.Status == "afk",
             IsOffline = offline,
             IsPriceHint = price.Type == "~info",
