@@ -275,6 +275,17 @@ public sealed class ItemSearchTests : IDisposable
         Assert.Equal(MarketVenue.Instant, instant.Venue);
         Assert.Equal(19593, instant.GoldFee);
         Assert.Null(instant.Whisper);
+
+        // 웹에서 사는 즉시 구입 매물만 그 매물 하나를 찾는 페이지가 있다.
+        Assert.Null(service.ListingPage(meet, "Standard"));
+        var one = TestData.SearchIn(service.ListingPage(instant, "Standard")!)!;
+        Assert.True(JsonNode.DeepEquals(
+            JsonNode.Parse("""
+                {"status":{"option":"securable"},"name":"헤드헌터","type":"무거운 허리띠","stats":[{"type":"and","filters":[]}],
+                 "filters":{"trade_filters":{"filters":{"account":{"input":"shop#2"},"price":{"option":"divine","min":274,"max":274}}},
+                            "type_filters":{"filters":{"ilvl":{"min":82,"max":82}}}}}
+                """),
+            one["query"]));
         Assert.DoesNotContain(handler.Requests, request => request.Url.Contains("exchange/"));
     }
 

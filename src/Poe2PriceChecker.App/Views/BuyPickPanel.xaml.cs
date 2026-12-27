@@ -17,7 +17,8 @@ public partial class BuyPickPanel : UserControl
     /// <summary>"목록에서 보기"를 눌렀다.</summary>
     public event Action<MarketListing>? ShowInList;
 
-    public event Action? BuyOnWeb;
+    /// <summary>"웹 거래소에서 사기"를 눌렀다.</summary>
+    public event Action<MarketListing>? BuyOnWeb;
     public event Action? CloseRequested;
 
     public bool IsOpen => Visibility == Visibility.Visible;
@@ -32,7 +33,7 @@ public partial class BuyPickPanel : UserControl
     }
 
     /// <param name="problem">매물을 다 받지 못했을 때의 안내. 다 받았으면 null.</param>
-    public void ShowPicks(BuyPicks found, bool hasPage, string? problem)
+    public void ShowPicks(BuyPicks found, string? problem)
     {
         if (found.Picks.Count == 0)
         {
@@ -61,7 +62,6 @@ public partial class BuyPickPanel : UserControl
         WarningText.Visibility = warnings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         PickList.ItemsSource = found.Picks.Select((pick, index) => new PickRow(pick, index + 1)).ToList();
         PickScroll.ScrollToTop();
-        WebButton.Visibility = hasPage ? Visibility.Visible : Visibility.Collapsed;
         MessageText.Visibility = Visibility.Collapsed;
         SummaryText.Visibility = PickScroll.Visibility = Footer.Visibility = Visibility.Visible;
         Visibility = Visibility.Visible;
@@ -91,7 +91,13 @@ public partial class BuyPickPanel : UserControl
         }
     }
 
-    private void OnWebClick(object sender, RoutedEventArgs e) => BuyOnWeb?.Invoke();
+    private void OnWebClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is PickRow row)
+        {
+            BuyOnWeb?.Invoke(row.Row.Listing);
+        }
+    }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 

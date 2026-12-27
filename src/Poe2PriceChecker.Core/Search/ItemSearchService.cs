@@ -125,6 +125,9 @@ public sealed record MarketListing(
     /// <summary>거래소가 매긴 매물 번호. 묶음 매물에는 없다.</summary>
     public string? Id { get; init; }
     public string? Seller { get; init; }
+
+    /// <summary>판매자 계정. 예: 이름#1234. Seller는 접속한 캐릭터 이름일 수 있다.</summary>
+    public string? Account { get; init; }
     public bool IsAfk { get; init; }
 
     /// <summary>판매자가 접속해 있지 않다. 지금은 살 수 없다.</summary>
@@ -226,6 +229,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             ? null
             : new InstantPrice(reference, (await store.GetCatalogAsync(cancellationToken: cancellationToken)).CurrencyName(reference.CurrencyId), null);
     }
+
+    /// <summary>웹 거래소에서 이 매물 하나만 바로 보여 주는 페이지. 웹에서 사는 즉시 구입 매물에만 있다.</summary>
+    public Uri? ListingPage(MarketListing listing, string league) =>
+        ListingSearch.For(listing) is { } search ? api.Server.SearchPage(league, search) : null;
 
     /// <summary>5분 안에 받은 매물로 이 검색에 답할 수 있는지.</summary>
     public bool CanReuse(ItemSearchQuery query, string league) => FindExact(query, league) is not null || FindBase(query, league) is not null;
@@ -861,6 +868,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Totals = ReadMods(item, TotalLists),
             Id = fetched.Id.Length > 0 ? fetched.Id : null,
             Seller = listing.Account?.LastCharacterName ?? listing.Account?.Name,
+            Account = listing.Account?.Name,
             IsAfk = listing.Account?.Online?.Status == "afk",
             IsOffline = offline,
             IsPriceHint = price.Type == "~info",

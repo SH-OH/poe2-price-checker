@@ -19,8 +19,6 @@
         </DockPanel>
 
         <DockPanel x:Name="Footer" DockPanel.Dock="Bottom" Margin="16,4,16,12">
-          <Button x:Name="WebButton" DockPanel.Dock="Right" Content="웹 거래소에서 사기" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnWebClick"
-                  ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 로그인한 뒤 판매자 이름과 가격이 같은 매물의 구입 버튼을 누르세요." />
           <TextBlock Text="받은 매물끼리만 견준 추천입니다. 내 빌드에 맞는지는 옵션을 직접 확인하세요." FontSize="11" Foreground="{StaticResource Faint}" TextWrapping="Wrap" VerticalAlignment="Center" />
         </DockPanel>
 
@@ -38,6 +36,9 @@
                         <TextBlock Text="{Binding Converted}" FontSize="11.5" Foreground="{StaticResource Muted}" TextAlignment="Right"
                                    Visibility="{Binding HasConverted, Converter={StaticResource Visible}}" />
                         <TextBlock Text="{Binding Row.Method}" FontSize="12" Foreground="{Binding Row.MethodBrush}" TextAlignment="Right" TextWrapping="Wrap" Margin="0,3,0,0" />
+                        <Button Content="웹 거래소에서 사기" Tag="{Binding}" Click="OnWebClick" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" Margin="0,6,0,0" Padding="9,3" FontSize="12"
+                                ToolTip="브라우저의 거래소에서 이 매물만 바로 엽니다. 로그인한 뒤 '은신처로 이동'을 누르면 판매자 은신처로 갑니다."
+                                Visibility="{Binding Row.CanBuyOnWeb, Converter={StaticResource Visible}}" />
                         <Button Content="목록에서 보기" Tag="{Binding}" Click="OnShowClick" HorizontalAlignment="Right" Margin="0,6,0,0" Padding="9,3" FontSize="12"
                                 ToolTip="이 창을 닫고 검색 결과에서 이 매물을 보여 줍니다." />
                       </StackPanel>
