@@ -25,11 +25,12 @@ public static class TradeQueryBuilder
         }
 
         var filters = new JsonArray();
-        var groups = new JsonArray(new JsonObject
+        var group = new JsonObject
         {
             ["type"] = "and",
             ["filters"] = filters,
-        });
+        };
+        var groups = new JsonArray(group);
         foreach (var stat in plan.Stats.Where(stat => stat.Enabled))
         {
             if (stat.Others.Count == 0)
@@ -44,6 +45,12 @@ public static class TradeQueryBuilder
                 ["value"] = new JsonObject { ["min"] = 1 },
                 ["filters"] = new JsonArray([.. stat.Others.Prepend(stat.Match.Stat.Id).Select(id => StatFilterNode(id, stat.Min))]),
             });
+        }
+
+        if (plan.SearchesWithOneMissing)
+        {
+            group["type"] = "count";
+            group["value"] = new JsonObject { ["min"] = filters.Count - 1 };
         }
 
         query["stats"] = groups;

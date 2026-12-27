@@ -64,6 +64,11 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     private readonly Dictionary<GameServer, RateLimiter> limiters = [];
     private PriceCheckPlan? lastPlan;
 
+    /// <summary>방금 본 아이템과 그때 결과. 최근 것이 앞이다. 프로그램을 끄면 지워진다.</summary>
+    private readonly List<RecentCheck> recent = [];
+
+    private const int RecentToKeep = 6;
+
     public void Apply(AppSettings newSettings)
     {
         settings = newSettings.Clone();
@@ -201,12 +206,13 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             };
             tableWindow.SourceChanged += kakao =>
             {
-                settings.CurrencyTableKakao = kakao;
-                updateSettings(saved => saved.CurrencyTableKakao = kakao);
+                settings.CurrencyTableShowKakao = kakao;
+                updateSettings(saved => saved.CurrencyTableShowKakao = kakao);
                 _ = RefreshTableAsync();
             };
             tableWindow.CollectRequested += () => _ = CollectKakaoAsync();
             tableWindow.Closed += (_, _) => tableWindow = null;
+            WindowMemory.Attach(tableWindow, "CurrencyTable", settings, updateSettings);
             tableWindow.Show();
         }
 
@@ -249,6 +255,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
 
         searchWindow = new SearchWindow();
         searchWindow.Closed += (_, _) => searchWindow = null;
+        WindowMemory.Attach(searchWindow, "Search", settings, updateSettings);
         searchWindow.Show();
         searchWindow.Activate();
         await UseSearchAsync(searchWindow);
@@ -323,7 +330,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     {
         var kakaoServer = settings.Server == GameServer.Kakao;
         var ninjaRows = ninja?.CurrencyRows() ?? [];
-        if (kakaoServer && settings.CurrencyTableKakao && kakaoBook is { } book)
+        if (kakaoServer && settings.CurrencyTableShowKakao && kakaoBook is { } book)
         {
             table.SetContent(KakaoContent(book, ninjaRows, catalog, name, league));
         }
@@ -750,6 +757,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             valuableWindow.StopRequested += () => valuing?.Cancel();
             valuableWindow.ListingsRequested += id => _ = ShowValuablePriceAsync(id);
             valuableWindow.Closed += (_, _) => valuableWindow = null;
+            WindowMemory.Attach(valuableWindow, "Valuables", settings, updateSettings);
             valuableWindow.Show();
         }
 
@@ -955,6 +963,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         token.ThrowIfCancellationRequested();
         lastPlan = plan;
         popup.ShowPlan(plan);
+        ShowRecent(popup, plan);
         var instant = await service.GetInstantAsync(plan, token);
         token.ThrowIfCancellationRequested();
         var searchNow = instant.Cached is null && (alwaysSearch || instant.Reference is null);
@@ -963,6 +972,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         if (instant.Cached is { } cached)
         {
             popup.ShowResult(cached);
+            Remember(plan, cached);
         }
         else if (searchNow)
         {
@@ -997,6 +1007,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             token.ThrowIfCancellationRequested();
             Log.Write($"[검색] 완료 {watch.ElapsedMilliseconds}ms{(result.CachedAt is null ? "" : " (최근 결과 다시 씀)")}");
             popup.ShowResult(result);
+            Remember(plan, result);
         }
         catch (TradeApiException ex)
         {
@@ -1005,6 +1016,40 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             Log.Write($"거래소 오류: {ex.Message}");
             popup.ShowError(ex.Message);
         }
+    }
+
+    /// <summary>본 아이템과 결과를 목록 맨 앞에 넣는다. 같은 아이템은 새 결과로 바꾼다.</summary>
+    private void Remember(PriceCheckPlan plan, PriceCheckResult result)
+    {
+        recent.RemoveAll(check => SameItem(check.Plan, plan));
+        recent.Insert(0, new RecentCheck(plan, result, result.CachedAt ?? DateTimeOffset.UtcNow));
+        if (recent.Count > RecentToKeep)
+        {
+            recent.RemoveRange(RecentToKeep, recent.Count - RecentToKeep);
+        }
+    }
+
+    /// <summary>지금 보고 있는 것을 뺀 방금 본 아이템을 시세 창 아래에 보여 준다.</summary>
+    private void ShowRecent(PriceWindow popup, PriceCheckPlan current) =>
+        popup.ShowRecent(recent.Where(check => !SameItem(check.Plan, current)).ToList());
+
+    private static bool SameItem(PriceCheckPlan left, PriceCheckPlan right) =>
+        left.Item.RawText == right.Item.RawText && left.Item.DisplayName == right.Item.DisplayName;
+
+    /// <summary>방금 본 아이템을 눌렀을 때. 거래소에 묻지 않고 그때 결과를 보여 준다.</summary>
+    private void ShowRecentCheck(RecentCheck check)
+    {
+        if (window is not { } popup)
+        {
+            return;
+        }
+
+        running?.Cancel();
+        UnregisterEnter();
+        lastPlan = check.Plan;
+        popup.ShowPlan(check.Plan);
+        popup.ShowResult(check.Result);
+        ShowRecent(popup, check.Plan);
     }
 
     private PriceWindow ShowWindow(IntPtr gameHandle)
@@ -1017,6 +1062,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 ValuablePriceText = ValuablePriceText,
             };
             window.CurrencyTableRequested += () => _ = OpenCurrencyTableAsync();
+            window.RecentRequested += ShowRecentCheck;
             window.SearchRequested += async (plan, useCache) =>
             {
                 if (window is not { } current)

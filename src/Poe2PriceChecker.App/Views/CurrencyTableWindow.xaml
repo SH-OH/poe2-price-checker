@@ -128,9 +128,9 @@
       </Border>
 
       <!-- 카카오 서버 안내 -->
-      <Border x:Name="KakaoNotice" Background="#FF2A2212" BorderBrush="#FF7A5B1C" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8" Visibility="Collapsed">
-        <TextBlock Foreground="{StaticResource Warn}" TextWrapping="Wrap" FontSize="12"
-                   Text="카카오 서버 시세가 아닙니다. 해외 서버(poe.ninja) 평균이라 실제 카카오 가격과 다를 수 있으니, 화폐끼리 대략 얼마나 차이 나는지 보는 참고용으로만 쓰세요." />
+      <Border x:Name="KakaoNotice" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8" Visibility="Collapsed">
+        <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
+                   Text="해외 서버(poe.ninja) 평균이라 카카오 서버의 실제 가격과 조금 다를 수 있습니다. 카카오 거래소 값은 위의 '카카오 시세'에서 볼 수 있습니다." />
       </Border>
 
       <!-- 검색과 종류 -->

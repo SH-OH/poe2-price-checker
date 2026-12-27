@@ -94,6 +94,27 @@ public sealed class PriceCheckPlan
     /// <summary>놓치기 쉬운 비싼 아이템 목록에 있으면 그 조건.</summary>
     public ValuableMatch? Valuable { get; init; }
 
+    /// <summary>
+    /// 켠 옵션 가운데 하나는 없거나 최솟값보다 낮아도 되는지. 옵션이 많이 붙은 희귀 장비는 모두 맞추면 견줄 매물이 거의 없을 때 쓴다.
+    /// 처음부터 켜지는 않는다. 가장 비싼 옵션이 빠진 싼 매물이 앞에 와서 값이 크게 낮아지기 때문이다
+    /// (2026-12-27 카카오에서 재 보니 여섯 개 모두 낮아졌고, 많게는 수십 배였다).
+    /// </summary>
+    public bool AllowOneMissing { get; set; }
+
+    /// <summary>AllowOneMissing을 쓸 수 있는 가장 적은 옵션 수. 이보다 적으면 하나만 빼도 다른 아이템이 된다.</summary>
+    public const int MinStatsForMissing = 3;
+
+    /// <summary>모두 맞춘 매물이 이보다 적으면 하나를 빼고 다시 찾아 보라고 권한다.</summary>
+    public const int FewListings = 5;
+
+    /// <summary>모두 맞춰 찾은 매물이 너무 적어, 옵션 하나를 빼고 다시 찾아 볼 만한지.</summary>
+    public bool CanLoosen(int total) =>
+        total < FewListings && !AllowOneMissing && Mode == PriceCheckMode.Search && Item is { Rarity: ItemRarity.Rare, RawText.Length: > 0 }
+        && Stats.Count(stat => stat.Enabled && stat.Others.Count == 0) >= MinStatsForMissing;
+
+    /// <summary>실제로 옵션 하나를 빼고 찾는지. 켠 옵션이 너무 적으면 모두 맞춘다.</summary>
+    public bool SearchesWithOneMissing => AllowOneMissing && Stats.Count(stat => stat.Enabled && stat.Others.Count == 0) >= MinStatsForMissing;
+
     public string Status { get; set; } = ListingStatus.Securable;
 
     public List<StatFilter> Stats { get; init; } = [];

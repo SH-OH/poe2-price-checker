@@ -35,10 +35,73 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- 매물 한 줄. 추천 판매가와 같은 가격의 줄은 금색으로 강조한다. -->
     <Style TargetType="ListViewItem">
       <Setter Property="Foreground" Value="{StaticResource Text}" />
-      <Setter Property="Padding" Value="0,2" />
-      <Setter Property="ToolTip" Value="{Binding SellerTip}" />
+      <Setter Property="ToolTip" Value="{Binding Tip}" />
+      <Setter Property="ToolTipService.InitialShowDelay" Value="150" />
+      <Setter Property="ToolTipService.ShowDuration" Value="60000" />
+      <Setter Property="ToolTipService.Placement" Value="Left" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListViewItem">
+            <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" Padding="0,2.5">
+              <GridViewRowPresenter VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <DataTrigger Binding="{Binding Recommended}" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="#FF3A2C16" />
+                <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Gold}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+              </DataTrigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{StaticResource Line}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- "왜 이 가격인가요?"처럼 글만 있는 버튼 -->
+    <Style x:Key="LinkToggle" TargetType="ToggleButton">
+      <Setter Property="Foreground" Value="#FFC4B5FD" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToggleButton">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Path x:Name="Arrow" Width="10" Height="10" Margin="0,0,4,0" VerticalAlignment="Center" Data="M 2 1 L 7 5 L 2 9 Z"
+                    Fill="{TemplateBinding Foreground}" RenderTransformOrigin="0.5,0.5" />
+              <ContentPresenter VerticalAlignment="Center" />
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Arrow" Property="RenderTransform">
+                  <Setter.Value>
+                    <RotateTransform Angle="90" />
+                  </Setter.Value>
+                </Setter>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Text}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 방금 본 아이템 하나 -->
+    <Style x:Key="RecentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="Margin" Value="0,0,6,6" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Focusable" Value="False" />
     </Style>
   </Window.Resources>
 
@@ -78,9 +141,22 @@
       <Border Style="{StaticResource Card}">
         <StackPanel>
           <TextBlock x:Name="VerdictLabel" Text="예상 시세" FontSize="11.5" Foreground="{StaticResource Muted}" />
-          <TextBlock x:Name="VerdictValue" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Gold}" TextWrapping="Wrap" Margin="0,2,0,0" />
+          <WrapPanel>
+            <TextBlock x:Name="VerdictValue" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Gold}" TextWrapping="Wrap" Margin="0,2,12,0" />
+            <!-- 얼마나 잘 팔리는지. 색만으로 나누지 않게 글을 함께 쓴다. -->
+            <Border x:Name="SpeedBadge" CornerRadius="11" BorderThickness="1" Padding="10,2,11,3" VerticalAlignment="Center" Margin="0,4,0,0" Visibility="Collapsed">
+              <StackPanel Orientation="Horizontal">
+                <Ellipse x:Name="SpeedDot" Width="8" Height="8" Margin="0,1,6,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="SpeedText" FontWeight="SemiBold" />
+              </StackPanel>
+            </Border>
+          </WrapPanel>
           <TextBlock x:Name="VerdictDetail" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="0,4,0,0" />
           <TextBlock x:Name="VerdictHint" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0" />
+          <ToggleButton x:Name="ReasonToggle" Style="{StaticResource LinkToggle}" Content="왜 이 가격인가요?" Margin="0,7,0,0" Visibility="Collapsed" Click="OnReasonToggled" />
+          <TextBlock x:Name="ReasonText" FontSize="12" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,5,0,0" LineHeight="18" Visibility="Collapsed" />
+          <Button x:Name="LoosenButton" Content="옵션 하나 빼고 다시 찾기" HorizontalAlignment="Left" Margin="0,8,0,2" Visibility="Collapsed" Click="OnLoosenClick"
+                  ToolTip="체크한 옵션 가운데 하나가 없거나 최솟값보다 낮은 매물까지 찾습니다. 거래소 검색을 한 번 더 씁니다." />
           <TextBlock x:Name="VerdictWarning" FontSize="11.5" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
           <TextBlock x:Name="ReferenceText" FontSize="11.5" Foreground="#FFC4B5FD" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" />
         </StackPanel>
@@ -97,14 +173,17 @@
 
       <!-- 매물 목록 -->
       <StackPanel x:Name="ListingsPanel" Margin="0,10,0,0" Visibility="Collapsed">
-        <TextBlock x:Name="ListingsTitle" FontWeight="SemiBold" Margin="0,0,0,3" />
+        <DockPanel Margin="0,0,0,3">
+          <TextBlock x:Name="ListingsHelp" DockPanel.Dock="Right" FontSize="11.5" Foreground="{StaticResource Muted}" Text="마우스를 올리면 옵션이 보여요" VerticalAlignment="Bottom" />
+          <TextBlock x:Name="ListingsTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
         <ListView x:Name="ResultList" Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderThickness="0"
                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                   PreviewMouseWheel="OnListMouseWheel">
           <ListView.View>
             <GridView>
               <GridViewColumn x:Name="PriceColumn" Header="가격" Width="190" DisplayMemberBinding="{Binding Price}" />
-              <GridViewColumn x:Name="BuyColumn" Header="구매" Width="88" DisplayMemberBinding="{Binding Buy}" />
+              <GridViewColumn x:Name="BuyColumn" Header="구매" Width="96" DisplayMemberBinding="{Binding Note}" />
               <GridViewColumn x:Name="AgeColumn" Header="올린 때" Width="80" DisplayMemberBinding="{Binding Age}" />
             </GridView>
           </ListView.View>
@@ -114,11 +193,16 @@
       <!-- 검색 조건 -->
       <Expander x:Name="FilterExpander" Margin="0,8,0,0" Foreground="{StaticResource Text}" Visibility="Collapsed">
         <Expander.Header>
-          <TextBlock x:Name="FilterHeaderText" Text="검색 조건" FontWeight="SemiBold" />
+          <DockPanel>
+            <TextBlock x:Name="FilterHeaderText" Text="검색 조건" FontWeight="SemiBold" />
+            <TextBlock x:Name="FilterSummaryText" FontSize="12" Foreground="{StaticResource Muted}" Margin="8,1,0,0" TextTrimming="CharacterEllipsis" />
+          </DockPanel>
         </Expander.Header>
         <StackPanel Margin="4,4,0,0">
           <TextBlock x:Name="FilterHelpText" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6" />
           <WrapPanel Margin="0,0,0,4">
+            <CheckBox x:Name="AllowOneMissingCheck" Content="옵션 하나는 빠져도 찾기" Margin="0,0,14,4" Click="OnFilterChanged"
+                      ToolTip="체크한 옵션 가운데 하나가 없거나 최솟값보다 낮은 매물도 찾습니다. 모두 맞는 매물이 너무 적을 때 쓰세요. 값은 내 아이템보다 낮게 나옵니다." />
             <CheckBox x:Name="UseBaseTypeCheck" Content="같은 베이스만" Margin="0,0,14,4" Click="OnFilterChanged"
                       ToolTip="켜면 베이스 아이템(예: 철 흉갑)이 같은 매물만 찾습니다. 끄면 같은 종류(예: 갑옷) 전체에서 찾습니다." />
             <CheckBox x:Name="UseItemLevelCheck" Content="아이템 레벨 이상" Margin="0,0,14,4" Click="OnFilterChanged"
@@ -138,6 +222,15 @@
           <TextBlock x:Name="UnmatchedText" FontSize="11" Foreground="{StaticResource Faint}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
         </StackPanel>
       </Expander>
+
+      <!-- 방금 본 아이템. 누르면 거래소에 다시 묻지 않고 그때 결과를 보여 준다. -->
+      <StackPanel x:Name="RecentPanel" Margin="0,12,0,0" Visibility="Collapsed">
+        <DockPanel Margin="0,0,0,5">
+          <TextBlock Text="방금 본 아이템" FontWeight="SemiBold" />
+          <TextBlock Text="누르면 그때 결과를 다시 보여 줘요" FontSize="11.5" Foreground="{StaticResource Muted}" Margin="8,1,0,0" VerticalAlignment="Bottom" />
+        </DockPanel>
+        <WrapPanel x:Name="RecentItems" />
+      </StackPanel>
     </StackPanel>
     </ScrollViewer>
   </DockPanel>

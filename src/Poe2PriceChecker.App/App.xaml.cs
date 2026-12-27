@@ -18,6 +18,9 @@ public partial class App : Application
     private Mutex? singleInstance;
     private AppUpdater? updater;
     private Forms.ToolStripMenuItem? updateItem;
+
+    /// <summary>단축키가 있는 트레이 메뉴 항목과 그 단축키.</summary>
+    private (Forms.ToolStripMenuItem Item, Func<string> Key)[] menuHotkeys = [];
     private Forms.NotifyIcon? tray;
     private HotkeyManager? hotkeys;
     private PriceCheckController? controller;
@@ -140,10 +143,26 @@ public partial class App : Application
         launch.Font = new System.Drawing.Font(launch.Font, System.Drawing.FontStyle.Bold);
         menu.Items.Add(launch);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("거래소 검색", null, async (_, _) => await OpenSearchAsync());
-        menu.Items.Add("화폐 시세표", null, async (_, _) => await OpenCurrencyTableAsync());
-        menu.Items.Add("비싼 아이템", null, async (_, _) => await OpenValuablesAsync());
-        menu.Items.Add("빌드 찾기", null, (_, _) => OpenBuilds());
+        menuHotkeys =
+        [
+            (new Forms.ToolStripMenuItem("거래소 검색", null, async (_, _) => await OpenSearchAsync()), () => settings.SearchHotkey),
+            (new Forms.ToolStripMenuItem("화폐 시세표", null, async (_, _) => await OpenCurrencyTableAsync()), () => settings.TableHotkey),
+            (new Forms.ToolStripMenuItem("비싼 아이템", null, async (_, _) => await OpenValuablesAsync()), () => settings.ValuableHotkey),
+            (new Forms.ToolStripMenuItem("빌드 찾기", null, (_, _) => OpenBuilds()), () => settings.BuildHotkey),
+        ];
+        foreach (var (item, _) in menuHotkeys)
+        {
+            menu.Items.Add(item);
+        }
+
+        // 설정에서 단축키를 바꿔도 메뉴를 열 때마다 지금 키를 보여 준다.
+        menu.Opening += (_, _) =>
+        {
+            foreach (var (item, key) in menuHotkeys)
+            {
+                item.ShortcutKeyDisplayString = key();
+            }
+        };
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
         menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
         menu.Items.Add("기록 폴더 열기", null, (_, _) => OpenLogFolder());
@@ -333,6 +352,7 @@ public partial class App : Application
                 buildWindow.FoldedChanged += folded => UpdateSettings(saved => saved.BuildFolded = folded);
                 buildWindow.PriceRequested += (price, maxLevel) => _ = controller?.ShowBuildPriceAsync(price, maxLevel);
                 buildWindow.Closed += (_, _) => buildWindow = null;
+                WindowMemory.Attach(buildWindow, "Builds", settings, UpdateSettings);
                 buildWindow.Show();
             }
 

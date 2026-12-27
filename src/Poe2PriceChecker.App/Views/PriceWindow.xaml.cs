@@ -21,6 +21,7 @@ public partial class PriceWindow : Window
 {
     private static readonly Brush ValueBrush = Brush("#FFE7B478");
     private static readonly Brush PlainBrush = Brush("#FFE7E5E4");
+    private static readonly Brush MutedBrush = Brush("#FFA8A29E");
 
     private readonly List<(StatFilter Filter, CheckBox Check, TextBox Min)> statControls = [];
     private readonly DispatcherTimer searchTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -134,6 +135,9 @@ public partial class PriceWindow : Window
     /// <summary>비싼 아이템 목록에 있는 것의 마지막 시세를 묻는다. 예: "55.0 디바인 (12월 27일 조사)".</summary>
     public Func<ValuableItem, string?>? ValuablePriceText { get; init; }
 
+    /// <summary>"방금 본 아이템"에서 하나를 눌렀을 때.</summary>
+    public event Action<RecentCheck>? RecentRequested;
+
     /// <summary>"화폐 시세표" 버튼을 눌렀을 때.</summary>
     public event Action? CurrencyTableRequested;
 
@@ -173,6 +177,47 @@ public partial class PriceWindow : Window
         showingResult = false;
     }
 
+    /// <summary>방금 본 아이템을 최근 것부터 보여 준다. 지금 보고 있는 것은 부르는 쪽에서 뺀다.</summary>
+    public void ShowRecent(IReadOnlyList<RecentCheck> recent)
+    {
+        RecentItems.Children.Clear();
+        foreach (var check in recent)
+        {
+            var name = new TextBlock { Text = check.Name, FontSize = 12, Foreground = RarityBrush(check.Rarity), MaxWidth = 130, TextTrimming = TextTrimming.CharacterEllipsis };
+            var price = new TextBlock { Text = ResultPrice(check.Result, check.Plan), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 1, 0, 0) };
+            var button = new Button
+            {
+                Style = (Style)FindResource("RecentButton"),
+                Content = new StackPanel { Children = { name, price } },
+                ToolTip = $"{check.Name} · {FormatAgo(check.At)} 확인",
+            };
+            button.Click += (_, _) => RecentRequested?.Invoke(check);
+            RecentItems.Children.Add(button);
+        }
+
+        RecentPanel.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>한 줄로 줄인 결론. 예: "7 카오스".</summary>
+    private static string ResultPrice(PriceCheckResult result, PriceCheckPlan plan) =>
+        result.Summary is not { } summary ? "매물 없음"
+        : SellsAtReference(result, plan) ? ReferencePrice(result.Reference!, result.ReferenceCurrencyName)
+        : result.Sell is { } sell ? $"{FormatNumber(sell.Amount)} {CurrencyLabel(sell.CurrencyId, result.SellCurrencyName)}"
+        : $"{FormatNumber(summary.TypicalAmount)} {CurrencyLabel(summary.TypicalCurrencyId, result.SummaryCurrencyName)}";
+
+    /// <summary>자주 보는 화폐는 흔히 부르는 짧은 이름으로 쓴다. 화폐 시세표의 열 이름과 같다.</summary>
+    internal static string CurrencyLabel(string id, string? name)
+    {
+        var korean = name is not null && name.Any(letter => letter is >= '가' and <= '힣');
+        return (id, korean) switch
+        {
+            ("exalted", true) => "엑잘티드",
+            ("divine", true) => "디바인",
+            ("chaos", true) => "카오스",
+            _ => name ?? id,
+        };
+    }
+
     public void ShowPlan(PriceCheckPlan newPlan)
     {
         searchTimer.Stop();
@@ -195,9 +240,7 @@ public partial class PriceWindow : Window
         ListingsPanel.Visibility = Visibility.Collapsed;
         ReferenceText.Visibility = Visibility.Collapsed;
         VerdictWarning.Visibility = Visibility.Collapsed;
-
-        // 희귀·마법 아이템은 어떤 옵션으로 찾는지에 따라 값이 크게 달라지므로 조건을 펼쳐 둔다.
-        FilterExpander.IsExpanded = item.Rarity is ItemRarity.Rare or ItemRarity.Magic && FilterExpander.Visibility == Visibility.Visible;
+        LoosenButton.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>놓치기 쉬운 비싼 아이템이면 맨 위에 알린다.</summary>
@@ -300,7 +343,7 @@ public partial class PriceWindow : Window
     /// <summary>시세표 값. 아주 싼 것은 "0.02개"보다 "50개에 1"이 읽기 쉽다.</summary>
     internal static string ReferencePrice(NinjaReference reference, string? currencyName)
     {
-        var name = currencyName ?? reference.CurrencyId;
+        var name = CurrencyLabel(reference.CurrencyId, currencyName);
         return reference.Value is > 0 and < 0.1 ? $"{FormatNumber(1 / reference.Value)}개에 1 {name}" : $"{FormatNumber(reference.Value)} {name}";
     }
 
@@ -323,7 +366,9 @@ public partial class PriceWindow : Window
                 "예상 시세",
                 "매물 없음",
                 $"{StatusLabel(result.Status)} 매물이 하나도 없습니다{cached}.",
-                "조건이 너무 좁을 수 있습니다. 아래 '검색 조건'에서 체크를 줄이거나 최솟값을 낮춘 뒤 '다시 검색'을 누르세요.",
+                plan?.CanLoosen(result.Total) == true
+                    ? "옵션이 모두 맞는 매물이 없습니다. 아래 단추로 하나가 빠진 매물까지 찾거나, '검색 조건'에서 체크를 줄여 보세요."
+                    : "조건이 너무 좁을 수 있습니다. 아래 '검색 조건'에서 체크를 줄이거나 최솟값을 낮춘 뒤 '다시 검색'을 누르세요.",
                 big: true);
             FilterExpander.IsExpanded = FilterExpander.Visibility == Visibility.Visible;
             ListingsPanel.Visibility = Visibility.Collapsed;
@@ -332,55 +377,111 @@ public partial class PriceWindow : Window
         {
             ShowPrice(result, summary, $"{StatusLabel(result.Status)} 매물 {totalText}{cached}");
 
-            ListingsTitle.Text = $"가장 싼 매물 {result.Listings.Count}개 (위쪽이 가장 쌈)";
-            ResultList.ItemsSource = result.Listings.Select(listing => new ResultRow(listing, result.Mode, result.Status)).ToList();
+            ListingsTitle.Text = $"가장 싼 매물 {result.Listings.Count}개";
+            ListingsHelp.Visibility = result.Listings.Any(listing => listing.Item is { Options.Count: > 0 }) ? Visibility.Visible : Visibility.Collapsed;
+            BuyColumn.Header = result.Status == ListingStatus.Securable ? string.Empty : "구매";
+            var recommended = RecommendedRow(result);
+            ResultList.ItemsSource = result.Listings.Select((listing, index) => new ResultRow(listing, result.Mode, result.Status, index == recommended)).ToList();
             ListingsPanel.Visibility = Visibility.Visible;
         }
 
+        LoosenButton.Visibility = plan?.CanLoosen(result.Total) == true ? Visibility.Visible : Visibility.Collapsed;
         ShowWarning(result);
-        ShowReference(SellsAtReference(result) ? null : result.Reference, result.ReferenceCurrencyName);
+        ShowReference(plan is not null && SellsAtReference(result, plan) ? null : result.Reference, result.ReferenceCurrencyName);
     }
 
     /// <summary>쌓이는 아이템은 게임 안 화폐 거래소에서 파는 것이 보통이라, 그 평균가를 추천 판매가로 쓴다.</summary>
-    private bool SellsAtReference(PriceCheckResult result) =>
-        result is { Mode: PriceCheckMode.Exchange, Reference: not null, Summary: not null } && plan?.Item.RawText.Length > 0;
+    private static bool SellsAtReference(PriceCheckResult result, PriceCheckPlan plan) =>
+        result is { Mode: PriceCheckMode.Exchange, Reference: not null, Summary: not null } && plan.Item.RawText.Length > 0;
+
+    /// <summary>추천 판매가와 같은 가격의 매물이 있는 줄. 여럿이면 마지막 줄이고, 없으면 -1.</summary>
+    internal static int RecommendedRow(PriceCheckResult result)
+    {
+        if (result.Sell is not { } sell)
+        {
+            return -1;
+        }
+
+        for (var index = result.Listings.Count - 1; index >= 0; index--)
+        {
+            var listing = result.Listings[index];
+            if (listing.CurrencyId == sell.CurrencyId && Math.Max(1, Math.Floor(listing.UnitPrice)) == sell.Amount)
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
 
     /// <summary>결론 자리. 내 아이템이면 추천 판매가를, 빌드 찾기처럼 살 것을 찾는 때는 보통 가격을 크게 보여 준다.</summary>
     private void ShowPrice(PriceCheckResult result, PriceSummary summary, string count)
     {
         var cheapest = PriceText(summary.Cheapest, result.Mode);
-        var typical = $"{FormatNumber(summary.TypicalAmount)} {result.SummaryCurrencyName ?? summary.TypicalCurrencyId}";
-        if (SellsAtReference(result))
+        var typical = $"{FormatNumber(summary.TypicalAmount)} {CurrencyLabel(summary.TypicalCurrencyId, result.SummaryCurrencyName)}";
+        var detail = string.Join(" · ", new[] { ConvertedText(result), count }.Where(part => part is not null));
+        if (plan is { } current && SellsAtReference(result, current))
         {
             SetVerdict(
-                "추천 판매가 (화폐 거래소 평균)",
+                "추천 판매가 (게임 안 화폐 거래소 평균)",
                 ReferencePrice(result.Reference!, result.ReferenceCurrencyName),
-                "게임 안 화폐 거래소에서 이 비율로 팔면 됩니다.",
-                $"poe.ninja가 {FormatAgo(result.Reference!.FetchedAt)} 모은 해외 서버 평균입니다. 아래는 직접 거래 매물입니다: 가장 싼 매물 {cheapest} · {count}",
+                $"직접 거래 매물 중 가장 싼 것 {cheapest} · {count}",
+                null,
                 big: true);
+            ShowReason($"게임 안 화폐 거래소에서 이 비율로 팔면 됩니다. poe.ninja가 {FormatAgo(result.Reference!.FetchedAt)} 모은 해외 서버 평균입니다. 아래 목록은 판매자와 직접 거래하는 매물입니다.");
         }
         else if (result.Sell is { } sell)
         {
+            SetVerdict("추천 판매가", $"{FormatNumber(sell.Amount)} {CurrencyLabel(sell.CurrencyId, result.SellCurrencyName)}", detail, null, big: true);
             var (speed, reason) = SellReason(sell);
-            SetVerdict(
-                $"추천 판매가 · {speed}",
-                $"{FormatNumber(sell.Amount)} {result.SellCurrencyName ?? sell.CurrencyId}",
-                reason,
-                $"가장 싼 매물 {cheapest} · 싼 매물 {summary.SampleSize}개의 가운데 가격 {typical} · {count}\n"
-                    + "거래소는 팔린 가격을 알려 주지 않아, 매물이 올라온 지 지난 시간으로 짐작한 값입니다.",
-                big: true);
+            ShowSpeed(sell.Speed, speed);
+            ShowReason($"{reason}\n가장 싼 매물은 {cheapest}, 싼 매물 {summary.SampleSize}개의 가운데 가격은 {typical}입니다.\n"
+                + "거래소는 팔린 가격을 알려 주지 않아, 매물이 올라온 지 지난 시간으로 짐작한 값입니다.");
+        }
+        else if (plan is { SearchesWithOneMissing: true })
+        {
+            // 값진 옵션이 빠진 싼 매물이 앞에 오므로 추천 판매가라고 하지 않는다.
+            SetVerdict("적어도 이 가격 (옵션 하나가 빠진 매물 기준)", $"{typical} 이상", detail, null, big: true);
+            ShowReason($"옵션 하나가 없거나 낮은 매물 가운데 싼 {summary.SampleSize}개의 가운데 가격입니다. 내 아이템은 옵션이 모두 있으니 이보다 비싸게 올려 보세요. "
+                + "매물에 마우스를 올리면 어떤 옵션이 있는지 보입니다.");
         }
         else
         {
-            SetVerdict(
-                "예상 시세 (보통 가격)",
-                typical,
-                $"가장 싼 매물 {cheapest} · {count}",
-                $"가장 싼 매물 {summary.SampleSize}개의 가운데 가격입니다."
-                    + (summary.Converted ? " 화폐가 섞여 있어 poe.ninja 환율로 한 화폐로 바꿔 계산했습니다." : string.Empty),
-                big: true);
+            SetVerdict("예상 시세 (보통 가격)", typical, detail, null, big: true);
+            ShowReason($"가장 싼 매물 {summary.SampleSize}개의 가운데 가격입니다. 가장 싼 매물은 {cheapest}입니다."
+                + (summary.Converted ? " 화폐가 섞여 있어 poe.ninja 환율로 한 화폐로 바꿔 계산했습니다." : string.Empty));
         }
     }
+
+    private static string? ConvertedText(PriceCheckResult result) =>
+        result.Converted is { } converted ? $"약 {FormatNumber(converted.Value)} {CurrencyLabel(converted.CurrencyId, result.ConvertedCurrencyName)}" : null;
+
+    /// <summary>가격 옆에 얼마나 잘 팔리는지를 색과 글로 붙인다.</summary>
+    private void ShowSpeed(SellSpeed speed, string text)
+    {
+        var (dot, back, line) = speed switch
+        {
+            SellSpeed.Fast => ("#FF4ADE80", "#FF10231A", "#FF1F5B3A"),
+            SellSpeed.Normal => ("#FFFBBF24", "#FF2A2212", "#FF7A5B1C"),
+            _ => ("#FFF87171", "#FF2C1616", "#FF7F2D2D"),
+        };
+        SpeedText.Text = text;
+        SpeedDot.Fill = Brush(dot);
+        SpeedBadge.Background = Brush(back);
+        SpeedBadge.BorderBrush = Brush(line);
+        SpeedBadge.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>길게 풀어 쓴 이유는 접어 두고, 펼치면 다음 아이템에서도 펼친 채로 둔다.</summary>
+    private void ShowReason(string reason)
+    {
+        ReasonText.Text = reason;
+        ReasonToggle.Visibility = Visibility.Visible;
+        ReasonText.Visibility = ReasonToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnReasonToggled(object sender, RoutedEventArgs e) =>
+        ReasonText.Visibility = ReasonToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>추천 판매가를 그렇게 정한 이유 한 줄.</summary>
     internal static (string Speed, string Reason) SellReason(SellPrice sell)
@@ -440,6 +541,10 @@ public partial class PriceWindow : Window
         VerdictHint.Text = hint ?? string.Empty;
         VerdictHint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
         VerdictWarning.Visibility = Visibility.Collapsed;
+        SpeedBadge.Visibility = Visibility.Collapsed;
+        LoosenButton.Visibility = Visibility.Collapsed;
+        ReasonToggle.Visibility = Visibility.Collapsed;
+        ReasonText.Visibility = Visibility.Collapsed;
     }
 
     private void ShowReference(NinjaReference? reference, string? currencyName)
@@ -471,6 +576,9 @@ public partial class PriceWindow : Window
             ? "고유 아이템은 이름으로 찾습니다. 옵션 수치까지 비슷한 매물만 보려면 옵션을 체크하세요. 오른쪽 칸은 최솟값으로, 이 값 이상인 매물만 찾습니다."
             : "체크한 옵션이 붙은 매물만 찾습니다. 오른쪽 칸은 최솟값으로, 이 값 이상인 매물만 찾습니다(비우면 수치와 상관없이). 바꾼 뒤 '다시 검색'을 누르세요.";
 
+        AllowOneMissingCheck.IsChecked = newPlan.AllowOneMissing;
+        AllowOneMissingCheck.Visibility = newPlan.Stats.Count(stat => stat.Others.Count == 0) >= PriceCheckPlan.MinStatsForMissing
+            && item.RawText.Length > 0 && item.Rarity == ItemRarity.Rare ? Visibility.Visible : Visibility.Collapsed;
         UseBaseTypeCheck.IsChecked = newPlan.UseBaseType;
         UseBaseTypeCheck.IsEnabled = newPlan.BaseType is not null && newPlan.Name is null;
         UseBaseTypeCheck.Content = newPlan.BaseType is { } baseType ? $"같은 베이스만 ({baseType})" : "같은 베이스만";
@@ -549,6 +657,7 @@ public partial class PriceWindow : Window
         FilterHeaderText.Text = statControls.Count == 0
             ? "검색 조건"
             : $"검색 조건 (옵션 {statControls.Count}개 중 {enabled}개 사용)";
+        FilterSummaryText.Text = string.Join(", ", statControls.Where(control => control.Check.IsChecked == true).Select(control => control.Filter.Text));
     }
 
     /// <summary>검색 조건을 바꾸면 바로 표시하고, 버튼을 "바뀐 조건으로 다시 검색"으로 바꾼다.</summary>
@@ -581,6 +690,7 @@ public partial class PriceWindow : Window
             return;
         }
 
+        plan.AllowOneMissing = AllowOneMissingCheck.IsChecked == true;
         plan.UseBaseType = UseBaseTypeCheck.IsChecked == true;
         plan.UseItemLevel = UseItemLevelCheck.IsChecked == true;
         plan.UseWearLevel = UseWearLevelCheck.IsChecked == true;
@@ -591,6 +701,14 @@ public partial class PriceWindow : Window
             filter.Enabled = check.IsChecked == true;
             filter.Min = double.TryParse(min.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
         }
+    }
+
+    /// <summary>"옵션 하나 빼고 다시 찾기". 검색 조건의 체크 상자를 켜고 한 번 찾는다.</summary>
+    private async void OnLoosenClick(object sender, RoutedEventArgs e)
+    {
+        AllowOneMissingCheck.IsChecked = true;
+        OnFilterChanged(sender, e);
+        await SearchAsync();
     }
 
     private async void OnSearchClick(object sender, RoutedEventArgs e) => await SearchAsync();
@@ -704,8 +822,8 @@ public partial class PriceWindow : Window
 
     private static string PriceText(PriceListing listing, PriceCheckMode mode) =>
         mode == PriceCheckMode.Exchange && listing.ItemAmount is { } itemAmount && itemAmount != 1
-            ? $"{FormatNumber(listing.UnitPrice)} {listing.CurrencyName} (묶음 {FormatNumber(listing.Amount)}:{FormatNumber(itemAmount)})"
-            : $"{FormatNumber(listing.UnitPrice)} {listing.CurrencyName}";
+            ? $"{FormatNumber(listing.UnitPrice)} {CurrencyLabel(listing.CurrencyId, listing.CurrencyName)} (묶음 {FormatNumber(listing.Amount)}:{FormatNumber(itemAmount)})"
+            : $"{FormatNumber(listing.UnitPrice)} {CurrencyLabel(listing.CurrencyId, listing.CurrencyName)}";
 
     internal static string FormatAgo(DateTimeOffset at)
     {
@@ -717,21 +835,65 @@ public partial class PriceWindow : Window
     }
 
     /// <summary>결과 목록 한 줄.</summary>
-    public sealed class ResultRow(PriceListing listing, PriceCheckMode mode, string status)
+    public sealed class ResultRow(PriceListing listing, PriceCheckMode mode, string status, bool recommended = false)
     {
         public string Price { get; } = PriceText(listing, mode);
 
         /// <summary>
-        /// 어떻게 살 수 있는지. "즉시 구매 가능" 매물은 판매자가 오프라인이어도 바로 살 수 있으므로 접속 상태를 보이지 않는다.
+        /// 추천 판매가인 줄이면 그 표시, 아니면 판매자의 접속 상태. "즉시 구매 가능" 매물은 판매자가 오프라인이어도 바로 살 수 있으므로
+        /// 접속 상태를 보이지 않는다.
         /// </summary>
-        public string Buy { get; } = status == ListingStatus.Securable ? "즉시 구매"
+        public string Note { get; } = recommended ? "추천 판매가"
+            : status == ListingStatus.Securable ? string.Empty
             : listing.IsAfk ? "자리 비움"
             : listing.IsOnline ? "접속 중"
             : "오프라인";
 
         public string Age { get; } = listing.Indexed is { } indexed ? FormatAgo(indexed) : "-";
 
-        public string SellerTip { get; } = $"판매자: {listing.Seller ?? "-"}"
-            + (mode == PriceCheckMode.Exchange && listing.Stock is { } stock ? $" · 재고 {stock}개" : string.Empty);
+        /// <summary>추천 판매가와 같은 가격인지.</summary>
+        public bool Recommended { get; } = recommended;
+
+        /// <summary>마우스를 올리면 보이는 매물의 옵션과 판매자. 처음 보일 때 만든다.</summary>
+        public object Tip => tip ??= BuildTip();
+
+        private object? tip;
+
+        private object BuildTip()
+        {
+            var seller = $"판매자: {listing.Seller ?? "-"}"
+                + (mode == PriceCheckMode.Exchange && listing.Stock is { } stock ? $" · 재고 {stock}개" : string.Empty);
+            if (listing.Item is not { Options.Count: > 0 } item)
+            {
+                return seller;
+            }
+
+            var panel = new StackPanel { MaxWidth = 330, Margin = new Thickness(4, 3, 4, 3) };
+            void Add(string text, Brush brush, double size = 12.5, double top = 0) =>
+                panel.Children.Add(new TextBlock { Text = text, Foreground = brush, FontSize = size, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, top, 0, 0) });
+
+            Add($"{item.Name} · {Price}", ValueBrush, 13);
+            var facts = new[] { item.TypeLine, item.ItemLevel is { } level ? $"아이템 레벨 {level}" : null, item.Corrupted ? "타락" : null }.Where(fact => fact is not null);
+            Add(string.Join(" · ", facts), MutedBrush, 11.5);
+            foreach (var option in item.Options)
+            {
+                Add((option.OnMine ? "✓ " : "    ") + option.Text, option.OnMine ? PlainBrush : MutedBrush, top: 3);
+            }
+
+            if (item.Options.Any(option => option.OnMine))
+            {
+                Add("✓ 내 아이템에도 있는 옵션", MutedBrush, 11.5, top: 7);
+            }
+
+            Add(seller, MutedBrush, 11.5, top: 2);
+            return panel;
+        }
     }
+}
+
+/// <summary>방금 본 아이템 하나와 그때 결과.</summary>
+public sealed record RecentCheck(PriceCheckPlan Plan, PriceCheckResult Result, DateTimeOffset At)
+{
+    public string Name => Plan.Item.DisplayName;
+    public ItemRarity Rarity => Plan.Item.Rarity;
 }

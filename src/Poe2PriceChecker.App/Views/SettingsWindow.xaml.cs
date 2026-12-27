@@ -19,6 +19,7 @@ public partial class SettingsWindow : Window
         this.launcher = launcher;
         InitializeComponent();
         SourceInitialized += (_, _) => Native.NativeMethods.UseDarkTitleBar(this);
+        MaxHeight = SystemParameters.WorkArea.Height;
         settings = current.Clone();
 
         Select(ServerCombo, settings.Server.ToString());

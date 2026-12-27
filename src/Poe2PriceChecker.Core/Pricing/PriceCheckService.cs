@@ -16,11 +16,18 @@ public sealed record PriceListing(
     bool IsAfk,
     DateTimeOffset? Indexed,
     double? ItemAmount = null,
-    int? Stock = null)
+    int? Stock = null,
+    ListedItem? Item = null)
 {
     /// <summary>환전 매물에서 아이템 1개당 가격.</summary>
     public double UnitPrice => ItemAmount is > 0 ? Amount / ItemAmount.Value : Amount;
 }
+
+/// <summary>매물로 나온 아이템. 내 아이템과 견줄 수 있게 옵션을 함께 담는다.</summary>
+public sealed record ListedItem(string Name, string? TypeLine, int? ItemLevel, bool Corrupted, IReadOnlyList<ListedOption> Options);
+
+/// <summary>매물의 옵션 한 줄. OnMine은 수치와 상관없이 내 아이템에도 같은 옵션이 있는지다.</summary>
+public sealed record ListedOption(string Text, bool OnMine);
 
 public sealed class PriceCheckResult
 {
@@ -42,6 +49,15 @@ public sealed class PriceCheckResult
 
     /// <summary>팔 때 올릴 만한 가격. 게임에서 복사한 아이템에만 있다. 화폐류는 대신 Reference(화폐 거래소 평균)를 쓴다.</summary>
     public SellPrice? Sell { get; init; }
+
+    /// <summary>
+    /// Sell(없으면 Summary)을 다른 화폐로 바꾼 값. 엑잘티드가 아니면 엑잘티드로, 1 디바인이 넘는 엑잘티드는 디바인으로 바꾼다.
+    /// 환율을 모르거나 바꿀 필요가 없으면 null.
+    /// </summary>
+    public NinjaReference? Converted { get; init; }
+
+    /// <summary>Converted의 화폐 이름.</summary>
+    public string? ConvertedCurrencyName { get; init; }
 
     /// <summary>Sell의 화폐 이름.</summary>
     public string? SellCurrencyName { get; init; }
@@ -140,7 +156,7 @@ public sealed class PriceCheckService(
         if (plan.Mode == PriceCheckMode.Exchange)
         {
             var response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken, wait);
-            var listings = ExchangeListings(response, catalog, ListingsToShow);
+            var listings = ExchangeListings(response, catalog, ListingsToShow, ninja is null ? null : ninja.ExaltedPerUnit);
             if (kakaoPrices is not null && api.Server.Server == GameServer.Kakao
                 && plan.ExchangeWant is { } want && kakaoPrices.Estimate(listings) is { } estimate)
             {
@@ -159,7 +175,7 @@ public sealed class PriceCheckService(
         {
             var response = await api.SearchAsync(plan.League, TradeQueryBuilder.BuildSearch(plan), cancellationToken, wait);
             var listings = await FetchListingsAsync(response, 0);
-            if (plan.Item.RawText.Length > 0)
+            if (plan.Item.RawText.Length > 0 && !plan.SearchesWithOneMissing)
             {
                 // 싼 매물이 모두 방금 올라온 것이면 더 비싸도 팔린다는 뜻이다. 어디서부터 쌓이는지 다음 매물까지 본다.
                 var fresh = listings.Count(listing => clock.GetUtcNow() - listing.Indexed < SellPrice.Fresh);
@@ -177,7 +193,8 @@ public sealed class PriceCheckService(
                     item.Listing.Account?.LastCharacterName ?? item.Listing.Account?.Name,
                     item.Listing.Account?.Online is not null,
                     item.Listing.Account?.Online?.Status == "afk",
-                    item.Listing.Indexed))
+                    item.Listing.Indexed,
+                    Item: ReadItem(item.Item, plan)))
                 .ToList();
 
             result = new PriceCheckResult
@@ -190,6 +207,9 @@ public sealed class PriceCheckService(
         }
 
         var summary = PriceSummary.From(result.Listings, ninja is not null && api.Server.HasPoeNinja ? ninja.ExaltedPerUnit : null);
+        var converted = sell is not null ? Convert(sell.Amount, sell.CurrencyId)
+            : summary is not null ? Convert(summary.TypicalAmount, summary.TypicalCurrencyId)
+            : null;
         var final = new PriceCheckResult
         {
             Mode = result.Mode,
@@ -203,6 +223,8 @@ public sealed class PriceCheckService(
             SummaryCurrencyName = summary is null ? null : catalog.CurrencyName(summary.TypicalCurrencyId),
             Sell = sell,
             SellCurrencyName = sell is null ? null : catalog.CurrencyName(sell.CurrencyId),
+            Converted = converted,
+            ConvertedCurrencyName = converted is null ? null : catalog.CurrencyName(converted.CurrencyId),
         };
 
         lock (resultsGate)
@@ -213,15 +235,58 @@ public sealed class PriceCheckService(
         return final;
     }
 
-    /// <summary>화폐 교환 응답을 싼 순서의 매물 목록으로 바꾼다.</summary>
-    public static List<PriceListing> ExchangeListings(ExchangeResponse response, TradeCatalog catalog, int max)
+    /// <summary>익숙한 화폐로 견줄 수 있게 바꾼다.</summary>
+    private NinjaReference? Convert(double amount, string currencyId)
+    {
+        if (ninja?.FetchedAt is not { } at || ninja.ExaltedPerUnit(currencyId) is not { } rate || rate <= 0)
+        {
+            return null;
+        }
+
+        if (currencyId != "exalted")
+        {
+            return new NinjaReference(amount * rate, "exalted", at);
+        }
+
+        return ninja.ExaltedPerUnit("divine") is { } divine && divine > 0 && amount >= divine
+            ? new NinjaReference(amount / divine, "divine", at)
+            : null;
+    }
+
+    /// <summary>매물의 옵션을 읽고, 내 아이템에도 있는 옵션을 표시한다.</summary>
+    internal static ListedItem? ReadItem(System.Text.Json.JsonElement item, PriceCheckPlan plan)
+    {
+        if (item.ValueKind != System.Text.Json.JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        string? Text(string property) =>
+            item.TryGetProperty(property, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
+
+        var mine = plan.Item.Mods.Select(mod => StatText.FromItemLine(mod.Text).Pattern).ToHashSet(StringComparer.Ordinal);
+        var name = Text("name");
+        var type = Text("typeLine");
+        return new ListedItem(
+            name ?? type ?? plan.Item.TypeLine,
+            name is null ? null : type,
+            item.TryGetProperty("ilvl", out var level) && level.TryGetInt32(out var number) && number > 0 ? number : null,
+            item.TryGetProperty("corrupted", out var corrupted) && corrupted.ValueKind == System.Text.Json.JsonValueKind.True,
+            [.. Search.ItemSearchService.ReadMods(item).Select(mod => new ListedOption(mod.Text, mine.Contains(StatText.FromItemLine(mod.Text).Pattern)))]);
+    }
+
+    /// <summary>
+    /// 화폐 교환 응답을 싼 순서의 매물 목록으로 바꾼다. 거래소는 묶음 매물을 값 순서대로 주지 않으므로 모두 읽어 정렬한다.
+    /// 화폐가 섞여 있으면 환율로 바꿔 견주고, 환율을 모르는 화폐의 매물은 뒤에 둔다. 한 묶음도 채우지 못하는 매물은 뺀다.
+    /// </summary>
+    public static List<PriceListing> ExchangeListings(ExchangeResponse response, TradeCatalog catalog, int max, Func<string, double?>? exaltedPerUnit = null)
     {
         var listings = new List<PriceListing>();
         foreach (var entry in response.GetResults())
         {
             var listing = entry.Listing;
             var offer = listing?.Offers.FirstOrDefault();
-            if (offer?.Exchange?.Currency is not { } currency || offer.Item is null)
+            if (offer?.Exchange?.Currency is not { } currency || offer.Item is null || offer.Item.Stock < offer.Item.Amount)
             {
                 continue;
             }
@@ -236,14 +301,18 @@ public sealed class PriceCheckService(
                 listing.Indexed,
                 offer.Item.Amount,
                 offer.Item.Stock));
-
-            if (listings.Count >= max)
-            {
-                break;
-            }
         }
 
-        return listings;
+        // 환율을 하나도 모르면 화폐 이름대로 모아 적어도 같은 화폐끼리는 싼 순서가 되게 한다.
+        double? Value(PriceListing listing) => exaltedPerUnit?.Invoke(listing.CurrencyId) is { } rate and > 0 ? listing.UnitPrice * rate : null;
+        return
+        [
+            .. listings.OrderBy(listing => Value(listing) is null)
+                .ThenBy(Value)
+                .ThenBy(listing => listing.CurrencyId, StringComparer.Ordinal)
+                .ThenBy(listing => listing.UnitPrice)
+                .Take(max),
+        ];
     }
 
     /// <summary>화폐 id를 화면에 보일 이름으로 바꾼다. 예: exalted → 엑잘티드 오브.</summary>
@@ -304,6 +373,8 @@ public sealed class PriceCheckService(
                 SummaryCurrencyName = entry.Result.SummaryCurrencyName,
                 Sell = entry.Result.Sell,
                 SellCurrencyName = entry.Result.SellCurrencyName,
+                Converted = entry.Result.Converted,
+                ConvertedCurrencyName = entry.Result.ConvertedCurrencyName,
             };
         }
     }

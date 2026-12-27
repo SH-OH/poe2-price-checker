@@ -346,7 +346,7 @@ public partial class CurrencyTableWindow : Window
 /// <summary>시세표 창에 보여 줄 내용.</summary>
 /// <param name="KakaoMode">카카오 서버 시세를 보고 있는지 ("카카오 시세 받기" 버튼과 안내가 보인다).</param>
 /// <param name="ShowSourceToggle">카카오 서버/해외 서버 고르기를 보여 줄지 (카카오 서버 설정일 때만).</param>
-/// <param name="InternationalNotice">"카카오 서버 시세가 아닙니다" 경고를 보여 줄지.</param>
+/// <param name="InternationalNotice">해외 서버 평균이라는 안내를 보여 줄지.</param>
 public sealed record TableContent(
     IReadOnlyList<CurrencyTableWindow.Row> Rows,
     string SourceText,
