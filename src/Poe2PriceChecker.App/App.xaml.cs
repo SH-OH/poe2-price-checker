@@ -77,6 +77,23 @@ public partial class App : Application
         {
             _ = CheckForUpdateAsync(quiet: true, delay: TimeSpan.FromSeconds(10));
         }
+
+        Dispatcher.BeginInvoke(PreloadPriceWindow, DispatcherPriority.ApplicationIdle);
+    }
+
+    private static void PreloadPriceWindow()
+    {
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            PriceWindow.Preload();
+            Log.Write($"[준비] 시세 창 미리 만듦 ({watch.ElapsedMilliseconds}ms)");
+        }
+        catch (Exception ex)
+        {
+            // 미리 만들지 못해도 단축키를 누를 때 만든다.
+            Log.Write($"[준비] 시세 창을 미리 만들지 못함: {ex}");
+        }
     }
 
     /// <summary>새 버전을 확인한다. 있으면 트레이 메뉴의 업데이트 항목을 바꾸고 알린다. quiet면 최신일 때 알리지 않는다.</summary>
