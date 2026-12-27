@@ -124,8 +124,8 @@ public partial class BuyPickPanel : UserControl
             // 옵션으로 고르지 않았으면 모두 똑같이 보여 준다.
             var graded = pick.GoodMods.Count > 0;
             Mods = [.. listing.Mods.Select(mod => new ModRow(
-                mod.Category == "explicit" ? mod.Text : $"[{ItemSearchIndex.StatCategoryLabel(mod.Category)}] {mod.Text}",
-                mod.Tier is { } tier ? $"  T{tier}" : string.Empty,
+                SearchWindow.ModRow.LabelOf(mod),
+                SearchWindow.ModRow.RangeOf(mod),
                 !graded || pick.GoodMods.Contains(mod) ? TextBrush : MutedBrush))];
         }
 

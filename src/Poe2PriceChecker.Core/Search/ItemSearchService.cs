@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Poe2PriceChecker.Core.Ninja;
+using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Pricing;
 using Poe2PriceChecker.Core.Trade;
 
@@ -37,6 +38,30 @@ public sealed record ListedMod(string Category, string Text)
 
     /// <summary>글에 적힌 첫 번째 수치.</summary>
     public double? Value { get; init; }
+
+    /// <summary>거래소에서 이 옵션을 찾을 때 쓰는 id. 예: explicit.stat_3299347043. 훼손, 분열, 제작 옵션은 앞부분이 그 분류다. 모르면 null.</summary>
+    public string? SearchId { get; init; }
+
+    /// <summary>
+    /// 수치마다 나올 수 있는 범위. 단계가 있으면 그 단계의 범위다. 거래소가 옵션을 찾을 때 쓰는 값이라, "13% 감소"의 범위는 -15~-10처럼 음수일 수 있다.
+    /// </summary>
+    public IReadOnlyList<RollRange>? Ranges { get; init; }
+
+    /// <summary>글 옆에 보여 줄 범위. 예: "150~200", "8~13, 19~25". 글의 부호를 따르므로 "13% 감소"는 "10~15"다. 수치가 정해져 있거나 범위를 모르면 null.</summary>
+    public string? RangeText
+    {
+        get
+        {
+            if (Ranges is not { } ranges || ranges.All(range => range.Min == range.Max))
+            {
+                return null;
+            }
+
+            var signed = ModCondition.HasMinus(Text);
+            return string.Join(", ", ranges.Select(range => range.Max <= 0 && !signed ? new RollRange(-range.Max, -range.Min) : range)
+                .Select(range => range.Min == range.Max ? ModCondition.Number(range.Min) : $"{ModCondition.Number(range.Min)}~{ModCondition.Number(range.Max)}"));
+        }
+    }
 }
 
 /// <summary>옵션이 아니라 아이템 자체의 수치. 매물끼리 견줄 때 쓴다.</summary>
@@ -681,6 +706,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     {
         int? tier = null;
         var ranges = new List<(double Min, double Max)>();
+        List<RollRange>? sums = null;
+        var summable = true;
         if (mod.TryGetProperty("mods", out var parts) && parts.ValueKind == JsonValueKind.Array)
         {
             foreach (var part in parts.EnumerateArray().Where(part => part.ValueKind == JsonValueKind.Object))
@@ -693,15 +720,31 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
                 if (part.TryGetProperty("magnitudes", out var magnitudes) && magnitudes.ValueKind == JsonValueKind.Array)
                 {
-                    ranges.AddRange(magnitudes.EnumerateArray().Select(range => (Number(range, "min"), Number(range, "max")))
-                        .Where(range => range is { Item1: not null, Item2: not null }).Select(range => (range.Item1!.Value, range.Item2!.Value)));
+                    var own = magnitudes.EnumerateArray().Select(range => (Min: Number(range, "min"), Max: Number(range, "max")))
+                        .Where(range => range is { Min: not null, Max: not null }).Select(range => (Min: range.Min!.Value, Max: range.Max!.Value)).ToList();
+                    ranges.AddRange(own);
+
+                    // 합쳐진 옵션의 글에는 더한 수치가 적히므로 범위도 더한다. 거래소는 큰 쪽을 앞에 적을 때도 있다.
+                    var ordered = own.Select(range => new RollRange(Math.Min(range.Min, range.Max), Math.Max(range.Min, range.Max))).ToList();
+                    summable &= sums is null || sums.Count == ordered.Count;
+                    sums = sums is null || !summable ? ordered : [.. sums.Zip(ordered, (one, other) => new RollRange(one.Min + other.Min, one.Max + other.Max))];
                 }
             }
         }
 
         var values = Numbers().Matches(line.Text).Select(match => double.Parse(match.Value, CultureInfo.InvariantCulture)).ToList();
-        var id = Text(mod, "hash") is { } hash ? hash[(hash.LastIndexOf('.') + 1)..] : null;
-        return line with { StatId = id, Tier = tier, Roll = AverageRoll(values, ranges), Value = id is not null && values.Count > 0 ? values[0] : null };
+        var hash = Text(mod, "hash");
+        var id = hash?[(hash.LastIndexOf('.') + 1)..];
+        return line with
+        {
+            StatId = id,
+            Tier = tier,
+            Roll = AverageRoll(values, ranges),
+            Value = id is not null && values.Count > 0 ? values[0] : null,
+            // "stat.explicit.stat_1"에서 앞의 "stat."을 떼면 거래소 옵션 목록의 id와 같다.
+            SearchId = hash is not null && hash.StartsWith("stat.", StringComparison.Ordinal) ? hash["stat.".Length..] : hash,
+            Ranges = summable && sums is { Count: > 0 } ? sums : null,
+        };
     }
 
     /// <summary>

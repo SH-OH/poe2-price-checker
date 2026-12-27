@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using Poe2PriceChecker.Core.Search;
 using Poe2PriceChecker.Core.Trade;
 
@@ -38,11 +39,39 @@ public sealed class StatGroupPanel : StackPanel
         Refresh();
     }
 
-    public void AddStat(StatDefinition stat, string label, string text)
+    /// <summary>이 옵션이 조건에 걸려 있는지. 체크를 푼 조건은 걸리지 않은 것으로 본다.</summary>
+    public bool Has(string statId) => groups.Any(group => group.Rows.Any(row => row.Stat.Id == statId && row.Use.IsChecked == true));
+
+    /// <summary>모든 묶음에서 이 옵션을 뺀다.</summary>
+    public void RemoveStat(string statId)
+    {
+        foreach (var group in groups)
+        {
+            foreach (var row in group.Rows.Where(row => row.Stat.Id == statId).ToList())
+            {
+                group.Rows.Remove(row);
+                group.Lines.Children.Remove(row.Line);
+            }
+        }
+
+        Refresh();
+        OnEdited();
+    }
+
+    /// <param name="found">매물의 옵션을 눌러 더할 때, 그 옵션에서 읽은 수치와 범위.</param>
+    public void AddStat(StatDefinition stat, string label, string text, ModCondition? found = null)
     {
         if (active.Rows.FirstOrDefault(row => row.Stat.Id == stat.Id) is { } existing)
         {
-            existing.Min.Focus();
+            if (found is not null)
+            {
+                existing.Use.IsChecked = true;
+                existing.Caption.Opacity = 1;
+                Fill(existing.Min, existing.Max, found);
+                OnEdited();
+            }
+
+            FocusRange(existing.Min, existing.Max);
             return;
         }
 
@@ -59,9 +88,19 @@ public sealed class StatGroupPanel : StackPanel
         line.Children.Add(remove);
         line.Children.Add(range);
         var caption = new TextBlock { Text = $"[{label}] {text}", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-        line.Children.Add(caption);
+        if (found?.RangeText is { } rolls)
+        {
+            caption.Inlines.Add(new Run($"  ({rolls})") { Foreground = SearchFields.Brush("Muted"), FontSize = 11.5 });
+            caption.ToolTip = "괄호 안은 누른 매물에서 이 옵션이 나올 수 있는 최소치와 최대치입니다.";
+        }
 
-        var row = new Row(stat, use, min, max);
+        line.Children.Add(caption);
+        if (found is not null)
+        {
+            Fill(min, max, found);
+        }
+
+        var row = new Row(stat, use, min, max, line, caption);
         use.Click += (_, _) =>
         {
             caption.Opacity = use.IsChecked == true ? 1 : 0.45;
@@ -78,7 +117,21 @@ public sealed class StatGroupPanel : StackPanel
         group.Lines.Children.Add(line);
         Refresh();
         OnEdited();
-        min.Focus();
+        FocusRange(min, max);
+    }
+
+    private static void Fill(TextBox min, TextBox max, ModCondition found)
+    {
+        min.Text = found.Min is { } low ? ModCondition.Number(low) : string.Empty;
+        max.Text = found.Max is { } high ? ModCondition.Number(high) : string.Empty;
+    }
+
+    /// <summary>채워 둔 수치를 바로 고쳐 적을 수 있게 그 칸을 고른다.</summary>
+    private static void FocusRange(TextBox min, TextBox max)
+    {
+        var box = min.Text.Length == 0 && max.Text.Length > 0 ? max : min;
+        box.Focus();
+        box.SelectAll();
     }
 
     /// <summary>체크된 조건. 숫자가 아닌 것이 있으면 <see cref="BadNumberException"/>.</summary>
@@ -187,7 +240,7 @@ public sealed class StatGroupPanel : StackPanel
 
     private void OnEdited() => Edited?.Invoke();
 
-    private sealed record Row(StatDefinition Stat, CheckBox Use, TextBox Min, TextBox Max);
+    private sealed record Row(StatDefinition Stat, CheckBox Use, TextBox Min, TextBox Max, UIElement Line, TextBlock Caption);
 
     private sealed record Group(Border Root, DockPanel Header, TextBlock Hint, StackPanel Lines, ComboBox Combo, TextBox Need, StackPanel NeedPanel, Button Remove)
     {
