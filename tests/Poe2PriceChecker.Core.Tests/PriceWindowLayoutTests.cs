@@ -34,4 +34,14 @@ public sealed class PriceWindowLayoutTests
         Assert.True(layout.Left >= 0);
         Assert.True(layout.Top >= 0);
     }
+
+    [Theory]
+    [InlineData(1920, 1080, 570, 570)] // 두 패널 사이가 588이라 버튼 줄이 다 들어간다.
+    [InlineData(1920, 1080, 700, 588)] // 버튼 줄이 더 길어도 창고를 가리지 않는다.
+    [InlineData(2560, 1440, 400, 560)] // 원래 너비로 충분하면 그대로 둔다.
+    [InlineData(1280, 720, 570, 420)] // 자리가 없으면 읽을 수 있는 너비만 쓰고 버튼은 두 줄로 접힌다.
+    public void WidensForButtonsOnlyBetweenThePanels(double width, double height, double buttons, double expected)
+    {
+        Assert.Equal(expected, PriceWindowLayout.BesideInventory(0, 0, width, height, buttons).Width, 3);
+    }
 }

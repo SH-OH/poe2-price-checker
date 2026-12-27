@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Poe2PriceChecker.Core.Search;
 
 namespace Poe2PriceChecker.App.Views;
 
@@ -72,6 +73,19 @@ internal static class SearchFields
 
         static string Join(string text, string? more) => more is null ? text : $"{text}\n{more}";
     }
+
+    /// <summary>칸에 수치를 적는다. null이면 비운다.</summary>
+    public static void Write(TextBox? box, double? value)
+    {
+        if (box is not null)
+        {
+            box.Text = value is { } number ? ModCondition.Number(number) : string.Empty;
+        }
+    }
+
+    /// <summary>Tag가 이 값인 항목을 고른다. 그런 항목이 없으면 첫 항목(조건 없음)이다.</summary>
+    public static void Select(ComboBox combo, string? tag) =>
+        combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag as string == tag) ?? combo.Items[0];
 
     public static string? Tag(ComboBox combo) => (combo.SelectedItem as ComboBoxItem)?.Tag as string;
 }

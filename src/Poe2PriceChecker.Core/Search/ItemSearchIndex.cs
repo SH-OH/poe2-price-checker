@@ -180,6 +180,10 @@ public sealed class ItemSearchIndex
             .ToList();
     }
 
+    /// <summary>거래소에 보내는 값으로 대상을 찾는다. 목록에 없으면 null.</summary>
+    public SearchTarget? FindTarget(SearchTargetKind kind, string value) =>
+        targets.Select(entry => entry.Target).FirstOrDefault(target => target.Kind == kind && target.Value == value);
+
     /// <summary>거래소 id로 옵션을 찾는다. 검색 조건으로 쓸 수 없는 옵션이면 null.</summary>
     public StatDefinition? FindStat(string id) => statsById.GetValueOrDefault(id);
 

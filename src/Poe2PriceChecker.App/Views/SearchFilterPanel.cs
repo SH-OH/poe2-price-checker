@@ -76,12 +76,19 @@ public sealed class SearchFilterPanel : StackPanel
         return lines;
     }
 
-    public void Clear()
+    public void Clear() => Fill([]);
+
+    /// <summary>적힌 것을 모두 지우고 이 값들로 채운다.</summary>
+    public void Fill(IReadOnlyList<TradeFilterValue> values)
     {
         clearing = true;
         foreach (var field in sections.SelectMany(section => section.Fields))
         {
             field.Clear();
+            if (values.FirstOrDefault(value => value.Filter == field.Filter) is { } value)
+            {
+                field.Fill(value);
+            }
         }
 
         clearing = false;
@@ -153,6 +160,21 @@ public sealed class SearchFilterPanel : StackPanel
             Text = text?.Text,
             Option = option is null ? null : SearchFields.Tag(option),
         };
+
+        public void Fill(TradeFilterValue value)
+        {
+            SearchFields.Write(min, value.Min);
+            SearchFields.Write(max, value.Max);
+            if (text is not null)
+            {
+                text.Text = value.Text ?? string.Empty;
+            }
+
+            if (option is not null)
+            {
+                SearchFields.Select(option, value.Option);
+            }
+        }
 
         public void Clear()
         {

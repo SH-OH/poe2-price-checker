@@ -128,7 +128,7 @@
 
     <!-- 검색 조건을 펼치면 길어지므로 스크롤한다. 창 높이는 게임 화면 안으로 제한한다. -->
     <ScrollViewer x:Name="BodyScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="12,10,12,4">
+    <StackPanel x:Name="Body" Margin="12,10,12,4">
       <!-- 놓치기 쉬운 비싼 아이템이면 알린다 -->
       <Border x:Name="ValuablePanel" Background="#FF2A2212" BorderBrush="{StaticResource Gold}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,0,0,8" Visibility="Collapsed">
         <StackPanel>
@@ -163,11 +163,19 @@
       </Border>
 
       <!-- 버튼 -->
-      <WrapPanel Margin="0,8,0,0">
-        <Button x:Name="SearchButton" Style="{StaticResource PrimaryButton}" Content="거래소에서 찾기 (Enter)" Click="OnSearchClick" IsDefault="True" />
+      <WrapPanel x:Name="ButtonRow" Margin="0,8,0,-6">
+        <WrapPanel.Resources>
+          <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="Padding" Value="10,5" />
+          </Style>
+        </WrapPanel.Resources>
+        <Button x:Name="SearchButton" Style="{StaticResource PrimaryButton}" Margin="0,0,6,6" Padding="10,5" Content="거래소에서 찾기 (Enter)" Click="OnSearchClick" IsDefault="True" />
+        <Button x:Name="OpenSearchButton" Content="인게임 거래소에서 보기" Click="OnOpenSearchClick" IsEnabled="False"
+                ToolTip="같은 아이템과 조건을 이 프로그램의 거래소 검색 창에서 엽니다. 매물마다 옵션 범위와 소켓을 보고, 조건을 바꾸거나 구매 추천을 받을 수 있습니다. 방금 찾은 결과가 있으면 거래소 검색 횟수를 쓰지 않습니다." />
         <Button x:Name="OpenTradeButton" Content="웹 거래소에서 보기" Click="OnOpenTradeClick" IsEnabled="False"
                 ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 매물을 사려면 여기서 판매자에게 연락하세요." />
-        <Button x:Name="CurrencyTableButton" Content="화폐 시세표" Click="OnCurrencyTableClick"
+        <Button x:Name="CurrencyTableButton" Content="화폐 시세표" Margin="0,0,0,6" Click="OnCurrencyTableClick"
                 ToolTip="화폐, 룬, 에센스 등의 시세를 표로 봅니다. 카카오 서버는 직접 모은 카카오 시세와 해외 평균(poe.ninja) 중에서 고를 수 있습니다." />
       </WrapPanel>
 

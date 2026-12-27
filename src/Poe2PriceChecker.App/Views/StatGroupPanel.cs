@@ -75,7 +75,44 @@ public sealed class StatGroupPanel : StackPanel
             return;
         }
 
-        var group = active;
+        var added = AddRow(active, stat, label, text, found);
+        Refresh();
+        OnEdited();
+        FocusRange(added.Min, added.Max);
+    }
+
+    /// <summary>조건을 모두 지우고 이 묶음들로 채운다. 입력 칸으로 포커스를 옮기지 않는다.</summary>
+    /// <param name="find">옵션 번호로 옵션을 찾는다.</param>
+    public void Fill(IReadOnlyList<StatGroup> wanted, Func<string, StatDefinition> find)
+    {
+        groups.Clear();
+        Children.Clear();
+        // 더 고르는 옵션이 "이 중 몇 개만" 묶음에 섞이지 않게, "모두 있음" 묶음이 늘 맨 앞에 있게 한다.
+        if (wanted is not [{ Kind: StatGroupKind.And }, ..])
+        {
+            Add(StatGroupKind.And);
+        }
+
+        foreach (var entry in wanted)
+        {
+            var group = Add(entry.Kind);
+            SearchFields.Write(group.Need, entry.Min);
+            foreach (var condition in entry.Stats)
+            {
+                var stat = find(condition.StatId);
+                var row = AddRow(group, stat, ItemSearchIndex.StatCategoryLabel(stat.Category) ?? stat.Category, stat.Text.ReplaceLineEndings(" "), null);
+                SearchFields.Write(row.Min, condition.Min);
+                SearchFields.Write(row.Max, condition.Max);
+            }
+        }
+
+        active = groups[0];
+        Refresh();
+        OnEdited();
+    }
+
+    private Row AddRow(Group group, StatDefinition stat, string label, string text, ModCondition? found)
+    {
         var line = new DockPanel { Margin = new Thickness(2, 3, 0, 0) };
         var use = new CheckBox { IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0), ToolTip = "체크를 풀면 이 조건을 잠시 뺍니다." };
         var remove = new Button { Content = "✕", Style = (Style)Application.Current.FindResource("IconButton"), ToolTip = "이 조건 빼기" };
@@ -115,9 +152,7 @@ public sealed class StatGroupPanel : StackPanel
         };
         group.Rows.Add(row);
         group.Lines.Children.Add(line);
-        Refresh();
-        OnEdited();
-        FocusRange(min, max);
+        return row;
     }
 
     private static void Fill(TextBox min, TextBox max, ModCondition found)
@@ -152,13 +187,7 @@ public sealed class StatGroupPanel : StackPanel
         return result;
     }
 
-    public void Clear()
-    {
-        groups.Clear();
-        Children.Clear();
-        active = Add(StatGroupKind.And);
-        OnEdited();
-    }
+    public void Clear() => Fill([], _ => throw new InvalidOperationException());
 
     private Group Add(StatGroupKind kind)
     {

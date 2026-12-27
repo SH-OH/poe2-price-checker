@@ -45,6 +45,9 @@ public partial class SearchWindow : Window
     /// <summary>구매 추천에 쓸 매물을 받는 중이면 그것을 멈추는 손잡이.</summary>
     private CancellationTokenSource? picking;
 
+    /// <summary>시세 창에서 넘겨받았지만 아이템 목록이 아직 없어 보여 주지 못한 것.</summary>
+    private (PriceCheckPlan Plan, EarlierSearch? Earlier)? handed;
+
     /// <summary>코드가 이름 칸을 채우는 동안에는 자동 완성을 띄우지 않는다.</summary>
     private bool settingText;
 
@@ -127,7 +130,11 @@ public partial class SearchWindow : Window
             index = created;
             SearchButton.IsEnabled = true;
             ShowMessage(StartHint);
-            if (NameBox.Text.Length > 0 && NameBox.IsKeyboardFocused)
+            if (handed is { } waitingPlan)
+            {
+                ShowPlan(waitingPlan.Plan, waitingPlan.Earlier);
+            }
+            else if (NameBox.Text.Length > 0 && NameBox.IsKeyboardFocused)
             {
                 SuggestNames();
             }
@@ -144,6 +151,46 @@ public partial class SearchWindow : Window
         {
             ShowMessage($"거래소의 아이템 목록을 받지 못했습니다. 창을 닫았다가 다시 열어 주세요.\n{ex.Message}");
         }
+    }
+
+    /// <summary>시세 창에서 보던 아이템과 조건으로 모두 바꾸고 바로 매물을 보여 준다.</summary>
+    /// <param name="earlier">같은 조건으로 방금 찾은 거래소의 답. 있으면 다시 검색하지 않는다.</param>
+    public void ShowPlan(PriceCheckPlan plan, EarlierSearch? earlier)
+    {
+        if (index is not { } names)
+        {
+            handed = (plan, earlier);
+            return;
+        }
+
+        handed = null;
+        StopSearch();
+        var query = PlanSearch.From(plan, names);
+        if (query.Target.Kind == SearchTargetKind.Any)
+        {
+            settingText = true;
+            NameBox.Clear();
+            settingText = false;
+            target = null;
+        }
+        else
+        {
+            SetName(query.Target);
+        }
+
+        SearchFields.Select(MethodCombo, query.Method.ToString());
+        SearchFields.Select(SortCombo, query.Sort.ToString());
+        SearchFields.Select(CategoryCombo, query.Category);
+        SearchFields.Select(RarityCombo, query.Rarity);
+        SearchFields.Select(CorruptedCombo, query.Corrupted is { } corrupted ? (corrupted ? "true" : "false") : null);
+        SearchFields.Write(LevelBox, query.MinLevel);
+        SearchFields.Write(MaxLevelBox, query.MaxLevel);
+        QuantityBox.Clear();
+        StatGroups.Fill(query.StatGroups, id => names.FindStat(id)
+            ?? plan.Stats.First(stat => stat.Match.Stat.Id == id || stat.Others.Contains(id)).Match.Stat with { Id = id });
+        FilterPanel.Fill(query.Filters);
+        UpdateConditions();
+        _ = SearchAsync(reuse: true, earlier);
     }
 
     /// <summary>Esc: 구매 추천이나 자동 완성이 떠 있으면 그것만 닫고, 아니면 창을 닫는다.</summary>
@@ -452,7 +499,8 @@ public partial class SearchWindow : Window
     private void OnSearchClick(object sender, RoutedEventArgs e) => _ = SearchAsync();
 
     /// <param name="reuse">보고 있는 것과 같은 검색이어도 받아 둔 결과를 쓸지. 버튼이나 Enter로 다시 찾으면 새로 찾는다.</param>
-    private async Task SearchAsync(bool reuse = false)
+    /// <param name="earlier">시세 창이 같은 조건으로 방금 받은 거래소의 답.</param>
+    private async Task SearchAsync(bool reuse = false, EarlierSearch? earlier = null)
     {
         conditionTimer.Stop();
         ClosePopups();
@@ -491,7 +539,7 @@ public partial class SearchWindow : Window
         try
         {
             var watch = Stopwatch.StartNew();
-            var found = await current.SearchAsync(query, league, cancel.Token, refresh, wait);
+            var found = await current.SearchAsync(query, league, cancel.Token, refresh, wait, earlier);
             Log.Write($"[거래소 검색] {query.Target.Kind} '{query.Target.Text}', {query.Method}, {query.Sort}, 옵션 묶음 {query.StatGroups.Count}개, 필터 {string.Join(", ", query.Filters.Where(value => value.Filter.Id != "account").Select(value => value.Summary))}: {found.Total}개 ({watch.ElapsedMilliseconds}ms)");
             if (!cancel.IsCancellationRequested)
             {
