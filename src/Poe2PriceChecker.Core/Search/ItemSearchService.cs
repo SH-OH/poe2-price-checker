@@ -118,6 +118,9 @@ public sealed record MarketListing(
     public string? Properties { get; init; }
     public string? Icon { get; init; }
     public IReadOnlyList<ListedMod> Mods { get; init; } = [];
+
+    /// <summary>검색 조건이나 정렬에 쓴 합계 옵션. Mods를 더한 값이라 따로 둔다.</summary>
+    public IReadOnlyList<ListedMod> Totals { get; init; } = [];
     public string? Seller { get; init; }
     public bool IsAfk { get; init; }
 
@@ -257,7 +260,23 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
         }
 
+        if (query is { SortsByStats: true, SortsFrontOnly: true })
+        {
+            return await SortFrontAsync(query, league, refresh, wait, cancellationToken);
+        }
+
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
+        if (!query.IsSortedByTrade)
+        {
+            var ranked = await RankAsync(query, league, catalog, wait, cancellationToken);
+            if (ranked.Warning is null)
+            {
+                Remember(ranked, league);
+            }
+
+            return ranked;
+        }
+
         var result = new ItemSearchResult(query, earlier?.At ?? clock.GetUtcNow()) { HasEveryId = true };
         var listings = new List<MarketListing>();
         TradeApiException? failure = null;
@@ -316,6 +335,150 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         return result;
     }
 
+    /// <summary>옵션 정렬로 이만큼 순서를 가렸으면, 남은 매물의 순서를 가리려고 거래소에서 더 찾지 않는다.</summary>
+    public const int EnoughRanked = 20;
+
+    /// <summary>원래 순서로 찾은 앞쪽 매물을 모두 받아 그 안에서 옵션으로 정렬한다. 정렬만 바꾸면 거래소에서 다시 찾지 않는다.</summary>
+    private async Task<ItemSearchResult> SortFrontAsync(ItemSearchQuery query, string league, bool refresh, RequestWait wait, CancellationToken cancellationToken)
+    {
+        var front = await SearchAsync(query with { StatSorts = [], SortsFrontOnly = false }, league, cancellationToken, refresh, wait);
+        while (front.HasMore)
+        {
+            await LoadMoreAsync(front, cancellationToken, wait);
+        }
+
+        var result = new ItemSearchResult(query, front.FoundAt)
+        {
+            Total = front.Total,
+            HasEveryId = front.HasEveryId,
+            SortedHere = front.SortedHere,
+            SearchPage = front.SearchPage,
+            Warning = front.Warning,
+        };
+        Show(result, SortByStats(front.All, query.StatSorts));
+        return result;
+    }
+
+    /// <summary>
+    /// 전체 매물을 여러 기준으로 정렬한다. 거래소는 기준을 하나만 받고 앞쪽 50개만 알려 주므로, 첫 기준으로 찾은 뒤
+    /// 마지막 매물과 수치가 같아 순서를 다 알 수 없는 매물만 그 수치로 좁혀 다음 기준으로 다시 찾는다.
+    /// </summary>
+    private async Task<ItemSearchResult> RankAsync(ItemSearchQuery query, string league, TradeCatalog catalog, RequestWait wait, CancellationToken cancellationToken)
+    {
+        var result = new ItemSearchResult(query, clock.GetUtcNow()) { SortedHere = true };
+        var ranked = new List<MarketListing>();
+        List<MarketListing>? ties = null;
+        var step = query;
+        while (true)
+        {
+            SearchResponse response;
+            try
+            {
+                response = await api.SearchAsync(league, step.BuildSearch(), cancellationToken, wait);
+            }
+            catch (TradeApiException ex) when (ties is not null)
+            {
+                result.Warning = $"옵션 수치가 같은 매물의 순서는 다 가리지 못했습니다. {ex.Message}";
+                ranked.AddRange(Order(ties));
+                break;
+            }
+
+            var complete = response.Result.Count >= response.Total;
+            if (ties is null)
+            {
+                result.Total = response.Total;
+                result.HasEveryId = complete;
+                result.SearchPage = string.IsNullOrEmpty(response.Id) ? null : api.Server.SearchPage(league, response.Id);
+            }
+            else if (response.Result.Count == 0)
+            {
+                // 그 사이에 팔렸거나, 화면에 적힌 수치가 거래소의 수치와 조금 다르다.
+                ranked.AddRange(Order(ties));
+                break;
+            }
+
+            result.QueryId = response.Id;
+            foreach (var id in response.Result)
+            {
+                result.PendingIds.Enqueue(id);
+            }
+
+            if (step.IsSortedByTrade)
+            {
+                // 나머지는 "더 보기"를 누를 때 거래소가 준 순서대로 받으면 된다.
+                ranked.AddRange(await FetchNextAsync(result, catalog, wait, cancellationToken));
+                break;
+            }
+
+            var key = step.StatSorts[0].Stat;
+            var found = await FetchNextAsync(result, catalog, wait, cancellationToken);
+            if (!complete && result.PendingIds.Count > PageSize)
+            {
+                // 마지막 매물까지 수치가 같으면 가운데 매물은 어차피 다시 찾으므로 받지 않는다.
+                var rest = result.PendingIds.ToList();
+                var tail = await FetchAsync(result, rest[^PageSize..], catalog, wait, cancellationToken);
+                result.PendingIds.Clear();
+                if (found.Count == 0 || tail.Count == 0 || ModCondition.ValueIn(found[0], key) != ModCondition.ValueIn(tail[^1], key))
+                {
+                    foreach (var id in rest[..^PageSize])
+                    {
+                        result.PendingIds.Enqueue(id);
+                    }
+                }
+
+                await FetchRestAsync();
+                found.AddRange(tail);
+            }
+
+            await FetchRestAsync();
+            if (complete || found.Count == 0 || ModCondition.ValueIn(found[^1], key) is not { } edge)
+            {
+                ranked.AddRange(Order(found));
+                break;
+            }
+
+            ranked.AddRange(Order(found.Where(listing => ModCondition.ValueIn(listing, key) != edge)));
+            if (ranked.Count >= EnoughRanked)
+            {
+                break;
+            }
+
+            ties = found.Where(listing => ModCondition.ValueIn(listing, key) == edge).ToList();
+            // 매물에는 소수 첫째 자리까지만 적히고, 거래소는 그보다 자세한 수치로 찾는다.
+            const double margin = 0.05;
+            step = step with
+            {
+                StatSorts = [.. step.StatSorts.Skip(1)],
+                StatGroups = [.. step.StatGroups, new StatGroup(StatGroupKind.And, [new StatCondition(key.Id, edge - margin, edge + margin)])],
+            };
+
+            async Task FetchRestAsync()
+            {
+                while (result.HasMore)
+                {
+                    found.AddRange(await FetchNextAsync(result, catalog, wait, cancellationToken));
+                }
+            }
+        }
+
+        Show(result, ranked);
+        return result;
+
+        IEnumerable<MarketListing> Order(IEnumerable<MarketListing> listings) => SortByStats(Sort([.. listings], query.Sort), query.StatSorts);
+    }
+
+    /// <summary>옵션 수치로 정렬한다. 수치가 모두 같으면 원래 순서를 지키고, 그 옵션이 없는 매물은 맨 뒤에 둔다.</summary>
+    private static List<MarketListing> SortByStats(IReadOnlyList<MarketListing> listings, IReadOnlyList<StatSort> sorts)
+    {
+        var ordered = listings.OrderBy(_ => 0);
+        foreach (var sort in sorts)
+        {
+            ordered = ordered.ThenBy(listing => ModCondition.ValueIn(listing, sort.Stat) is { } value ? (sort.Descending ? -value : value) : double.PositiveInfinity);
+        }
+
+        return [.. ordered];
+    }
+
     private static void Show(ItemSearchResult result, IReadOnlyList<MarketListing> all)
     {
         result.All = all;
@@ -362,7 +525,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     private ItemSearchResult? Reuse(ItemSearchResult known, ItemSearchQuery query)
     {
         var kept = known.All.Where(query.Accepts).ToList();
-        var resort = query.Sort != known.Query.Sort;
+        var sameStats = query.StatSorts.SequenceEqual(known.Query.StatSorts);
+        var resort = query.Sort != known.Query.Sort || (known.Query.SortsByStats && !sameStats);
         if (resort && query.Sort != SearchSort.Newest && query.Target.Kind != SearchTargetKind.Exchange && kept.Any(listing => listing.HasPrice && listing.ExaltedValue is null))
         {
             return null;
@@ -377,7 +541,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             SearchPage = query.UsesItemSearch ? known.SearchPage : null,
             ExchangePage = query.UsesExchange ? known.ExchangePage : null,
         };
-        Show(result, resort ? Sort(kept, query.Sort) : kept);
+        var ordered = resort ? Sort(kept, query.Sort) : kept;
+        Show(result, query.SortsByStats && (resort || !sameStats) ? SortByStats(ordered, query.StatSorts) : ordered);
         return result;
     }
 
@@ -387,6 +552,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     /// <summary>리그와 요청 본문이 같으면 같은 검색이다.</summary>
     private static string Key(ItemSearchQuery query, string league) =>
         string.Join('|', league, query.Target.Kind, query.Target.Value, query.Method, query.Sort, query.Quantity,
+            query.SortsByStats ? $"{query.SortsFrontOnly}:{string.Join(',', query.StatSorts.Select(sort => $"{sort.Stat.Id} {sort.Descending}"))}" : null,
             query.UsesItemSearch ? query.BuildSearch().ToJsonString() : null, query.UsesExchange ? query.BuildExchange().ToJsonString() : null);
 
     /// <summary>같은 검색의 다음 매물을 받아 목록에 더한다.</summary>
@@ -419,15 +585,19 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             return [];
         }
 
-        var fetched = await api.FetchAsync(result.QueryId, ids, cancellationToken, wait);
+        var fetched = await FetchAsync(result, ids, catalog, wait, cancellationToken);
         // 조회에 성공한 뒤에 뺀다. 실패하면 "더 보기"를 다시 눌러 같은 매물부터 받을 수 있다.
         foreach (var _ in ids)
         {
             result.PendingIds.Dequeue();
         }
 
-        return fetched.Select(item => ToListing(item, catalog, result.Query)).OfType<MarketListing>().ToList();
+        return fetched;
     }
+
+    private async Task<List<MarketListing>> FetchAsync(ItemSearchResult result, IReadOnlyList<string> ids, TradeCatalog catalog, RequestWait wait, CancellationToken cancellationToken) =>
+        (await api.FetchAsync(result.QueryId, ids, cancellationToken, wait, result.Query.TotalIds))
+            .Select(item => ToListing(item, catalog, result.Query)).OfType<MarketListing>().ToList();
 
     /// <summary>환율과 화폐 영어 이름을 미리 받아 둔다. 실패하면 있는 것을 쓴다.</summary>
     public Task WarmUpAsync(CancellationToken cancellationToken = default) => RefreshRatesAsync(cancellationToken);
@@ -583,6 +753,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Properties = ReadProperties(item),
             Icon = Text(item, "icon"),
             Mods = mods,
+            Totals = ReadMods(item, TotalLists),
             Seller = listing.Account?.LastCharacterName ?? listing.Account?.Name,
             IsAfk = listing.Account?.Online?.Status == "afk",
             IsOffline = offline,
@@ -680,14 +851,18 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         ("craftedMods", "crafted"),
     ];
 
+    private static readonly (string Property, string Category)[] TotalLists = [("pseudoMods", "pseudo")];
+
     /// <summary>"결속됨" 효과에 붙는 도움말 표시. 서버의 언어와 상관없이 같다.</summary>
     private const string BondedMark = "[ShamanOnlyMods";
 
     /// <summary>옵션 목록을 읽는다. 거래소는 옵션을 글자 하나로 주기도 하고 { description } 객체로 주기도 한다.</summary>
-    public static IReadOnlyList<ListedMod> ReadMods(JsonElement item)
+    public static IReadOnlyList<ListedMod> ReadMods(JsonElement item) => ReadMods(item, ModLists);
+
+    private static List<ListedMod> ReadMods(JsonElement item, (string Property, string Category)[] lists)
     {
         var mods = new List<ListedMod>();
-        foreach (var (property, category) in ModLists)
+        foreach (var (property, category) in lists)
         {
             if (!item.TryGetProperty(property, out var list) || list.ValueKind != JsonValueKind.Array)
             {

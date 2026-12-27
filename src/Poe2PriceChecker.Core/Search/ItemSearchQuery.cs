@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Poe2PriceChecker.Core.Pricing;
+using Poe2PriceChecker.Core.Trade;
 
 namespace Poe2PriceChecker.Core.Search;
 
@@ -54,11 +55,35 @@ public enum StatGroupKind
 /// <param name="Min">Count일 때 맞아야 하는 조건 수.</param>
 public sealed record StatGroup(StatGroupKind Kind, IReadOnlyList<StatCondition> Stats, int? Min = null, int? Max = null);
 
+/// <summary>옵션 수치로 하는 정렬 하나.</summary>
+/// <param name="Descending">수치가 높은 것부터인지. 거래소는 "38% 감소"를 -38로 다루므로 많이 줄어드는 것부터 보려면 false다.</param>
+public sealed record StatSort(StatDefinition Stat, bool Descending = true);
+
 /// <summary>거래소 검색 한 번의 조건.</summary>
 public sealed record ItemSearchQuery(SearchTarget Target)
 {
     public BuyMethod Method { get; init; } = BuyMethod.All;
     public SearchSort Sort { get; init; } = SearchSort.PriceAscending;
+
+    /// <summary>옵션 정렬은 이만큼까지 겹쳐 쓴다.</summary>
+    public const int MaxStatSorts = 3;
+
+    /// <summary>옵션 수치 정렬. 앞의 것이 먼저고, 모두 같으면 <see cref="Sort"/> 순서다.</summary>
+    public IReadOnlyList<StatSort> StatSorts { get; init; } = [];
+
+    /// <summary>전체 매물이 아니라 <see cref="Sort"/> 순서로 앞쪽 50개 안에서만 옵션으로 정렬할지.</summary>
+    public bool SortsFrontOnly { get; init; }
+
+    /// <summary>옵션 정렬이 있고, 찾는 대상에 옵션이 붙는지.</summary>
+    public bool SortsByStats => StatSorts.Count > 0 && Target.HasMods;
+
+    /// <summary>거래소에 보내는 정렬 하나로 순서가 모두 정해지는지. 거래소는 옵션 수치가 같으면 싼 것부터 준다(2026-12-28 확인).</summary>
+    internal bool IsSortedByTrade => !SortsByStats || (!SortsFrontOnly && StatSorts.Count == 1 && Sort == SearchSort.PriceAscending);
+
+    /// <summary>매물에 함께 적어 달라고 할 합계 옵션. 달라고 하지 않으면 거래소가 합계를 알려 주지 않는다.</summary>
+    internal IReadOnlyList<string> TotalIds => !Target.HasMods ? [] :
+        [.. StatGroups.SelectMany(group => group.Stats).Select(stat => stat.StatId).Concat(StatSorts.Select(sort => sort.Stat.Id))
+            .Where(id => id.StartsWith("pseudo.", StringComparison.Ordinal)).Distinct()];
 
     /// <summary>거래소 희귀도 값(normal, magic, rare, unique, nonunique). null이면 모두.</summary>
     public string? Rarity { get; init; }
@@ -98,6 +123,8 @@ public sealed record ItemSearchQuery(SearchTarget Target)
     {
         Method = other.Method,
         Sort = other.Sort,
+        StatSorts = other.StatSorts,
+        SortsFrontOnly = other.SortsFrontOnly,
         Rarity = other.Rarity,
         Corrupted = other.Corrupted,
         MinLevel = other.MinLevel,
@@ -235,8 +262,10 @@ public sealed record ItemSearchQuery(SearchTarget Target)
         return new JsonObject
         {
             ["query"] = query,
+            // 거래소는 정렬 기준을 하나만 받는다. 나머지 기준은 ItemSearchService가 맞춘다.
             ["sort"] = Sort switch
             {
+                _ when SortsByStats && !SortsFrontOnly => new JsonObject { [$"stat.{StatSorts[0].Stat.Id}"] = StatSorts[0].Descending ? "desc" : "asc" },
                 SearchSort.PriceDescending => new JsonObject { ["price"] = "desc" },
                 SearchSort.Newest => new JsonObject { ["indexed"] = "desc" },
                 _ => new JsonObject { ["price"] = "asc" },

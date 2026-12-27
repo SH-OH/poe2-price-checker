@@ -21,12 +21,21 @@ public sealed class StatGroupPanel : StackPanel
     ];
 
     private readonly List<Group> groups = [];
+
+    /// <summary>정렬에 쓰는 줄. 앞의 것이 먼저다.</summary>
+    private readonly List<(Row Row, bool Descending)> sorts = [];
     private Group active;
 
     public StatGroupPanel() => active = Add(StatGroupKind.And);
 
     public event Action? Edited;
     public event Action? Submitted;
+
+    /// <summary>"정렬"을 눌러 옵션 정렬이 바뀌었다.</summary>
+    public event Action? SortsChanged;
+
+    /// <summary>옵션 정렬. 먼저 누른 것이 앞이다.</summary>
+    public IReadOnlyList<StatSort> Sorts => [.. sorts.Select(sort => new StatSort(sort.Row.Stat, sort.Descending))];
 
     /// <summary>체크된 옵션 조건 수.</summary>
     public int Count => groups.Sum(group => group.Rows.Count(row => row.Use.IsChecked == true));
@@ -67,6 +76,7 @@ public sealed class StatGroupPanel : StackPanel
             {
                 existing.Use.IsChecked = true;
                 existing.Caption.Opacity = 1;
+                RefreshSorts();
                 Fill(existing.Min, existing.Max, found);
                 OnEdited();
             }
@@ -118,12 +128,16 @@ public sealed class StatGroupPanel : StackPanel
         var remove = new Button { Content = "✕", Style = (Style)Application.Current.FindResource("IconButton"), ToolTip = "이 조건 빼기" };
         var range = SearchFields.RangeBoxes(text, "둘 다 비우면 수치와 상관없이 이 옵션이 붙었는지만 봅니다.", OnEdited, () => Submitted?.Invoke(), out var min, out var max);
         range.Margin = new Thickness(8, 0, 2, 0);
+        var sort = new Button { Style = (Style)Application.Current.FindResource("IconButton"), Width = 84, Padding = new Thickness(4, 2, 4, 2), Margin = new Thickness(8, 0, 0, 0), FontSize = 11.5 };
+        ToolTipService.SetShowOnDisabled(sort, true);
         DockPanel.SetDock(use, Dock.Left);
         DockPanel.SetDock(remove, Dock.Right);
         DockPanel.SetDock(range, Dock.Right);
         line.Children.Add(use);
         line.Children.Add(remove);
         line.Children.Add(range);
+        DockPanel.SetDock(sort, Dock.Right);
+        line.Children.Add(sort);
         var caption = new TextBlock { Text = $"[{label}] {text}", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         if (found?.RangeText is { } rolls)
         {
@@ -137,10 +151,17 @@ public sealed class StatGroupPanel : StackPanel
             Fill(min, max, found);
         }
 
-        var row = new Row(stat, use, min, max, line, caption);
+        var row = new Row(stat, use, min, max, line, caption, sort);
+        sort.Click += (_, _) =>
+        {
+            NextSort(row);
+            RefreshSorts();
+            SortsChanged?.Invoke();
+        };
         use.Click += (_, _) =>
         {
             caption.Opacity = use.IsChecked == true ? 1 : 0.45;
+            RefreshSorts();
             OnEdited();
         };
         remove.Click += (_, _) =>
@@ -153,6 +174,50 @@ public sealed class StatGroupPanel : StackPanel
         group.Rows.Add(row);
         group.Lines.Children.Add(line);
         return row;
+    }
+
+    /// <summary>누를 때마다 좋은 쪽부터, 그 반대, 정렬 안 함으로 바뀐다.</summary>
+    private void NextSort(Row row)
+    {
+        // 최대만 적은 옵션은 낮을수록 좋은 옵션이다. 예: 거래소가 -38로 다루는 "38% 감소".
+        var first = row.Min.Text.Trim().Length > 0 || row.Max.Text.Trim().Length == 0;
+        var at = sorts.FindIndex(sort => sort.Row == row);
+        if (at < 0)
+        {
+            sorts.Add((row, first));
+        }
+        else if (sorts[at].Descending == first)
+        {
+            sorts[at] = (row, !first);
+        }
+        else
+        {
+            sorts.RemoveAt(at);
+        }
+    }
+
+    /// <summary>찾는 데 쓰지 않는 조건의 정렬을 빼고, 줄마다 정렬 순서와 방향을 적는다.</summary>
+    private void RefreshSorts()
+    {
+        var usable = groups.Where(group => group.Kind != StatGroupKind.Not).SelectMany(group => group.Rows).Where(row => row.Use.IsChecked == true).ToHashSet();
+        sorts.RemoveAll(sort => !usable.Contains(sort.Row));
+        foreach (var row in groups.SelectMany(group => group.Rows))
+        {
+            var at = sorts.FindIndex(sort => sort.Row == row);
+            // 같은 옵션을 두 묶음에 넣었으면 한 번만 정렬한다.
+            var repeated = at < 0 && sorts.Any(sort => sort.Row.Stat.Id == row.Stat.Id);
+            row.Sort.Visibility = usable.Contains(row) ? Visibility.Visible : Visibility.Hidden;
+            row.Sort.IsEnabled = at >= 0 || (sorts.Count < ItemSearchQuery.MaxStatSorts && !repeated);
+            row.Sort.Content = at < 0 ? "정렬" : $"{at + 1}. {(sorts[at].Descending ? "높은 순" : "낮은 순")}";
+            row.Sort.Foreground = SearchFields.Brush(at < 0 ? "Muted" : "Text");
+            row.Sort.Background = at < 0 ? System.Windows.Media.Brushes.Transparent : SearchFields.Brush("Accent");
+            row.Sort.BorderBrush = SearchFields.Brush(at < 0 ? "Line" : "AccentHover");
+            row.Sort.ToolTip = at >= 0 ? "숫자는 정렬 순서입니다. 앞의 옵션 수치가 같은 매물끼리 다음 옵션으로 정렬합니다.\n누르면 반대로 정렬하고, 한 번 더 누르면 정렬에서 뺍니다."
+                : repeated ? "이 옵션은 다른 묶음에서 이미 정렬에 쓰고 있습니다."
+                : row.Sort.IsEnabled ? $"이 옵션의 수치로 정렬합니다. {ItemSearchQuery.MaxStatSorts}개까지 겹쳐 쓸 수 있습니다."
+                : $"옵션 정렬은 {ItemSearchQuery.MaxStatSorts}개까지입니다. 다른 옵션의 정렬을 빼고 누르세요.";
+            System.Windows.Automation.AutomationProperties.SetName(row.Sort, $"{row.Stat.Text} 정렬");
+        }
     }
 
     private static void Fill(TextBox min, TextBox max, ModCondition found)
@@ -264,12 +329,14 @@ public sealed class StatGroupPanel : StackPanel
             group.Root.BorderBrush = SearchFields.Brush(several && group == active ? "AccentHover" : "Line");
         }
 
+        RefreshSorts();
+
         static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnEdited() => Edited?.Invoke();
 
-    private sealed record Row(StatDefinition Stat, CheckBox Use, TextBox Min, TextBox Max, UIElement Line, TextBlock Caption);
+    private sealed record Row(StatDefinition Stat, CheckBox Use, TextBox Min, TextBox Max, UIElement Line, TextBlock Caption, Button Sort);
 
     private sealed record Group(Border Root, DockPanel Header, TextBlock Hint, StackPanel Lines, ComboBox Combo, TextBox Need, StackPanel NeedPanel, Button Remove)
     {
