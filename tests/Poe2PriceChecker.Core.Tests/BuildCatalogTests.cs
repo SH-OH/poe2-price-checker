@@ -85,6 +85,81 @@ public sealed class BuildCatalogTests : IDisposable
             stages.Select(step.StateIn));
     }
 
+    /// <summary>10레벨까지 다른 전직을 쓰는 목록.</summary>
+    private static string LevelingJson(string leveling = """
+        {"ascendancy":"패스파인더","until":10,"swap":"전직을 바꿔요.","steps":[{"ko":"가","en":"a","trial":1,"why":"편해요","from":5,"nodes":[1]}]}
+        """) =>
+        Json().Replace("\"ascendancySteps\":[]",
+            $$"""
+            "ascendancySteps":[{"ko":"가","en":"a","trial":1,"why":"강해요","from":11,"nodes":[2]}],"leveling":{{leveling}}
+            """);
+
+    [Fact]
+    public void UsesTheSameAscendancyEverywhereWithoutLeveling()
+    {
+        var build = BuildCatalog.Parse(Json()).Builds[0];
+
+        Assert.Null(build.Leveling);
+        Assert.All(build.Stages, stage =>
+        {
+            Assert.Equal(("데드아이", build.AscendancySteps), build.AscendancyIn(stage));
+            Assert.Null(build.SwapIn(stage));
+        });
+    }
+
+    [Fact]
+    public void UsesTheLevelingAscendancyUntilItsLastLevel()
+    {
+        var build = BuildCatalog.Parse(LevelingJson()).Builds[0];
+        var leveling = build.Leveling!;
+
+        Assert.Equal(("데드아이", "패스파인더", 10), (build.Ascendancy, leveling.Ascendancy, leveling.Until));
+        Assert.Equal(("패스파인더", leveling.Steps), build.AscendancyIn(build.Stages[0]));
+        Assert.Equal(("데드아이", build.AscendancySteps), build.AscendancyIn(build.Stages[1]));
+
+        // 바꾸라는 설명은 바꾸는 구간에만 나온다.
+        var stages = new[] { (1, 5), (6, 10), (11, 50), (51, 100) }
+            .Select(levels => new BuildStage(levels.Item1, levels.Item2, "구간", [], [], [], [], []));
+        Assert.Equal([null, null, "전직을 바꿔요.", null], stages.Select(build.SwapIn));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"until":10,"swap":"s","steps":[{"ko":"가","en":"a","trial":1,"why":"w"}]}""")]
+    [InlineData("""{"ascendancy":"패스파인더","swap":"s","steps":[{"ko":"가","en":"a","trial":1,"why":"w"}]}""")]
+    [InlineData("""{"ascendancy":"패스파인더","until":10,"steps":[{"ko":"가","en":"a","trial":1,"why":"w"}]}""")]
+    [InlineData("""{"ascendancy":"패스파인더","until":10,"swap":"s"}""")]
+    [InlineData("""{"ascendancy":"패스파인더","until":10,"swap":"s","steps":[]}""")]
+    [InlineData("""{"ascendancy":"패스파인더","until":10,"swap":"s","steps":[null]}""")]
+    public void RejectsIncompleteLeveling(string leveling) =>
+        Assert.Throws<InvalidDataException>(() => BuildCatalog.Parse(LevelingJson(leveling)));
+
+    [Fact]
+    public void ReportsLevelingChangesSeparatelyFromTheFinalAscendancy()
+    {
+        var plain = Entries(LevelingJson("null"));
+        var first = Entries(LevelingJson());
+        Assert.Equal(first.Count, first.Select(entry => entry.Key).Distinct().Count());
+
+        // 레벨을 올릴 때 쓰는 전직이 새로 생기면 그 줄만 추가된다.
+        var added = BuildChanges.Compare(plain, first);
+        Assert.All(added, change => Assert.Equal((BuildChangeKind.Added, BuildSection.Start), (change.Kind, change.Section)));
+        Assert.Equal(["레벨 올릴 때 전직: 가", "전직 바꾸기"], added.Select(change => change.Name));
+
+        // 이름이 같은 패시브라도 바뀐 쪽만 알린다.
+        var step = Assert.Single(BuildChanges.Compare(first, Entries(LevelingJson().Replace("편해요", "빨라요"))));
+        Assert.Equal((BuildChangeKind.Changed, "레벨 올릴 때 전직: 가"), (step.Kind, step.Name));
+        Assert.Equal("패스파인더 첫 번째 전직, 레벨 5부터. 빨라요", step.After);
+        Assert.Equal("전직: 가", Assert.Single(BuildChanges.Compare(first, Entries(LevelingJson().Replace("강해요", "세요")))).Name);
+        Assert.Equal("전직 바꾸기", Assert.Single(BuildChanges.Compare(first, Entries(LevelingJson().Replace("전직을 바꿔요.", "꼭 바꿔요.")))).Name);
+
+        static IReadOnlyList<BuildEntry> Entries(string json)
+        {
+            var catalog = BuildCatalog.Parse(json);
+            return BuildChanges.EntriesOf(catalog, catalog.Builds[0]);
+        }
+    }
+
     [Fact]
     public void ForgetsGuidesSeenBeforeTheFirstRealOne()
     {

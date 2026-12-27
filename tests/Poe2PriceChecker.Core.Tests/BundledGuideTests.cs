@@ -159,46 +159,67 @@ public sealed class BundledGuideTests
     [Fact]
     public void AscendancyStepsCanBeTakenOneByOne()
     {
-        var catalog = BuildCatalogClient.Bundled();
-
-        Assert.All(catalog.Builds, build =>
+        Assert.All(BuildCatalogClient.Bundled().Builds, build =>
         {
-            var tree = PassiveTree.Ascendancy(build.Ascendancy);
-            Assert.NotNull(tree);
-            Assert.NotEmpty(build.AscendancySteps);
-            var links = tree.Edges
-                .SelectMany(edge => new[] { edge, (From: edge.To, To: edge.From) })
-                .ToLookup(edge => tree.Nodes[edge.From].Id, edge => tree.Nodes[edge.To].Id);
-            foreach (var stage in build.Stages)
+            if (build.Leveling is not { } leveling)
             {
-                var taken = new HashSet<int> { tree.StartOf(build.Ascendancy)!.Value };
-                var free = build.AscendancySteps.SelectMany(step => step.Free ?? []).ToList();
-                foreach (var node in free)
+                AssertAscendancy(build, build.Ascendancy, build.AscendancySteps, build.Stages);
+                return;
+            }
+
+            // 전직은 구간이 바뀔 때만 바꾼다. 한 구간에서 두 전직을 쓰지 않고, 두 전직 모두 쓰는 구간이 있다.
+            Assert.NotEqual(build.Ascendancy, leveling.Ascendancy);
+            Assert.All(build.Stages, stage => Assert.False(stage.From <= leveling.Until && stage.To > leveling.Until, $"{build.Id} {stage.From}~{stage.To}: 구간 중간에 전직을 바꿈"));
+            var before = build.Stages.Where(stage => stage.To <= leveling.Until).ToList();
+            var after = build.Stages.Except(before).ToList();
+            Assert.NotEmpty(before);
+            Assert.NotEmpty(after);
+            Assert.All(before, stage => Assert.Equal((leveling.Ascendancy, leveling.Steps), build.AscendancyIn(stage)));
+            Assert.All(after, stage => Assert.Equal((build.Ascendancy, build.AscendancySteps), build.AscendancyIn(stage)));
+            Assert.Equal([after[0]], build.Stages.Where(stage => build.SwapIn(stage) is not null));
+            AssertAscendancy(build, leveling.Ascendancy, leveling.Steps, before);
+            AssertAscendancy(build, build.Ascendancy, build.AscendancySteps, after);
+        });
+    }
+
+    /// <summary>stages는 이 전직을 쓰는 구간이다.</summary>
+    private static void AssertAscendancy(Build build, string ascendancy, IReadOnlyList<BuildAscendancyStep> steps, IReadOnlyList<BuildStage> stages)
+    {
+        var tree = PassiveTree.Ascendancy(ascendancy);
+        Assert.NotNull(tree);
+        Assert.NotEmpty(steps);
+        var links = tree.Edges
+            .SelectMany(edge => new[] { edge, (From: edge.To, To: edge.From) })
+            .ToLookup(edge => tree.Nodes[edge.From].Id, edge => tree.Nodes[edge.To].Id);
+        foreach (var stage in stages)
+        {
+            var taken = new HashSet<int> { tree.StartOf(ascendancy)!.Value };
+            var free = steps.SelectMany(step => step.Free ?? []).ToList();
+            foreach (var node in free)
+            {
+                Assert.Contains(links[node], taken.Contains);
+                Assert.True(taken.Add(node));
+            }
+
+            foreach (var step in steps.Where(step => step.StateIn(stage) is AscendancyState.Done or AscendancyState.Now))
+            {
+                Assert.All(step.Nodes!, node =>
                 {
                     Assert.Contains(links[node], taken.Contains);
                     Assert.True(taken.Add(node));
-                }
-
-                foreach (var step in build.AscendancySteps.Where(step => step.StateIn(stage) is AscendancyState.Done or AscendancyState.Now))
-                {
-                    Assert.All(step.Nodes!, node =>
-                    {
-                        Assert.Contains(links[node], taken.Contains);
-                        Assert.True(taken.Add(node));
-                    });
-                }
-
-                Assert.InRange(taken.Count - 1 - free.Count, 0, 8);
+                });
             }
 
-            Assert.All(build.AscendancySteps, step =>
-            {
-                var text = tree.TextOf(step.Nodes![^1], build.Ascendancy);
-                Assert.Equal((step.Ko, step.En), (text?.Ko, text?.En));
-                Assert.NotEmpty(text!.Stats);
-                // 찍는 구간이 있어야 화면에서 "이번 구간" 차례가 온다.
-                Assert.Contains(build.Stages, stage => step.StateIn(stage) == AscendancyState.Now);
-            });
+            Assert.InRange(taken.Count - 1 - free.Count, 0, 8);
+        }
+
+        Assert.All(steps, step =>
+        {
+            var text = tree.TextOf(step.Nodes![^1], ascendancy);
+            Assert.Equal((step.Ko, step.En), (text?.Ko, text?.En));
+            Assert.NotEmpty(text!.Stats);
+            // 찍는 구간이 있어야 화면에서 "이번 구간" 차례가 온다.
+            Assert.True(stages.Any(stage => step.StateIn(stage) == AscendancyState.Now), $"{build.Id} {ascendancy} {step.Ko}: 찍는 구간이 없음");
         });
     }
 

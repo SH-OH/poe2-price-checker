@@ -386,10 +386,7 @@ public partial class BuildWindow : Window
             .Select(need => new NoteRow(need.Name, need.Detail, null, MarkOf(BuildSection.Start, need.Name)) { Prices = PricesOf(need.Prices, need.Item) })
             .ToList();
         StartStepList.ItemsSource = start.Steps.Select(step => Note(BuildSection.Start, step.Name, step)).ToList();
-        AscendancyHeading.Text = $"{shown.Ascendancy} 전직에서 찍을 순서";
-        AscendancyList.ItemsSource = shown.AscendancySteps
-            .Select(step => new NoteRow(step.Ko, step.Why, $"{step.TrialName} · {step.En}", MarkOf(BuildSection.Start, BuildChanges.AscendancyName(step))))
-            .ToList();
+        ShowAscendancyOrder(shown);
         TrialList.ItemsSource = Catalog.Trials.Select(trial => Note(BuildSection.Start, trial.Name, trial)).ToList();
         BudgetList.ItemsSource = start.Budget.Select(budget => Note(BuildSection.Start, BuildChanges.BudgetName(budget), budget)).ToList();
         BudgetNote.Text = start.BudgetNote;
@@ -398,11 +395,33 @@ public partial class BuildWindow : Window
         BasicList.ItemsSource = Catalog.Basics.Select(basic => new NoteRow(basic.Name, basic.How, basic.When, null)).ToList();
     }
 
+    /// <summary>전직에서 찍을 순서. 레벨을 올리는 동안 다른 전직을 쓰면 그 순서부터 적고, 바꾸는 레벨과 원래 전직을 이어서 적는다.</summary>
+    private void ShowAscendancyOrder(Build shown)
+    {
+        if (shown.Leveling is not { } leveling)
+        {
+            AscendancyHeading.Text = $"{shown.Ascendancy} 전직에서 찍을 순서";
+            AscendancyList.ItemsSource = shown.AscendancySteps.Select(step => Row(step, string.Empty, BuildChanges.AscendancyName(step))).ToList();
+            return;
+        }
+
+        var swapLevel = leveling.Until + 1;
+        AscendancyHeading.Text = $"레벨 {leveling.Until}까지 {leveling.Ascendancy}, 레벨 {swapLevel}부터 {shown.Ascendancy}에서 찍을 순서";
+        AscendancyList.ItemsSource = leveling.Steps.Select(step => Row(step, $"{leveling.Ascendancy} · ", BuildChanges.LevelingName(step)))
+            .Append(new NoteRow(BuildChanges.SwapName, leveling.Swap, $"레벨 {swapLevel}", MarkOf(BuildSection.Start, BuildChanges.SwapName)))
+            .Concat(shown.AscendancySteps.Select(step => Row(step, $"{shown.Ascendancy} · ", BuildChanges.AscendancyName(step))))
+            .ToList();
+
+        NoteRow Row(BuildAscendancyStep step, string owner, string key) =>
+            new(step.Ko, step.Why, $"{owner}{step.TrialName} · {step.En}", MarkOf(BuildSection.Start, key));
+    }
+
     /// <summary>전직 트리. 이 구간까지 찍은 것, 이번에 찍을 것, 나중에 찍을 것을 나눠 보여 준다.</summary>
     private void ShowAscendancy(Build shown, BuildStage selected)
     {
-        var tree = PassiveTree.Ascendancy(shown.Ascendancy);
-        var rows = shown.AscendancySteps
+        var (ascendancy, steps) = shown.AscendancyIn(selected);
+        var tree = PassiveTree.Ascendancy(ascendancy);
+        var rows = steps
             .Where(step => step.Nodes is { Count: > 0 } && step.StateIn(selected) != AscendancyState.Gone)
             .Select((step, index) => new AscendancyRow(step, index + 1, step.StateIn(selected), tree))
             .ToList();
@@ -412,14 +431,15 @@ public partial class BuildWindow : Window
             return;
         }
 
-        AscendancyTreeTitle.Text = $"{shown.Ascendancy} 전직 스킬";
+        AscendancyTreeTitle.Text = $"{ascendancy} 전직 스킬";
         AscendancyPoints.Text = $"여기까지 {rows.Where(row => row.State is AscendancyState.Done or AscendancyState.Now).Sum(row => row.Nodes.Count)}포인트";
         var now = rows.Where(row => row.State == AscendancyState.Now).Select(row => $"'{row.Ko}'").ToList();
-        AscendancyNow.Text = (now.Count > 0 ? $"이번 구간에는 {string.Join(", ", now)} 차례예요. "
+        AscendancyNow.Text = (shown.SwapIn(selected) is { } swap ? $"{swap} " : string.Empty)
+            + (now.Count > 0 ? $"이번 구간에는 {string.Join(", ", now)} 차례예요. "
             : rows.All(row => row.State == AscendancyState.Later) ? $"아직 찍을 것이 없어요. 첫 전직은 레벨 {rows[0].From}쯤이에요. "
             : "이번 구간에는 새로 찍을 것이 없어요. ")
             + "전직 시험을 하나 깰 때마다 2포인트를 받고, 게임에서는 패시브 창 한가운데의 그림에서 찍어요.";
-        AscendancyMap.ShowMarks(tree, shown.Ascendancy, rows.Select(row => new PassiveMark([.. row.Free, .. row.Nodes], $"{row.Number} {row.Ko}", row.State, $"{row.Number} {row.When}")).ToList());
+        AscendancyMap.ShowMarks(tree, ascendancy, rows.Select(row => new PassiveMark([.. row.Free, .. row.Nodes], $"{row.Number} {row.Ko}", row.State, $"{row.Number} {row.When}")).ToList());
         AscendancyStepList.ItemsSource = rows;
     }
 

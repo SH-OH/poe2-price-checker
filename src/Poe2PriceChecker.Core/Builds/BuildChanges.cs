@@ -45,6 +45,13 @@ public static class BuildChanges
         entries.AddRange((build.Start.Needs ?? []).Select(need => new BuildEntry(BuildSection.Start, null, need.Name, need.Detail)));
         entries.AddRange(build.Start.Steps.Select(step => new BuildEntry(BuildSection.Start, null, step.Name, step.How)));
         entries.AddRange(build.Start.Budget.Select(budget => new BuildEntry(BuildSection.Start, null, BudgetName(budget), budget.How)));
+        if (build.Leveling is { } leveling)
+        {
+            entries.AddRange(leveling.Steps.Select(step => new BuildEntry(
+                BuildSection.Start, null, LevelingName(step), $"{leveling.Ascendancy} {step.TrialName}, 레벨 {step.From}부터. {step.Why}")));
+            entries.Add(new BuildEntry(BuildSection.Start, null, SwapName, $"레벨 {leveling.Until + 1}. {leveling.Swap}"));
+        }
+
         entries.AddRange(build.AscendancySteps.Select(step => new BuildEntry(BuildSection.Start, null, AscendancyName(step), $"{step.TrialName}, 레벨 {step.From}부터. {step.Why}")));
         entries.AddRange(catalog.Trials.Select(trial => new BuildEntry(BuildSection.Start, null, trial.Name, $"{trial.When}. {trial.How}")));
 
@@ -66,6 +73,11 @@ public static class BuildChanges
     public static string BudgetName(BuildNote budget) => $"예산: {budget.Name}";
 
     public static string AscendancyName(BuildAscendancyStep step) => $"전직: {step.Ko}";
+
+    /// <summary>레벨을 올리는 동안만 쓰는 전직의 줄. 원래 전직에 같은 이름이 있어도 섞이지 않는다.</summary>
+    public static string LevelingName(BuildAscendancyStep step) => $"레벨 올릴 때 전직: {step.Ko}";
+
+    public const string SwapName = "전직 바꾸기";
 
     public static string FightName(BuildNote step) => $"싸우는 순서: {step.Name}";
 
