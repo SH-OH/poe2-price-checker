@@ -670,7 +670,7 @@ public partial class SearchWindow : Window
         }
 
         MarkPickedMods();
-        if (listings.Any(row => row.Mods.Any(mod => mod.CanPick)))
+        if (listings.Any(row => row.AllMods.Any(mod => mod.CanPick)))
         {
             ResultDetail.Text += "\n옵션을 누르면 검색 조건에 추가됩니다.";
         }
@@ -715,7 +715,7 @@ public partial class SearchWindow : Window
     /// <summary>조건에 걸린 옵션을 매물에도 표시한다. 조건 칸에서 직접 빼거나 체크를 풀어도 맞춘다.</summary>
     private void MarkPickedMods()
     {
-        foreach (var mod in listings.SelectMany(row => row.Mods))
+        foreach (var mod in listings.SelectMany(row => row.AllMods))
         {
             mod.IsPicked = mod.Condition is { } condition && StatGroups.Has(condition.Stat.Id);
         }
@@ -910,7 +910,8 @@ public partial class SearchWindow : Window
     }
 
     /// <summary>매물에 적힌 옵션 한 줄.</summary>
-    public sealed class ModRow(ListedMod mod, ModCondition? condition) : INotifyPropertyChanged
+    /// <param name="label">옵션 글 대신 보여 줄 글. 주지 않으면 분류를 붙인 옵션 글이다.</param>
+    public sealed class ModRow(ListedMod mod, ModCondition? condition, string? label = null) : INotifyPropertyChanged
     {
         private bool isPicked;
 
@@ -918,7 +919,7 @@ public partial class SearchWindow : Window
 
         public ModCondition? Condition => condition;
         public bool CanPick => condition is not null;
-        public string Text { get; } = LabelOf(mod);
+        public string Text { get; } = label ?? LabelOf(mod);
         public string Range { get; } = RangeOf(mod);
 
         public string Help { get; } = string.Join("\n", new[]
@@ -949,6 +950,46 @@ public partial class SearchWindow : Window
         /// <summary>옵션 오른쪽에 붙일 범위와 단계. 예: "  (36~40) T2".</summary>
         public static string RangeOf(ListedMod mod) =>
             (mod.RangeText is { } range ? $"  ({range})" : string.Empty) + (mod.Tier is { } tier ? $"  T{tier}" : string.Empty);
+    }
+
+    /// <summary>증강물 묶음 하나와 그 효과.</summary>
+    public sealed record AugmentRow(string Name, IReadOnlyList<ModRow> Mods)
+    {
+        public bool HasName => Name.Length > 0;
+    }
+
+    /// <summary>홈 하나를 그린 동그라미. 채운 홈에는 박힌 것의 아이콘이 들어간다.</summary>
+    public sealed record SocketDot(bool IsFilled, string? Icon);
+
+    /// <summary>매물의 소켓 칸.</summary>
+    public sealed class SocketBox
+    {
+        public SocketBox(ItemSockets sockets, Func<ListedMod, ModCondition?>? conditionOf)
+        {
+            Title = $"소켓(홈) {sockets.Count}개";
+            State = sockets.StateText;
+            Summary = sockets.Summary;
+            Dots = [.. sockets.FilledIcons.Select(icon => new SocketDot(true, icon)), .. Enumerable.Repeat(new SocketDot(false, null), sockets.Empty)];
+            Augments = [.. sockets.Groups.Select(group => new AugmentRow(group.Label, Rows(group.Mods)))];
+            if (sockets.OtherMods.Count > 0)
+            {
+                Augments = [.. Augments, new AugmentRow(string.Empty, Rows(sockets.OtherMods))];
+            }
+
+            // 묶음 앞에 "샤먼만 적용"이라고 적으므로 줄마다 붙은 "결속됨: "은 뺀다.
+            Bonded = [.. sockets.BondedMods.Select(mod => new ModRow(mod, conditionOf?.Invoke(mod), mod.Text[(mod.Text.IndexOf(':') + 1)..].TrimStart()))];
+
+            IReadOnlyList<ModRow> Rows(IReadOnlyList<ListedMod> mods) => [.. mods.Select(mod => new ModRow(mod, conditionOf?.Invoke(mod), mod.Text))];
+        }
+
+        public string Title { get; }
+        public string State { get; }
+        public string Summary { get; }
+        public IReadOnlyList<SocketDot> Dots { get; }
+        public IReadOnlyList<AugmentRow> Augments { get; }
+        public IReadOnlyList<ModRow> Bonded { get; }
+        public bool HasBonded => Bonded.Count > 0;
+        public IEnumerable<ModRow> Mods => Augments.SelectMany(augment => augment.Mods).Concat(Bonded);
     }
 
     /// <summary>매물 한 줄.</summary>
@@ -994,9 +1035,18 @@ public partial class SearchWindow : Window
         public string? Properties => listing.Properties;
         public bool HasProperties => Properties is not null;
 
-        public IReadOnlyList<ModRow> Mods { get; } = [.. listing.Mods.Select(mod => new ModRow(mod, conditionOf?.Invoke(mod)))];
+        /// <summary>소켓 칸. 소켓이 없는 아이템이면 null.</summary>
+        public SocketBox? Sockets { get; } = listing.Sockets is { } sockets ? new SocketBox(sockets, conditionOf) : null;
+
+        public bool HasSockets => Sockets is not null;
+
+        /// <summary>소켓 칸에 보이는 증강물 효과를 뺀 옵션.</summary>
+        public IReadOnlyList<ModRow> Mods { get; } = [.. listing.Mods.Where(mod => listing.Sockets is null || mod.Category != "rune").Select(mod => new ModRow(mod, conditionOf?.Invoke(mod)))];
 
         public bool HasMods => Mods.Count > 0;
+
+        /// <summary>소켓 칸의 효과까지 더한 모든 옵션.</summary>
+        public IEnumerable<ModRow> AllMods => Sockets is null ? Mods : Mods.Concat(Sockets.Mods);
 
         public string Price { get; } = PriceOf(listing);
 
