@@ -77,6 +77,19 @@ public sealed class ValuableTests : IDisposable
     public void FindsBaseBehindStatePrefix(string name, string expected) =>
         Assert.Equal(expected, Plan(WhiteSword(name, 82, null)).BaseType);
 
+    [Theory]
+    [InlineData("석궁", "weapon.crossbow", 3)]
+    [InlineData("거대 방패", "armour.towershield", 2)]
+    [InlineData("Targes", "armour.targe", 2)]
+    [InlineData("장갑", "armour.gloves", 2)]
+    [InlineData("반지", "accessory.ring", null)]
+    [InlineData("화살통", "armour.quiver", null)]
+    public void KnowsCurrentClassNamesAndExtraSockets(string itemClass, string category, int? extra)
+    {
+        Assert.Equal(category, ItemClasses.TradeCategory(itemClass));
+        Assert.Equal(extra, ItemClasses.ExtraSockets(category));
+    }
+
     [Fact]
     public void ExceptionalWhiteSwordSearchesByLevelSocketsAndRarity()
     {

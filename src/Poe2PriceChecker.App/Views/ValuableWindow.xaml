@@ -38,7 +38,7 @@
     <StackPanel DockPanel.Dock="Top" Margin="14,10,14,8">
       <DockPanel>
         <Button x:Name="CollectButton" DockPanel.Dock="Right" Content="시세 새로 받기" Margin="8,0,0,0" Style="{StaticResource PrimaryButton}" Click="OnCollectClick"
-                ToolTip="장비와 플라스크, 고유 아이템의 시세를 거래소에서 하나씩 받습니다. 거래소가 막지 않도록 천천히 받으므로 몇 분 걸립니다." />
+                ToolTip="장비와 플라스크, 고유 아이템의 시세를 거래소에서 하나씩 받습니다. 거래소가 막지 않도록 천천히 받으므로 10분 넘게 걸립니다. 받는 동안에도 게임과 시세 확인을 쓸 수 있고, 중간에 멈춰도 받은 것은 남습니다." />
         <Grid>
           <TextBox x:Name="SearchBox" Padding="8,5" TextChanged="OnSearchChanged" />
           <TextBlock x:Name="SearchPlaceholder" Text="이름이나 조건으로 찾기 (예: 대검, 홈 3개)" Foreground="{StaticResource Faint}" Margin="11,0,0,0"
