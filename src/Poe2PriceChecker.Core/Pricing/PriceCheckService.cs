@@ -40,6 +40,12 @@ public sealed class PriceCheckResult
     /// <summary>"보통 얼마"와 "가장 싼 매물" 결론. 매물이 없으면 null.</summary>
     public PriceSummary? Summary { get; init; }
 
+    /// <summary>팔 때 올릴 만한 가격. 게임에서 복사한 아이템에만 있다. 화폐류는 대신 Reference(화폐 거래소 평균)를 쓴다.</summary>
+    public SellPrice? Sell { get; init; }
+
+    /// <summary>Sell의 화폐 이름.</summary>
+    public string? SellCurrencyName { get; init; }
+
     /// <summary>Summary의 보통 가격 화폐 이름.</summary>
     public string? SummaryCurrencyName { get; init; }
 
@@ -130,6 +136,7 @@ public sealed class PriceCheckService(
         var reference = FindReference(plan, catalog);
 
         PriceCheckResult result;
+        SellPrice? sell = null;
         if (plan.Mode == PriceCheckMode.Exchange)
         {
             var response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken, wait);
@@ -151,8 +158,17 @@ public sealed class PriceCheckService(
         else
         {
             var response = await api.SearchAsync(plan.League, TradeQueryBuilder.BuildSearch(plan), cancellationToken, wait);
-            var fetched = await api.FetchAsync(response.Id, response.Result.Take(ListingsToShow).ToList(), cancellationToken, wait);
-            var listings = fetched
+            var listings = await FetchListingsAsync(response, 0);
+            if (plan.Item.RawText.Length > 0)
+            {
+                // 싼 매물이 모두 방금 올라온 것이면 더 비싸도 팔린다는 뜻이다. 어디서부터 쌓이는지 다음 매물까지 본다.
+                var fresh = listings.Count(listing => clock.GetUtcNow() - listing.Indexed < SellPrice.Fresh);
+                var more = fresh >= ListingsToShow / 2 ? await FetchListingsAsync(response, ListingsToShow) : [];
+                sell = SellPrice.From([.. listings, .. more], ninja is null ? null : ninja.ExaltedPerUnit, clock.GetUtcNow());
+            }
+
+            async Task<List<PriceListing>> FetchListingsAsync(SearchResponse found, int skip) =>
+                (await api.FetchAsync(found.Id, found.Result.Skip(skip).Take(ListingsToShow).ToList(), cancellationToken, wait))
                 .Where(item => item.Listing?.Price is not null)
                 .Select(item => new PriceListing(
                     item.Listing!.Price!.Amount,
@@ -185,6 +201,8 @@ public sealed class PriceCheckService(
             Status = plan.Mode == PriceCheckMode.Exchange ? ListingStatus.Online : plan.Status,
             Summary = summary,
             SummaryCurrencyName = summary is null ? null : catalog.CurrencyName(summary.TypicalCurrencyId),
+            Sell = sell,
+            SellCurrencyName = sell is null ? null : catalog.CurrencyName(sell.CurrencyId),
         };
 
         lock (resultsGate)
@@ -284,6 +302,8 @@ public sealed class PriceCheckService(
                 Status = entry.Result.Status,
                 Summary = entry.Result.Summary,
                 SummaryCurrencyName = entry.Result.SummaryCurrencyName,
+                Sell = entry.Result.Sell,
+                SellCurrencyName = entry.Result.SellCurrencyName,
             };
         }
     }

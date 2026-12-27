@@ -218,6 +218,34 @@ public sealed class PriceSpeedTests : IDisposable
         Assert.Null((await service.GetInstantAsync(plan)).Cached);
     }
 
+    /// <summary>싼 매물이 모두 방금 올라온 것이면 어디서부터 쌓이는지 다음 매물까지 보고, 아니면 한 번만 받는다.</summary>
+    [Theory]
+    [InlineData(1, 2, SellSpeed.Fast)]
+    [InlineData(50, 1, SellSpeed.Slow)]
+    public async Task SellPriceLooksFurtherOnlyWhenCheapListingsAreFresh(int hoursOld, int fetches, SellSpeed speed)
+    {
+        var indexed = (clock.GetUtcNow() - TimeSpan.FromHours(hoursOld) + TimeSpan.FromMinutes(45)).ToString("O");
+        string Page(int from) => $$"""{"result":[{{string.Join(',', Enumerable.Range(from, 10).Select(i =>
+            $$"""{"id":"r{{i}}","listing":{"indexed":"{{indexed}}","price":{"type":"~price","amount":{{i + 20}},"currency":"exalted"} } }"""))}}]}""";
+        var ids = string.Join(',', Enumerable.Range(0, 40).Select(i => $"\"r{i}\""));
+        var handler = new FakeHandler()
+            .On(HttpMethod.Get, "data/stats", TestData.StatsJson(true))
+            .On(HttpMethod.Get, "data/items", TestData.ItemsJson(true))
+            .On(HttpMethod.Get, "data/static", TestData.StaticJson(true))
+            .On(HttpMethod.Post, "search/", $$"""{"id":"Q","result":[{{ids}}],"total":40}""")
+            .On(HttpMethod.Get, "fetch/r0,", Page(0))
+            .On(HttpMethod.Get, "fetch/r10,", Page(10));
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler, clock: clock);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot, clock), clock: clock);
+
+        var result = await service.RunAsync(await service.PlanAsync(TestData.KoreanRareRing, new PriceCheckOptions("Standard")), wait: new RequestWait());
+
+        Assert.Equal(speed, result.Sell!.Speed);
+        Assert.Equal(speed == SellSpeed.Fast ? 39 : 18, result.Sell.Amount);
+        Assert.Equal(PriceCheckService.ListingsToShow, result.Listings.Count);
+        Assert.Equal(fetches, handler.Requests.Count(request => request.Url.Contains("fetch/", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task ResultExpiresAfterFiveMinutes()
     {

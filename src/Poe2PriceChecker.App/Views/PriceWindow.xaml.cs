@@ -14,7 +14,7 @@ using Poe2PriceChecker.Core.Valuables;
 namespace Poe2PriceChecker.App.Views;
 
 /// <summary>
-/// 시세 창. 맨 위에 "예상 시세" 결론을 크게 보여 주고, 그 아래에 근거가 되는 매물 목록과 검색 조건을 둔다.
+/// 시세 창. 맨 위에 "추천 판매가" 결론을 크게 보여 주고, 그 아래에 근거가 되는 매물 목록과 검색 조건을 둔다.
 /// 처음 쓰는 사람도 읽을 수 있게 숫자마다 무슨 뜻인지 한 줄씩 붙인다.
 /// </summary>
 public partial class PriceWindow : Window
@@ -330,19 +330,7 @@ public partial class PriceWindow : Window
         }
         else
         {
-            var cheapest = PriceText(summary.Cheapest, result.Mode);
-            var hint = $"가장 싼 매물 {summary.SampleSize}개의 가운데 가격입니다. 팔 때는 이 가격이나 조금 아래로 올리면 잘 팔리고, 살 때는 아래 목록의 위쪽부터 보세요.";
-            if (summary.Converted)
-            {
-                hint += " 화폐가 섞여 있어 poe.ninja 환율로 한 화폐로 바꿔 계산했습니다.";
-            }
-
-            SetVerdict(
-                "예상 시세 (보통 가격)",
-                $"{FormatNumber(summary.TypicalAmount)} {result.SummaryCurrencyName ?? summary.TypicalCurrencyId}",
-                $"가장 싼 매물 {cheapest} · {StatusLabel(result.Status)} 매물 {totalText}{cached}",
-                hint,
-                big: true);
+            ShowPrice(result, summary, $"{StatusLabel(result.Status)} 매물 {totalText}{cached}");
 
             ListingsTitle.Text = $"가장 싼 매물 {result.Listings.Count}개 (위쪽이 가장 쌈)";
             ResultList.ItemsSource = result.Listings.Select(listing => new ResultRow(listing, result.Mode, result.Status)).ToList();
@@ -350,8 +338,66 @@ public partial class PriceWindow : Window
         }
 
         ShowWarning(result);
-        ShowReference(result.Reference, result.ReferenceCurrencyName);
+        ShowReference(SellsAtReference(result) ? null : result.Reference, result.ReferenceCurrencyName);
     }
+
+    /// <summary>쌓이는 아이템은 게임 안 화폐 거래소에서 파는 것이 보통이라, 그 평균가를 추천 판매가로 쓴다.</summary>
+    private bool SellsAtReference(PriceCheckResult result) =>
+        result is { Mode: PriceCheckMode.Exchange, Reference: not null, Summary: not null } && plan?.Item.RawText.Length > 0;
+
+    /// <summary>결론 자리. 내 아이템이면 추천 판매가를, 빌드 찾기처럼 살 것을 찾는 때는 보통 가격을 크게 보여 준다.</summary>
+    private void ShowPrice(PriceCheckResult result, PriceSummary summary, string count)
+    {
+        var cheapest = PriceText(summary.Cheapest, result.Mode);
+        var typical = $"{FormatNumber(summary.TypicalAmount)} {result.SummaryCurrencyName ?? summary.TypicalCurrencyId}";
+        if (SellsAtReference(result))
+        {
+            SetVerdict(
+                "추천 판매가 (화폐 거래소 평균)",
+                ReferencePrice(result.Reference!, result.ReferenceCurrencyName),
+                "게임 안 화폐 거래소에서 이 비율로 팔면 됩니다.",
+                $"poe.ninja가 {FormatAgo(result.Reference!.FetchedAt)} 모은 해외 서버 평균입니다. 아래는 직접 거래 매물입니다: 가장 싼 매물 {cheapest} · {count}",
+                big: true);
+        }
+        else if (result.Sell is { } sell)
+        {
+            var (speed, reason) = SellReason(sell);
+            SetVerdict(
+                $"추천 판매가 · {speed}",
+                $"{FormatNumber(sell.Amount)} {result.SellCurrencyName ?? sell.CurrencyId}",
+                reason,
+                $"가장 싼 매물 {cheapest} · 싼 매물 {summary.SampleSize}개의 가운데 가격 {typical} · {count}\n"
+                    + "거래소는 팔린 가격을 알려 주지 않아, 매물이 올라온 지 지난 시간으로 짐작한 값입니다.",
+                big: true);
+        }
+        else
+        {
+            SetVerdict(
+                "예상 시세 (보통 가격)",
+                typical,
+                $"가장 싼 매물 {cheapest} · {count}",
+                $"가장 싼 매물 {summary.SampleSize}개의 가운데 가격입니다."
+                    + (summary.Converted ? " 화폐가 섞여 있어 poe.ninja 환율로 한 화폐로 바꿔 계산했습니다." : string.Empty),
+                big: true);
+        }
+    }
+
+    /// <summary>추천 판매가를 그렇게 정한 이유 한 줄.</summary>
+    internal static (string Speed, string Reason) SellReason(SellPrice sell)
+    {
+        var age = AgeText(sell.CheapestAge);
+        return sell.Speed switch
+        {
+            SellSpeed.Fast => ("잘 팔림", "이 가격까지의 매물은 대부분 30분 안에 올라온 것입니다. 오래 남지 않고 팔린다는 뜻입니다."),
+            SellSpeed.Normal => ("조금 걸림", $"가장 싼 매물과 같은 가격입니다. 싼 매물이 보통 {age}째 남아 있어 조금 기다려야 할 수 있습니다."),
+            _ => ("잘 안 팔림", $"싼 매물도 보통 {age}째 남아 있어, 가장 싼 매물에 맞추거나 조금 낮췄습니다. 이 가격에도 안 팔릴 수 있습니다."),
+        };
+    }
+
+    private static string AgeText(TimeSpan age) =>
+        age.TotalHours < 1 ? $"{Math.Max(1, (int)age.TotalMinutes)}분"
+        : age.TotalDays < 1 ? $"{(int)age.TotalHours}시간"
+        : $"{(int)age.TotalDays}일";
 
     public void ShowError(string message)
     {
