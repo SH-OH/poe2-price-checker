@@ -148,6 +148,12 @@ public sealed record BuildAscendancyStep(
         : AscendancyState.Done;
 }
 
+/// <summary>
+/// 레벨을 올리는 동안만 쓰는 다른 전직. Until 레벨까지는 이 전직의 Steps를 찍고, 다음 레벨부터 빌드의 원래 전직으로 바꾼다.
+/// Swap은 전직을 바꾸는 구간에서 보여 줄 설명이다.
+/// </summary>
+public sealed record BuildLeveling(string Ascendancy, int Until, string Swap, IReadOnlyList<BuildAscendancyStep> Steps);
+
 /// <summary>캠페인에서 한 번만 받는 영구 보상. 모든 빌드가 같이 쓴다.</summary>
 public sealed record CampaignQuest(
     string Id, int Act, string Area, int AreaLevel, string Todo, string Reward, IReadOnlyList<string>? Choices = null, string? Tip = null);
@@ -172,8 +178,17 @@ public sealed record Build(
     IReadOnlyList<BuildTerm> Terms,
     IReadOnlyList<BuildGuide> Guides,
     string? SourceNote = null,
-    JsonElement? Planner = null)
+    JsonElement? Planner = null,
+    BuildLeveling? Leveling = null)
 {
+    /// <summary>이 구간에서 쓰는 전직과 찍을 순서. 레벨을 올리는 동안 다른 전직을 쓰는 빌드는 구간마다 다르다.</summary>
+    public (string Name, IReadOnlyList<BuildAscendancyStep> Steps) AscendancyIn(BuildStage stage) =>
+        Leveling is { } leveling && stage.To <= leveling.Until ? (leveling.Ascendancy, leveling.Steps) : (Ascendancy, AscendancySteps);
+
+    /// <summary>전직을 바꾸는 구간이면 바꾸는 설명, 아니면 null. 바로 앞 구간까지 다른 전직을 쓴 구간이다.</summary>
+    public string? SwapIn(BuildStage stage) =>
+        Leveling is { } leveling && stage.From > 1 && stage.From - 1 <= leveling.Until && stage.To > leveling.Until ? leveling.Swap : null;
+
     /// <summary>이 레벨에 해당하는 구간의 번호.</summary>
     public int StageIndexFor(int level)
     {
@@ -315,7 +330,10 @@ public sealed record BuildCatalog(
                 && stage.Passives.All(group => group is { Notables: not null, Route: not null })
                 && stage.Gear.All(gear => gear.Stats is not null && Complete(gear.Prices))
                 && stage.Todos.All(todo => Complete(todo.Prices)))
-            && (build.Start.Needs ?? []).All(need => Complete(need.Prices));
+            && (build.Start.Needs ?? []).All(need => Complete(need.Prices))
+            && (build.Leveling is null || (build.Leveling is { Until: > 0, Steps.Count: > 0 }
+                && !string.IsNullOrWhiteSpace(build.Leveling.Ascendancy) && !string.IsNullOrWhiteSpace(build.Leveling.Swap)
+                && build.Leveling.Steps.All(step => step is not null)));
         if (!complete)
         {
             throw new InvalidDataException($"빌드 '{build.Id}'에 빠진 값이 있습니다.");
