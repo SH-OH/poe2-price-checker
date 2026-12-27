@@ -70,7 +70,7 @@ public partial class App : Application
             RegisterHotkeys();
         }
 
-        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"아이템에 마우스를 올리고 {settings.Hotkey}: 시세 확인\n{settings.TableHotkey}: 화폐 시세표, {settings.BuildHotkey}: 빌드 찾기, {settings.SearchHotkey}: 거래소 검색", Forms.ToolTipIcon.Info);
+        tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"아이템에 마우스를 올리고 {settings.Hotkey}: 시세 확인\n{settings.TableHotkey}: 화폐 시세표, {settings.BuildHotkey}: 빌드 찾기, {settings.SearchHotkey}: 거래소 검색, {settings.ValuableHotkey}: 비싼 아이템", Forms.ToolTipIcon.Info);
 
         updater = new AppUpdater(UserAgent(settings.Contact));
         if (settings.CheckForUpdates)
@@ -142,6 +142,7 @@ public partial class App : Application
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("거래소 검색", null, async (_, _) => await OpenSearchAsync());
         menu.Items.Add("화폐 시세표", null, async (_, _) => await OpenCurrencyTableAsync());
+        menu.Items.Add("비싼 아이템", null, async (_, _) => await OpenValuablesAsync());
         menu.Items.Add("빌드 찾기", null, (_, _) => OpenBuilds());
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
         menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
@@ -193,6 +194,7 @@ public partial class App : Application
             ("화폐 시세표", settings.TableHotkey, Hotkey.CurrencyTable, () => _ = controller.OnCurrencyTableHotkeyAsync()),
             ("빌드 찾기", settings.BuildHotkey, Hotkey.Builds, OnBuildHotkey),
             ("거래소 검색", settings.SearchHotkey, Hotkey.Search, () => _ = controller.OnSearchHotkeyAsync()),
+            ("비싼 아이템", settings.ValuableHotkey, Hotkey.Valuables, () => _ = controller.OnValuablesHotkeyAsync()),
         ];
         var failed = new List<string>();
         foreach (var (name, saved, fallback, run) in all)
@@ -274,6 +276,23 @@ public partial class App : Application
         }
     }
 
+    private async Task OpenValuablesAsync()
+    {
+        if (controller is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await controller.OpenValuablesAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[비싼 아이템] 창을 열지 못함: {ex}");
+        }
+    }
+
     /// <summary>
     /// 빌드 찾기 단축키를 눌렀을 때. 창이 앞에 있으면 닫고, 아니면 연다.
     /// 화폐 시세표처럼 "POE2 창이 앞에 있을 때만" 설정을 따른다.
@@ -351,7 +370,7 @@ public partial class App : Application
             settings = updated;
             SettingsStore.Save(settings);
             controller?.Apply(settings);
-            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}, {settings.TableHotkey}, {settings.BuildHotkey}, {settings.SearchHotkey}");
+            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}, {settings.TableHotkey}, {settings.BuildHotkey}, {settings.SearchHotkey}, {settings.ValuableHotkey}");
         }
 
         if (!string.IsNullOrEmpty(settings.League))

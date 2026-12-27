@@ -64,7 +64,7 @@ public sealed class NinjaPriceClient : IDisposable
     public static readonly string[] ExchangeTypes =
     [
         "Currency", "Fragments", "Runes", "Essences", "SoulCores", "Idols", "Ritual", "Expedition",
-        "Delirium", "Breach", "Abyss", "UncutGems", "LineageSupportGems", "Verisium",
+        "Delirium", "Breach", "Abyss", "UncutGems", "LineageSupportGems", "Verisium", "Forgemarks",
     ];
 
     private static readonly Dictionary<string, string> UniqueTypeByCategory = new(StringComparer.Ordinal)
@@ -202,7 +202,7 @@ public sealed class NinjaPriceClient : IDisposable
     }
 
     /// <summary>
-    /// 화폐류(환전 시세 14종) 전체를 시세표 화면용으로 돌려준다. 시세표가 없으면 빈 목록.
+    /// 화폐류(환전 시세 15종) 전체를 시세표 화면용으로 돌려준다. 시세표가 없으면 빈 목록.
     /// </summary>
     public IReadOnlyList<CurrencyRow> CurrencyRows()
     {

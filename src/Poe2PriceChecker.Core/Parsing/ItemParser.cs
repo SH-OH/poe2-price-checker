@@ -40,7 +40,7 @@ public static partial class ItemParser
         var sections = SplitSections(lines);
         var header = ParseHeader(sections[0], strings);
 
-        int? itemLevel = null, quality = null, gemLevel = null, stackSize = null;
+        int? itemLevel = null, quality = null, gemLevel = null, stackSize = null, sockets = null;
         var corrupted = false;
         var unidentified = false;
         var mods = new List<ItemModLine>();
@@ -97,6 +97,10 @@ public static partial class ItemParser
                     {
                         stackSize = ParseInt(stack.Groups[1].Value);
                     }
+                    else if (SocketsRegex().Match(line) is { Success: true } holes)
+                    {
+                        sockets = holes.Groups[1].Value.Count(ch => ch == 'S');
+                    }
 
                     continue;
                 }
@@ -117,6 +121,7 @@ public static partial class ItemParser
             Quality = quality,
             GemLevel = gemLevel,
             StackSize = stackSize,
+            Sockets = sockets,
             Corrupted = corrupted,
             Unidentified = unidentified,
             Mods = mods,
@@ -262,6 +267,10 @@ public static partial class ItemParser
 
     [GeneratedRegex(@"^[^:]+:\s*([\d,\s]+?)\s*/\s*[\d,\s]+$")]
     private static partial Regex StackSizeRegex();
+
+    /// <summary>홈 줄. 언어마다 앞 글자는 다르지만 값은 "S S S"처럼 홈마다 S 하나다.</summary>
+    [GeneratedRegex(@"^[^:]+:\s*(S(?:[\s-]+S)*)\s*$")]
+    private static partial Regex SocketsRegex();
 
     [GeneratedRegex(@"\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)")]
     private static partial Regex RollRangeRegex();

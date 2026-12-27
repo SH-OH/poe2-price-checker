@@ -56,6 +56,9 @@ public sealed class ParsedItem
     public int? Quality { get; init; }
     public int? GemLevel { get; init; }
     public int? StackSize { get; init; }
+
+    /// <summary>룬을 박는 홈의 수. 홈 줄이 없으면 null.</summary>
+    public int? Sockets { get; init; }
     public bool Corrupted { get; init; }
     public bool Unidentified { get; init; }
 

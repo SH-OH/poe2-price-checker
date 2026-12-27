@@ -25,6 +25,9 @@ public sealed class AppSettings
     /// <summary>거래소 검색 단축키.</summary>
     public string SearchHotkey { get; set; } = "F5";
 
+    /// <summary>비싼 아이템 목록 단축키.</summary>
+    public string ValuableHotkey { get; set; } = "F6";
+
     /// <summary>
     /// 단축키 설정을 마지막으로 고친 판. 2: 기본값이 Alt+Z에서 F2로 바뀐 뒤.
     /// 예전 설정 파일에는 이 값이 없어서 0으로 읽히고, 처음 읽을 때 한 번 고친다.
@@ -153,12 +156,15 @@ internal static class SettingsStore
         var table = Usable(settings.TableHotkey, Native.Hotkey.CurrencyTable, used);
         var builds = Usable(settings.BuildHotkey, Native.Hotkey.Builds, used);
         var search = Usable(settings.SearchHotkey, Native.Hotkey.Search, used);
-        if (table.ToString() != settings.TableHotkey || builds.ToString() != settings.BuildHotkey || search.ToString() != settings.SearchHotkey)
+        var valuables = Usable(settings.ValuableHotkey, Native.Hotkey.Valuables, used);
+        if (table.ToString() != settings.TableHotkey || builds.ToString() != settings.BuildHotkey || search.ToString() != settings.SearchHotkey
+            || valuables.ToString() != settings.ValuableHotkey)
         {
-            Log.Write($"[설정] 겹치거나 쓸 수 없는 단축키를 고쳤습니다: 화폐 시세표 {settings.TableHotkey} -> {table}, 빌드 찾기 {settings.BuildHotkey} -> {builds}, 거래소 검색 {settings.SearchHotkey} -> {search}");
+            Log.Write($"[설정] 겹치거나 쓸 수 없는 단축키를 고쳤습니다: 화폐 시세표 {settings.TableHotkey} -> {table}, 빌드 찾기 {settings.BuildHotkey} -> {builds}, 거래소 검색 {settings.SearchHotkey} -> {search}, 비싼 아이템 {settings.ValuableHotkey} -> {valuables}");
             settings.TableHotkey = table.ToString();
             settings.BuildHotkey = builds.ToString();
             settings.SearchHotkey = search.ToString();
+            settings.ValuableHotkey = valuables.ToString();
             changed = true;
         }
 

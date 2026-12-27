@@ -15,6 +15,12 @@ public sealed class ClientStrings
     public required string Corrupted { get; init; }
     public required string Unidentified { get; init; }
     public required string SuperiorPrefix { get; init; }
+
+    /// <summary>
+    /// 베이스 이름 앞에 붙는 말. 퀄리티가 있거나(연마한), 홈이나 퀄리티가 원래 한도를 넘는(특출난) 장비다.
+    /// "연마한 단검"처럼 이 말로 시작하는 베이스도 있으므로, 거래소에 없는 이름일 때만 뗀다.
+    /// </summary>
+    public required IReadOnlyList<string> BasePrefixes { get; init; }
     public required IReadOnlyDictionary<string, ItemRarity> Rarities { get; init; }
 
     /// <summary>"감소/reduced" 옵션을 "증가/increased" 옵션의 음수 값으로 바꿔 찾기 위한 쌍.</summary>
@@ -37,6 +43,7 @@ public sealed class ClientStrings
         Corrupted = "Corrupted",
         Unidentified = "Unidentified",
         SuperiorPrefix = "Superior ",
+        BasePrefixes = ["Superior ", "Exceptional "],
         Rarities = new Dictionary<string, ItemRarity>(StringComparer.OrdinalIgnoreCase)
         {
             ["Normal"] = ItemRarity.Normal,
@@ -70,6 +77,7 @@ public sealed class ClientStrings
         Corrupted = "타락",
         Unidentified = "미확인",
         SuperiorPrefix = "상급 ",
+        BasePrefixes = ["연마한 ", "특출난 "],
         Rarities = new Dictionary<string, ItemRarity>
         {
             ["일반"] = ItemRarity.Normal,

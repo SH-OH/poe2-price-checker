@@ -218,6 +218,16 @@ public sealed class TradeCatalog
             return item.TypeLine;
         }
 
+        // "특출난 대검"처럼 상태를 알리는 말이 붙은 이름.
+        var name = item.TypeLine;
+        foreach (var prefix in (item.Language == GameLanguage.Korean ? ClientStrings.Korean : ClientStrings.English).BasePrefixes)
+        {
+            if (name.StartsWith(prefix, StringComparison.Ordinal) && baseTypeCategory.ContainsKey(name = name[prefix.Length..]))
+            {
+                return name;
+            }
+        }
+
         if (item.Rarity == ItemRarity.Magic)
         {
             return baseTypesLongestFirst.FirstOrDefault(type => item.TypeLine.Contains(type, StringComparison.Ordinal));

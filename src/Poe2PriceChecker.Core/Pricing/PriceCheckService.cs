@@ -2,6 +2,7 @@ using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Trade;
+using Poe2PriceChecker.Core.Valuables;
 
 namespace Poe2PriceChecker.Core.Pricing;
 
@@ -60,7 +61,8 @@ public sealed class PriceCheckService(
     TradeDataStore store,
     NinjaPriceClient? ninja = null,
     TimeProvider? clock = null,
-    KakaoPriceBook? kakaoPrices = null)
+    KakaoPriceBook? kakaoPrices = null,
+    Func<ValuableCatalog>? valuables = null)
 {
     public const int ListingsToShow = 10;
 
@@ -85,8 +87,12 @@ public sealed class PriceCheckService(
 
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
         var strings = item.Language == GameLanguage.Korean ? ClientStrings.Korean : ClientStrings.English;
-        return PriceCheckPlanner.Create(item, catalog, strings, options);
+        return PriceCheckPlanner.Create(item, catalog, strings, options, valuables?.Invoke());
     }
+
+    /// <summary>비싼 아이템 목록에서 고른 것의 검색 계획. 거래소 데이터에 그 이름이 없으면 null.</summary>
+    public async Task<PriceCheckPlan?> PlanForAsync(ValuableItem item, PriceCheckOptions options, CancellationToken cancellationToken = default) =>
+        PriceCheckPlanner.CreateFor(item, await store.GetCatalogAsync(cancellationToken: cancellationToken), api.Server.Language, options);
 
     /// <summary>빌드 찾기에서 고른 것의 검색 계획. 거래소 데이터에 그 이름이 없으면 null.</summary>
     public async Task<PriceCheckPlan?> PlanForAsync(BuildPrice price, int? maxLevel, PriceCheckOptions options, CancellationToken cancellationToken = default)
@@ -257,7 +263,9 @@ public sealed class PriceCheckService(
 
         var filterFirst = plan.Mode == PriceCheckMode.Search
                           && plan.Item.Rarity is ItemRarity.Rare or ItemRarity.Magic
-                          && !plan.Item.Unidentified;
+                          && !plan.Item.Unidentified
+                          // 비싼 아이템 목록에 있으면 볼 옵션이 정해져 있어 고를 것이 없다.
+                          && plan.Valuable is null;
         return !filterFirst || autoSearchRareAndMagic;
     }
 

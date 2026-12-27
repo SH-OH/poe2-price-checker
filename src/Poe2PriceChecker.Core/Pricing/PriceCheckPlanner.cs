@@ -1,6 +1,7 @@
 using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Trade;
+using Poe2PriceChecker.Core.Valuables;
 
 namespace Poe2PriceChecker.Core.Pricing;
 
@@ -15,7 +16,7 @@ public static class PriceCheckPlanner
 
     private static readonly HashSet<ModKind> EnabledByDefault = [ModKind.Explicit, ModKind.Fractured, ModKind.Desecrated, ModKind.Crafted];
 
-    public static PriceCheckPlan Create(ParsedItem item, TradeCatalog catalog, ClientStrings strings, PriceCheckOptions options)
+    public static PriceCheckPlan Create(ParsedItem item, TradeCatalog catalog, ClientStrings strings, PriceCheckOptions options, ValuableCatalog? valuables = null)
     {
         if (IsExchangeCandidate(item) && catalog.FindExchangeItem(item.TypeLine) is { } exchangeItem)
         {
@@ -42,12 +43,15 @@ public static class PriceCheckPlanner
                 stat.Enabled = false;
             }
 
+            var rareUnique = valuables?.Find(item, unique?.Type ?? item.TypeLine, stats);
             return new PriceCheckPlan
             {
                 Item = item,
                 Mode = PriceCheckMode.Search,
                 League = options.League,
                 Status = options.Status,
+                Valuable = rareUnique,
+                ExcludeCorrupted = rareUnique is not null,
                 Name = item.Unidentified ? null : item.Name,
                 BaseType = unique?.Type ?? item.TypeLine,
                 Category = category,
@@ -73,6 +77,15 @@ public static class PriceCheckPlanner
         }
 
         var baseType = catalog.ResolveBaseType(item) ?? (item.Rarity == ItemRarity.Rare ? item.TypeLine : null);
+        var valuable = valuables?.Find(item, baseType, stats);
+        var plain = item.Rarity is ItemRarity.Normal or ItemRarity.Magic && ItemClasses.IsGear(category);
+        if (item.Rarity == ItemRarity.Magic)
+        {
+            KeepTier(stats, valuable?.Item.Stat);
+        }
+
+        var extraSockets = ItemClasses.ExtraSockets(category) is { } extra && item.Sockets >= extra ? item.Sockets : null;
+        var target = valuable is { Unidentified: false } ? valuable.Item : null;
         return new PriceCheckPlan
         {
             Item = item,
@@ -81,11 +94,92 @@ public static class PriceCheckPlanner
             Status = options.Status,
             BaseType = baseType,
             Category = category,
-            RarityOption = "nonunique",
+            // 희귀까지 섞으면 옵션 단계가 낮은 값싼 희귀가 먼저 나와서, 흰 장비와 마법 장비는 같은 희귀도끼리만 견준다.
+            RarityOption = plain ? (item.Rarity == ItemRarity.Normal ? "normal" : "magic") : "nonunique",
             Stats = stats,
             UnmatchedMods = unmatched,
-            // 옵션이 있는 장비는 같은 종류 전체에서 비교하는 편이 시세에 가깝다.
-            UseBaseType = baseType is not null && (category is null || stats.Count == 0),
+            // 옵션이 있는 장비는 같은 종류 전체에서 비교하는 편이 시세에 가깝다. 흰 장비에는 고정 옵션뿐이라 베이스로 찾는다.
+            UseBaseType = baseType is not null && (category is null || stats.Count == 0 || item.Rarity == ItemRarity.Normal || target?.Base is not null),
+            // 흰 장비는 재료로 쓰므로 아이템 레벨과 홈의 수가 값을 정한다.
+            MinItemLevel = target?.MinItemLevel ?? (item.ItemLevel is { } level && plain && item.Rarity == ItemRarity.Normal ? Math.Min(level, TopItemLevel(category)) : item.ItemLevel),
+            UseItemLevel = item.ItemLevel is not null && plain && (item.Rarity == ItemRarity.Normal || target?.MinItemLevel is not null),
+            MinSockets = extraSockets,
+            UseSockets = extraSockets is not null && plain,
+            ExcludeCorrupted = plain && !item.Corrupted,
+            OnePerSeller = target is not null,
+            Valuable = valuable,
+        };
+    }
+
+    /// <summary>가장 높은 옵션 단계가 붙기 시작하는 아이템 레벨(1.0.1). 이보다 높아도 값은 거의 같다.</summary>
+    private static int TopItemLevel(string? category) => category?.StartsWith("flask.", StringComparison.Ordinal) == true ? 83 : 82;
+
+    /// <summary>
+    /// 마법 아이템은 옵션이 한두 개뿐이라 옵션의 단계가 값을 정한다. 최솟값을 그 단계의 시작 값까지 올려 아래 단계가 섞이지 않게 한다.
+    /// 비싼 아이템 목록의 옵션이면 그 옵션만 남긴다. 나머지 옵션은 대개 지우고 새로 붙이기 때문이다.
+    /// </summary>
+    private static void KeepTier(List<StatFilter> stats, ValuableStat? wanted)
+    {
+        foreach (var stat in stats)
+        {
+            if (wanted is not null)
+            {
+                stat.Enabled = stat.Match.Stat.Id == wanted.Id;
+                if (stat.Enabled)
+                {
+                    stat.Min = wanted.Min;
+                }
+            }
+            else if (stat.Min is { } min && stat.Match.Ranges is { Count: > 0 } ranges && ranges.All(range => range is not null))
+            {
+                stat.Min = Math.Max(min, ranges.Average(range => range!.Min));
+            }
+        }
+    }
+
+    /// <summary>비싼 아이템 목록에 있는 것 하나의 검색 계획. 이름이 거래소 데이터에 없으면 null을 돌려준다.</summary>
+    public static PriceCheckPlan? CreateFor(ValuableItem target, TradeCatalog catalog, GameLanguage language, PriceCheckOptions options)
+    {
+        var baseType = target.Base?.NameFor(language);
+        var name = target.Unique?.NameFor(language);
+        if ((baseType is not null && !catalog.IsBaseType(baseType)) || (name is not null && catalog.FindUnique(name) is null))
+        {
+            return null;
+        }
+
+        return new PriceCheckPlan
+        {
+            Item = new ParsedItem
+            {
+                Language = language,
+                RawText = string.Empty,
+                Rarity = target.Rarity switch { "normal" => ItemRarity.Normal, "magic" => ItemRarity.Magic, _ => ItemRarity.Unique },
+                TypeLine = target.Title,
+            },
+            Mode = PriceCheckMode.Search,
+            League = options.League,
+            Status = options.Status,
+            Name = name,
+            BaseType = baseType,
+            Category = target.Category,
+            RarityOption = target.Rarity,
+            UseBaseType = baseType is not null,
+            MinItemLevel = target.MinItemLevel,
+            UseItemLevel = target.MinItemLevel is not null,
+            MinSockets = target.MinSockets,
+            UseSockets = target.MinSockets is not null,
+            ExcludeCorrupted = true,
+            OnePerSeller = true,
+            Valuable = new ValuableMatch(target, Unidentified: false),
+            Stats = target.Stat is not { } stat ? [] :
+            [
+                new StatFilter
+                {
+                    Match = new StatMatch(new ItemModLine(stat.Text, ModKind.Explicit), new StatDefinition(stat.Id, stat.Id.Split('.')[0], stat.Text), []),
+                    Enabled = true,
+                    Min = stat.Min,
+                },
+            ],
         };
     }
 

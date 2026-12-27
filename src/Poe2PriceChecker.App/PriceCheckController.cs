@@ -10,6 +10,7 @@ using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Pricing;
 using Poe2PriceChecker.Core.Search;
 using Poe2PriceChecker.Core.Trade;
+using Poe2PriceChecker.Core.Valuables;
 using Forms = System.Windows.Forms;
 
 namespace Poe2PriceChecker.App;
@@ -24,6 +25,13 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     private CurrencyTableWindow? tableWindow;
     private SearchWindow? searchWindow;
     private ItemSearchService? search;
+    private ValuableWindow? valuableWindow;
+    private ValuableCatalogClient? valuables;
+    private ValuablePriceBook? valuableBook;
+    private CancellationTokenSource? valuing;
+    private ValuableProgress? valueProgress;
+    private string? valueMessage;
+    private DateTimeOffset lastValuing = DateTimeOffset.MinValue;
     private KakaoPriceBook? kakaoBook;
     private CancellationTokenSource? collecting;
     private KakaoCollectProgress? collectProgress;
@@ -51,6 +59,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     {
         settings = newSettings.Clone();
         collecting?.Cancel();
+        valuing?.Cancel();
         api?.Dispose();
         ninja?.Dispose();
 
@@ -82,7 +91,10 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
 
         store = new TradeDataStore(api, AppPaths.CacheDirectory);
-        service = new PriceCheckService(api, store, ninja, kakaoPrices: kakaoBook);
+        valuables ??= new ValuableCatalogClient(userAgent, AppPaths.CacheDirectory, log: Log.Write);
+        valuableBook = new ValuablePriceBook(AppPaths.CacheDirectory, log: Log.Write);
+        valuableBook.Use(server.Server, settings.ToOptions().League);
+        service = new PriceCheckService(api, store, ninja, kakaoPrices: kakaoBook, valuables: () => valuables.Current);
         search = new ItemSearchService(api, store, ninja, Log.Write);
         if (tableWindow is not null)
         {
@@ -94,7 +106,13 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             _ = UseSearchAsync(searchWindow);
         }
 
-        // 첫 검색이 빠르도록 거래소 데이터를 미리 받아 둔다.
+        if (valuableWindow is not null)
+        {
+            _ = RefreshValuablesAsync();
+        }
+
+        // 첫 검색이 빠르도록 거래소 데이터를 미리 받아 둔다. 비싼 아이템 목록도 새 판이 있으면 받는다.
+        _ = valuables.RefreshAsync();
         _ = WarmUpAsync(store);
     }
 
@@ -565,7 +583,15 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     private bool IsBusy => checking is { Until: null };
 
     /// <summary>빌드 찾기의 "시세 보기". 게임에서 복사하지 않고 이름이나 옵션으로 시세를 찾는다. maxLevel은 찰 수 있는 레벨이다.</summary>
-    public async Task ShowBuildPriceAsync(BuildPrice price, int? maxLevel)
+    public Task ShowBuildPriceAsync(BuildPrice price, int? maxLevel) =>
+        service is { } current
+            ? ShowTargetPriceAsync(
+                price.Item?.NameFor(ServerInfo.For(settings.Server).Language) ?? price.Label,
+                token => current.PlanForAsync(price, maxLevel, settings.ToOptions(), token))
+            : Task.CompletedTask;
+
+    /// <summary>복사한 아이템 없이, 정해 둔 조건으로 시세를 찾아 시세 창에 보여 준다.</summary>
+    private async Task ShowTargetPriceAsync(string name, Func<CancellationToken, Task<PriceCheckPlan?>> makePlan)
     {
         if (IsBusy || service is null)
         {
@@ -577,7 +603,6 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         {
             var popup = ShowWindow(IntPtr.Zero);
             UnregisterEnter();
-            var name = price.Item?.NameFor(ServerInfo.For(settings.Server).Language) ?? price.Label;
             popup.ShowMessage(name, "거래소 데이터를 준비하고 있습니다...");
             running?.Cancel();
             running = new CancellationTokenSource();
@@ -588,10 +613,10 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 return;
             }
 
-            var plan = await service.PlanForAsync(price, maxLevel, settings.ToOptions(), token);
+            var plan = await makePlan(token);
             if (plan is null)
             {
-                Log.Write($"[빌드] 거래소 데이터에 '{name}'이 없음");
+                Log.Write($"[시세 보기] 거래소 데이터에 '{name}'이 없음");
                 popup.ShowMessage(name, "거래소에서 이 아이템을 찾지 못했습니다. 트레이 메뉴의 '거래소 데이터 새로 받기'를 누른 뒤 다시 해 보세요.");
                 return;
             }
@@ -608,7 +633,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
         catch (Exception ex)
         {
-            Log.Write($"[빌드] 시세 보기 중 오류: {ex}");
+            Log.Write($"[시세 보기] 처리 중 오류: {ex}");
             window?.ShowError($"알 수 없는 오류가 났습니다. 기록 폴더의 log.txt를 확인하세요. ({ex.Message})");
         }
         finally
@@ -619,6 +644,231 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             }
         }
     }
+
+    /// <summary>비싼 아이템 단축키를 눌렀을 때. 창이 앞에 있으면 닫고, 아니면 연다.</summary>
+    public async Task OnValuablesHotkeyAsync()
+    {
+        if (valuableWindow is { IsActive: true } open)
+        {
+            open.Close();
+            return;
+        }
+
+        var ours = Application.Current.Windows.OfType<Window>().Any(window => window.IsActive);
+        if (settings.OnlyWhenGameFocused && !ours && !GameWindow.IsForeground())
+        {
+            Log.Write($"[단축키] 비싼 아이템: 앞 창이 POE2가 아니라 무시: {GameWindow.Describe().Summary}");
+            return;
+        }
+
+        await OpenValuablesAsync();
+    }
+
+    /// <summary>비싼 아이템 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
+    public async Task OpenValuablesAsync()
+    {
+        if (valuables is null)
+        {
+            return;
+        }
+
+        if (valuableWindow is null)
+        {
+            valuableWindow = new ValuableWindow();
+            valuableWindow.CollectRequested += () => _ = CollectValuablesAsync();
+            valuableWindow.StopRequested += () => valuing?.Cancel();
+            valuableWindow.ListingsRequested += id => _ = ShowValuablePriceAsync(id);
+            valuableWindow.Closed += (_, _) => valuableWindow = null;
+            valuableWindow.Show();
+        }
+
+        valuableWindow.Activate();
+        await RefreshValuablesAsync();
+    }
+
+    /// <summary>창 내용을 채운다. 새 목록이나 시세표가 있으면 받은 뒤 한 번 더 채운다.</summary>
+    private async Task RefreshValuablesAsync()
+    {
+        if (valuables is not { } client || ninja is not { } table || store is not { } dataStore)
+        {
+            return;
+        }
+
+        var league = settings.ToOptions().League;
+        if (table.League != league)
+        {
+            table.Use(league);
+        }
+
+        await FillValuablesAsync(dataStore);
+        try
+        {
+            await Task.WhenAll(client.RefreshAsync(), table.EnsureFreshAsync(CancellationToken.None));
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[비싼 아이템] 새로 받기 실패: {ex.Message}");
+        }
+
+        await FillValuablesAsync(dataStore);
+    }
+
+    private async Task FillValuablesAsync(TradeDataStore dataStore)
+    {
+        if (valuables is not { } client)
+        {
+            return;
+        }
+
+        var names = await CatalogOrNullAsync(dataStore);
+        if (valuableWindow is not { } target || ninja is not { } table)
+        {
+            return;
+        }
+
+        var catalog = client.Current;
+        var divine = table.ExaltedPerUnit("divine");
+        var byId = table.CurrencyRows().GroupBy(row => row.Id).ToDictionary(group => group.Key, group => group.First());
+        var rows = new List<ValuableWindow.Row>();
+        foreach (var item in catalog.Items)
+        {
+            var (exalted, checkedText) = ValuablePrice(item);
+            rows.Add(new ValuableWindow.Row(item.Id, item.Group, item.Label, item.Condition, item.How, exalted, divine, checkedText));
+        }
+
+        var age = table.FetchedAt is { } at ? $"해외 평균, {CurrencyTableWindow.Age(DateTimeOffset.UtcNow - at)}" : "시세표 받는 중";
+        foreach (var material in catalog.Materials)
+        {
+            byId.TryGetValue(material.Id, out var row);
+            var name = KoreanOrEnglish(names?.CurrencyName(material.Id) ?? material.Id, row);
+            rows.Add(new ValuableWindow.Row(null, material.Group, name, string.Empty, material.How, row?.ExaltedValue, divine, row is null ? "시세 없음" : age));
+        }
+
+        target.SetContent(rows, $"{ServerInfo.For(settings.Server).DisplayName} · {settings.ToOptions().League} · 조건 조사 {catalog.CheckedOn:yyyy-MM-dd}");
+        target.SetCollectState(valuing is not null, ValueStatus());
+    }
+
+    /// <summary>직접 받은 시세가 있으면 그것을, 없으면 목록에 적힌 조사 가격을 쓴다. 조사 가격은 같은 리그일 때만 쓴다.</summary>
+    private (double? Exalted, string Checked) ValuablePrice(ValuableItem item)
+    {
+        var catalog = valuables?.Current;
+        var researched = catalog?.CheckedOn.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local);
+        if (valuableBook?.Find(item.Id) is { } saved && !(saved.CheckedAt.LocalDateTime < researched))
+        {
+            return (saved.Exalted, $"{CurrencyTableWindow.Age(DateTimeOffset.UtcNow - saved.CheckedAt)} 받음");
+        }
+
+        return catalog is not null && catalog.League == settings.ToOptions().League
+            ? (item.Exalted, $"{catalog.CheckedOn:M월 d일} 조사")
+            : (null, "아직 받지 않음");
+    }
+
+    /// <summary>시세 창의 알림에 쓰는 한 줄. 예: "약 55 디바인 (12월 27일 조사)".</summary>
+    private string? ValuablePriceText(ValuableItem item)
+    {
+        var (exalted, checkedText) = ValuablePrice(item);
+        return exalted is { } value ? $"약 {ValuableWindow.PriceText(value, ninja?.ExaltedPerUnit("divine"))} ({checkedText})" : null;
+    }
+
+    /// <summary>비싼 아이템 창의 "매물 보기". 그 조건의 매물을 시세 창에 보여 준다.</summary>
+    private Task ShowValuablePriceAsync(string id) =>
+        valuables?.Current.Items.FirstOrDefault(item => item.Id == id) is { } item && service is { } current
+            ? ShowTargetPriceAsync(item.Label, token => current.PlanForAsync(item, settings.ToOptions(), token))
+            : Task.CompletedTask;
+
+    /// <summary>목록의 아이템 시세를 차례로 받는다. 창을 닫아도 계속 받는다.</summary>
+    private async Task CollectValuablesAsync()
+    {
+        if (valuing is not null || service is not { } current || valuables is not { } client || valuableBook is not { } book || ninja is not { } table)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (string.IsNullOrEmpty(settings.League))
+        {
+            valueMessage = "먼저 설정에서 서버와 리그를 골라 주세요.";
+            UpdateValueState();
+            return;
+        }
+
+        if (now - lastValuing < CollectCooldown)
+        {
+            var left = Math.Max(1, (int)Math.Ceiling((CollectCooldown - (now - lastValuing)).TotalMinutes));
+            valueMessage = $"방금 받았습니다. 거래소 검색 횟수를 아끼려고 {left}분 뒤에 다시 받을 수 있어요.";
+            UpdateValueState();
+            return;
+        }
+
+        var mine = valuing = new CancellationTokenSource();
+        valueMessage = null;
+        valueProgress = null;
+        UpdateValueState();
+        var progress = new Progress<ValuableProgress>(report =>
+        {
+            if (valuing == mine)
+            {
+                valueProgress = report;
+                _ = store is { } dataStore ? FillValuablesAsync(dataStore) : Task.CompletedTask;
+            }
+        });
+        try
+        {
+            // 디바인이나 카오스로 올라온 값을 엑잘티드로 바꾸려면 환율이 있어야 한다.
+            await table.EnsureFreshAsync(mine.Token);
+            if (table.ExaltedPerUnit("divine") is null)
+            {
+                valueMessage = "환율(poe.ninja 시세표)을 받지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
+                return;
+            }
+
+            lastValuing = now;
+            var items = client.Current.Items.OrderByDescending(item => item.Exalted).ToList();
+            var saved = await ValuablePriceCollector.CollectAsync(
+                current, items, settings.ToOptions(), book, table.ExaltedPerUnit, progress, Log.Write, cancellationToken: mine.Token);
+            valueMessage = $"다 받았습니다. {items.Count}개 가운데 {saved}개의 시세를 저장했어요.";
+        }
+        catch (RateLimitedException ex)
+        {
+            valueMessage = $"거래소 요청 제한 때문에 멈췄습니다. 받은 것까지는 저장됐어요. {Math.Ceiling(ex.RetryAfter.TotalMinutes):0}분 뒤에 다시 눌러 주세요.";
+        }
+        catch (OperationCanceledException)
+        {
+            valueMessage = "받기를 멈췄습니다. 받은 것까지는 저장됐어요.";
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[비싼 아이템] 받기 실패: {ex}");
+            valueMessage = $"받지 못했습니다: {ex.Message}";
+        }
+        finally
+        {
+            valuing = null;
+            valueProgress = null;
+            if (store is { } dataStore)
+            {
+                await FillValuablesAsync(dataStore);
+            }
+        }
+    }
+
+    private string? ValueStatus()
+    {
+        if (valuing is null)
+        {
+            return valueMessage;
+        }
+
+        if (valueProgress is not { } progress)
+        {
+            return "시세 받기 준비 중...";
+        }
+
+        var left = Math.Max(1, (int)Math.Ceiling((progress.Total - progress.Done) * ValuablePriceCollector.Gap.TotalMinutes));
+        return $"받는 중 {Math.Min(progress.Done + 1, progress.Total)}/{progress.Total} · {progress.Current} · 남은 시간 약 {left}분 · 창을 닫고 게임을 해도 계속 받아요";
+    }
+
+    private void UpdateValueState() => valuableWindow?.SetCollectState(valuing is not null, ValueStatus());
 
     /// <summary>검색 계획을 시세 창에 보여 주고, 바로 찾을지 Enter를 기다릴지 정한다.</summary>
     private async Task ShowPlanAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token, RequestWait wait)
@@ -682,7 +932,11 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     {
         if (window is null || !window.IsLoaded)
         {
-            window = new PriceWindow { Allowance = plan => api?.GetAllowance(plan.Mode == PriceCheckMode.Exchange) };
+            window = new PriceWindow
+            {
+                Allowance = plan => api?.GetAllowance(plan.Mode == PriceCheckMode.Exchange),
+                ValuablePriceText = ValuablePriceText,
+            };
             window.CurrencyTableRequested += () => _ = OpenCurrencyTableAsync();
             window.SearchRequested += async (plan, useCache) =>
             {
@@ -813,6 +1067,10 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 {
                     open.HandleEscape();
                 }
+                else if (valuableWindow is { IsActive: true } list)
+                {
+                    list.Close();
+                }
                 else
                 {
                     window?.Close();
@@ -894,6 +1152,9 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         collecting?.Cancel();
         tableWindow?.Close();
         searchWindow?.Close();
+        valuing?.Cancel();
+        valuableWindow?.Close();
+        valuables?.Dispose();
         api?.Dispose();
         ninja?.Dispose();
     }

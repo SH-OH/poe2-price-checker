@@ -9,6 +9,7 @@ using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Pricing;
 using Poe2PriceChecker.Core.Trade;
+using Poe2PriceChecker.Core.Valuables;
 
 namespace Poe2PriceChecker.App.Views;
 
@@ -96,6 +97,9 @@ public partial class PriceWindow : Window
     /// <summary>이 계획으로 거래소에서 몇 번 더 찾을 수 있는지 묻는다.</summary>
     public Func<PriceCheckPlan, RequestAllowance?>? Allowance { get; init; }
 
+    /// <summary>비싼 아이템 목록에 있는 것의 마지막 시세를 묻는다. 예: "55.0 디바인 (12월 27일 조사)".</summary>
+    public Func<ValuableItem, string?>? ValuablePriceText { get; init; }
+
     /// <summary>"화폐 시세표" 버튼을 눌렀을 때.</summary>
     public event Action? CurrencyTableRequested;
 
@@ -123,6 +127,7 @@ public partial class PriceWindow : Window
         ItemNameText.Text = title;
         ItemNameText.Foreground = ValueBrush;
         ItemInfoText.Text = string.Empty;
+        ValuablePanel.Visibility = Visibility.Collapsed;
         SetVerdict("알림", message, null, null, big: false);
         FilterExpander.Visibility = Visibility.Collapsed;
         ListingsPanel.Visibility = Visibility.Collapsed;
@@ -147,6 +152,7 @@ public partial class PriceWindow : Window
         FooterText.Text = $"리그: {newPlan.League} · {StatusLabel(newPlan.Mode == PriceCheckMode.Exchange ? ListingStatus.Online : newPlan.Status)} 매물 기준 · Esc로 닫기";
 
         BuildFilters(newPlan);
+        ShowValuable(newPlan);
         UpdateAllowance();
 
         SearchButton.IsEnabled = true;
@@ -155,6 +161,33 @@ public partial class PriceWindow : Window
         ListingsPanel.Visibility = Visibility.Collapsed;
         ReferenceText.Visibility = Visibility.Collapsed;
         VerdictWarning.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>놓치기 쉬운 비싼 아이템이면 맨 위에 알린다.</summary>
+    private void ShowValuable(PriceCheckPlan newPlan)
+    {
+        // 비싼 아이템 목록에서 연 것은 이미 알고 눌렀으므로 다시 알리지 않는다.
+        if (newPlan.Valuable is not { } match || newPlan.Item.RawText.Length == 0)
+        {
+            ValuablePanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var price = ValuablePriceText?.Invoke(match.Item);
+        if (match.Unidentified)
+        {
+            ValuableTitle.Text = "버리지 말고 감정해 보세요";
+            ValuableDetail.Text = $"감정했을 때 '{match.Item.Title}'에 맞으면 비싸게 팔립니다."
+                + (price is null ? string.Empty : $" 시세는 {price}입니다.")
+                + " 드물게 나오므로, 안 나오는 때가 훨씬 많습니다.";
+        }
+        else
+        {
+            ValuableTitle.Text = "놓치기 쉬운 비싼 아이템입니다";
+            ValuableDetail.Text = $"{match.Item.Title}" + (price is null ? string.Empty : $": {price}") + ". 아래에서 지금 매물을 확인한 뒤 파세요.";
+        }
+
+        ValuablePanel.Visibility = Visibility.Visible;
     }
 
     /// <summary>거래소에 묻기 전. 시세표 가격이 있으면 그걸 결론 자리에 보여 준다.</summary>
@@ -367,12 +400,17 @@ public partial class PriceWindow : Window
         UseBaseTypeCheck.IsEnabled = newPlan.BaseType is not null && newPlan.Name is null;
         UseBaseTypeCheck.Content = newPlan.BaseType is { } baseType ? $"같은 베이스만 ({baseType})" : "같은 베이스만";
         UseItemLevelCheck.IsChecked = newPlan.UseItemLevel;
-        UseItemLevelCheck.IsEnabled = item.ItemLevel is not null;
-        UseItemLevelCheck.Content = item.ItemLevel is { } level ? $"아이템 레벨 {level} 이상" : "아이템 레벨 이상";
+        UseItemLevelCheck.IsEnabled = newPlan.MinItemLevel is not null;
+        UseSocketsCheck.IsChecked = newPlan.UseSockets;
+        UseSocketsCheck.Content = $"홈 {newPlan.MinSockets}개 이상";
+        UseSocketsCheck.Visibility = newPlan.MinSockets is null ? Visibility.Collapsed : Visibility.Visible;
+        ExcludeCorruptedCheck.IsChecked = newPlan.ExcludeCorrupted;
+        ExcludeCorruptedCheck.Visibility = newPlan.ExcludeCorrupted ? Visibility.Visible : Visibility.Collapsed;
+        UseItemLevelCheck.Content = newPlan.MinItemLevel is { } level ? $"아이템 레벨 {level} 이상" : "아이템 레벨 이상";
 
         // 빌드 찾기에서 옵션만으로 찾을 때는 견줄 아이템이 없어서, 쓸 수 없는 칸을 감춘다.
         UseBaseTypeCheck.Visibility = item.RawText.Length > 0 || newPlan.BaseType is not null ? Visibility.Visible : Visibility.Collapsed;
-        UseItemLevelCheck.Visibility = item.RawText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UseItemLevelCheck.Visibility = item.RawText.Length > 0 || newPlan.MinItemLevel is not null ? Visibility.Visible : Visibility.Collapsed;
         UseWearLevelCheck.Visibility = newPlan.WearLevelText is null ? Visibility.Collapsed : Visibility.Visible;
         UseWearLevelCheck.IsChecked = newPlan.UseWearLevel;
         UseWearLevelCheck.Content = $"착용 {newPlan.WearLevelText}";
@@ -471,6 +509,8 @@ public partial class PriceWindow : Window
         plan.UseBaseType = UseBaseTypeCheck.IsChecked == true;
         plan.UseItemLevel = UseItemLevelCheck.IsChecked == true;
         plan.UseWearLevel = UseWearLevelCheck.IsChecked == true;
+        plan.UseSockets = UseSocketsCheck.IsChecked == true;
+        plan.ExcludeCorrupted = ExcludeCorruptedCheck.IsChecked == true;
         foreach (var (filter, check, min) in statControls)
         {
             filter.Enabled = check.IsChecked == true;
@@ -528,6 +568,7 @@ public partial class PriceWindow : Window
 
         if (plan.WearLevelText is { } wearLevel) parts.Add($"착용 {wearLevel}");
         if (item.ItemLevel is { } level) parts.Add($"아이템 레벨 {level}");
+        if (plan.MinSockets is { } sockets && item.Sockets is not null) parts.Add($"홈 {sockets}개(특출난)");
         if (item.Corrupted) parts.Add("타락");
         if (item.Unidentified) parts.Add("미확인");
         return string.Join(" · ", parts);

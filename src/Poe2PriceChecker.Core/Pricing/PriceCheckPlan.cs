@@ -1,5 +1,6 @@
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Trade;
+using Poe2PriceChecker.Core.Valuables;
 
 namespace Poe2PriceChecker.Core.Pricing;
 
@@ -55,6 +56,9 @@ public sealed class PriceCheckPlan
     /// <summary>베이스 유형으로 좁혀 검색할지. 끄면 같은 종류(예: 반지) 전체에서 찾는다.</summary>
     public bool UseBaseType { get; set; } = true;
 
+    /// <summary>검색할 아이템 레벨 최솟값. 모르면 null.</summary>
+    public int? MinItemLevel { get; init; }
+
     /// <summary>아이템 레벨 최솟값으로 좁힐지.</summary>
     public bool UseItemLevel { get; set; }
 
@@ -74,6 +78,21 @@ public sealed class PriceCheckPlan
 
     /// <summary>착용 레벨 범위로 좁힐지.</summary>
     public bool UseWearLevel { get; set; }
+
+    /// <summary>룬 홈의 최솟값. 원래보다 홈이 많은(특출난) 장비일 때만 있다.</summary>
+    public int? MinSockets { get; init; }
+
+    /// <summary>홈이 이만큼 있는 매물만 찾을지.</summary>
+    public bool UseSockets { get; set; }
+
+    /// <summary>타락한 매물을 뺄지. 타락하면 더 고칠 수 없어 재료로 쓰는 장비는 값이 크게 다르다.</summary>
+    public bool ExcludeCorrupted { get; set; }
+
+    /// <summary>한 판매자의 매물을 하나로 칠지.</summary>
+    public bool OnePerSeller { get; init; }
+
+    /// <summary>놓치기 쉬운 비싼 아이템 목록에 있으면 그 조건.</summary>
+    public ValuableMatch? Valuable { get; init; }
 
     public string Status { get; set; } = ListingStatus.Securable;
 

@@ -60,7 +60,7 @@ public static class TradeQueryBuilder
         }
 
         var miscFilters = new JsonObject();
-        if (plan.UseItemLevel && plan.Item.ItemLevel is { } itemLevel)
+        if (plan.UseItemLevel && plan.MinItemLevel is { } itemLevel)
         {
             miscFilters["ilvl"] = new JsonObject { ["min"] = itemLevel };
         }
@@ -70,7 +70,28 @@ public static class TradeQueryBuilder
             miscFilters["gem_level"] = new JsonObject { ["min"] = gemLevel };
         }
 
+        if (plan.ExcludeCorrupted)
+        {
+            miscFilters["corrupted"] = new JsonObject { ["option"] = "false" };
+        }
+
         var allFilters = new JsonObject();
+        if (plan.UseSockets && plan.MinSockets is { } sockets)
+        {
+            allFilters["equipment_filters"] = new JsonObject
+            {
+                ["filters"] = new JsonObject { ["rune_sockets"] = new JsonObject { ["min"] = sockets } },
+            };
+        }
+
+        if (plan.OnePerSeller)
+        {
+            allFilters["trade_filters"] = new JsonObject
+            {
+                ["filters"] = new JsonObject { ["collapse"] = new JsonObject { ["option"] = "true" } },
+            };
+        }
+
         if (typeFilters.Count > 0)
         {
             allFilters["type_filters"] = new JsonObject { ["filters"] = typeFilters };

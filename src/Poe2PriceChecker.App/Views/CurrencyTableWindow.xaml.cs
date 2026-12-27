@@ -36,6 +36,7 @@ public partial class CurrencyTableWindow : Window
         ["UncutGems"] = "미가공 젬",
         ["LineageSupportGems"] = "혈통 젬",
         ["Verisium"] = "베리시움",
+        ["Forgemarks"] = "제련 재료",
     };
 
     private static readonly Brush UpBrush = Freeze(new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80)));

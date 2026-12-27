@@ -28,6 +28,7 @@ public static class ItemClasses
         new("map.waystone", "Waystones", "경로석"),
         new("weapon.bow", "Bows", "활"),
         new("weapon.crossbow", "Crossbows", "쇠뇌"),
+        new("weapon.crossbow", "Crossbows", "석궁"),
         new("weapon.claw", "Claws", "클로"),
         new("weapon.dagger", "Daggers", "단검"),
         new("weapon.oneaxe", "One Hand Axes", "한손 도끼"),
@@ -60,6 +61,28 @@ public static class ItemClasses
     /// <summary>"Rings"나 "반지"를 "accessory.ring"으로 바꾼다. 모르는 종류면 null.</summary>
     public static string? TradeCategory(string? itemClass) =>
         itemClass is null ? null : CategoryByName.GetValueOrDefault(itemClass.Trim());
+
+    private static readonly HashSet<string> TwoHanded =
+    [
+        "weapon.bow", "weapon.crossbow", "weapon.staff", "weapon.warstaff", "weapon.talisman",
+        "weapon.twoaxe", "weapon.twomace", "weapon.twosword",
+    ];
+
+    /// <summary>
+    /// 이만큼 홈이 있으면 원래보다 많은(특출난) 장비다. 갑옷과 양손 무기는 3개, 나머지는 2개. 홈이 없는 종류면 null.
+    /// </summary>
+    public static int? ExtraSockets(string? category) => category switch
+    {
+        null or "armour.quiver" => null,
+        "armour.chest" => 3,
+        _ when TwoHanded.Contains(category) => 3,
+        _ when category.StartsWith("weapon.", StringComparison.Ordinal) || category.StartsWith("armour.", StringComparison.Ordinal) => 2,
+        _ => null,
+    };
+
+    /// <summary>아이템을 만들 때 바탕으로 쓰는 종류(장비, 플라스크, 주얼)인지. 이런 것은 아이템 레벨이 값을 정한다.</summary>
+    public static bool IsGear(string? category) =>
+        category is not null && (category.Split('.')[0] is "weapon" or "armour" or "accessory" or "flask" or "jewel");
 
     private static Dictionary<string, string> BuildLookup()
     {
