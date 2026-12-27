@@ -48,8 +48,17 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     private int? escapeHotkeyId;
     private int? enterHotkeyId;
 
-    /// <summary>지금 하는 시세 확인. 요청 제한이 풀리기를 기다리는 동안에는 새 시세 확인이 이것을 대신할 수 있다.</summary>
+    /// <summary>지금 하는 시세 확인.</summary>
     private RequestWait? checking;
+
+    /// <summary>지금 찾고 있는 아이템의 텍스트. 같은 아이템에 단축키를 또 눌렀는지 본다.</summary>
+    private string? checkingText;
+
+    /// <summary>아이템을 복사하는 중인지. 이때 또 누르면 키 입력이 섞이므로 무시한다.</summary>
+    private bool copying;
+
+    /// <summary>마지막으로 단축키를 눌렀을 때 앞에 있던 게임 창.</summary>
+    private IntPtr gameWindow;
 
     /// <summary>거래소가 인터넷 주소마다 세는 요청 횟수. 설정을 바꿔 다시 만들어도 이어서 센다.</summary>
     private readonly Dictionary<GameServer, RateLimiter> limiters = [];
@@ -505,28 +514,61 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
     }
 
+    /// <summary>
+    /// 시세 확인 단축키. 마우스 아래 아이템을 복사해 바로 거래소에서 찾는다.
+    /// 다른 아이템을 찾는 중이거나 그 결과가 떠 있어도 새 아이템으로 바꾼다.
+    /// </summary>
     public async Task OnHotkeyAsync()
     {
-        if (IsBusy || service is null)
+        if (copying || service is null)
         {
-            Log.Write(IsBusy ? "[단축키] 이전 조회가 아직 진행 중이라 무시" : "[단축키] 아직 준비되지 않아 무시(리그 설정 확인)");
+            Log.Write(copying ? "[단축키] 아이템을 복사하는 중이라 무시" : "[단축키] 아직 준비되지 않아 무시(리그 설정 확인)");
             return;
         }
 
-        if (settings.OnlyWhenGameFocused && !GameWindow.IsForeground())
+        // 시세 창을 눌러 쓴 뒤에는 게임 대신 시세 창이 앞에 있다. 그때도 다음 아이템을 바로 볼 수 있어야 한다.
+        var popupInFront = window is { IsActive: true } && GameWindow.IsGameWindow(gameWindow);
+        if (settings.OnlyWhenGameFocused && !popupInFront && !GameWindow.IsForeground())
         {
             Log.Write($"[단축키] 앞 창이 POE2가 아니라 무시: {GameWindow.Describe().Summary}");
             return;
         }
 
-        // 요청 제한이 풀리기를 기다리던 이전 시세 확인은 여기서 그만둔다.
-        running?.Cancel();
-        var mine = checking = new RequestWait();
+        var mine = new RequestWait();
+        var token = CancellationToken.None;
         try
         {
-            var gameHandle = NativeMethods.GetForegroundWindow();
-            var copy = await ItemCopier.CopyHoveredItemAsync(settings.AdvancedCopy);
-            var popup = ShowWindow(gameHandle);
+            CopyResult copy;
+            copying = true;
+            try
+            {
+                if (popupInFront && window is { } front)
+                {
+                    await ReturnToGameAsync(front);
+                }
+
+                gameWindow = NativeMethods.GetForegroundWindow();
+                copy = await ItemCopier.CopyHoveredItemAsync(settings.AdvancedCopy);
+            }
+            finally
+            {
+                copying = false;
+            }
+
+            // 거래소 응답을 기다리다 같은 아이템에 또 누른 것이면 하던 검색을 이어 간다. 다시 찾으면 횟수만 더 쓴다.
+            if (copy.Text is not null && copy.Text == checkingText && running is { IsCancellationRequested: false })
+            {
+                Log.Write("[단축키] 같은 아이템을 이미 찾는 중이라 이어서 기다림");
+                return;
+            }
+
+            running?.Cancel();
+            running = new CancellationTokenSource();
+            token = running.Token;
+            checking = mine;
+            checkingText = copy.Text;
+
+            var popup = ShowWindow(gameWindow);
             UnregisterEnter();
             if (copy.Text is not { } text)
             {
@@ -535,9 +577,6 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             }
 
             popup.ShowMessage("아이템을 읽는 중", "거래소 데이터를 준비하고 있습니다...");
-            running?.Cancel();
-            running = new CancellationTokenSource();
-            var token = running.Token;
 
             PriceCheckPlan plan;
             try
@@ -551,17 +590,17 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 popup.ShowMessage("시세를 볼 수 없는 아이템입니다", ex.Message);
                 return;
             }
-            catch (TradeApiException ex)
+            catch (TradeApiException ex) when (!token.IsCancellationRequested)
             {
                 popup.ShowMessage("거래소 데이터를 받지 못했습니다", ex.Message);
                 return;
             }
 
-            await ShowPlanAsync(popup, plan, token, mine);
+            await ShowPlanAsync(popup, plan, token, mine, alwaysSearch: true);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException || token.IsCancellationRequested)
         {
-            // 새 검색이 시작되어 이전 검색을 멈췄다.
+            // 새 검색이 시작되어 이전 검색을 멈췄다. 창은 이미 새 아이템을 보여 주고 있으므로 건드리지 않는다.
         }
         catch (Exception ex)
         {
@@ -573,12 +612,38 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
             if (checking == mine)
             {
                 checking = null;
+                checkingText = null;
             }
         }
     }
 
     /// <summary>
-    /// 시세 확인이 진행 중인지. 이미 보낸 검색은 끝나기를 기다리지만, 요청 제한 때문에 아직 보내지 않은 것은 새 시세 확인으로 바꿔도 된다.
+    /// 시세 창이 앞에 있을 때 게임을 다시 앞으로 가져온다. 복사 키는 앞에 있는 창으로 가기 때문이다.
+    /// 시세 창은 앞에서 물러나면 닫히지만, 이때는 다음 아이템을 보여 줄 것이라 열어 둔다.
+    /// </summary>
+    private async Task ReturnToGameAsync(PriceWindow popup)
+    {
+        popup.KeepOpen = true;
+        try
+        {
+            NativeMethods.SetForegroundWindow(gameWindow);
+            for (var attempt = 0; attempt < 12 && NativeMethods.GetForegroundWindow() != gameWindow; attempt++)
+            {
+                await Task.Delay(25);
+            }
+
+            // 게임이 마우스 아래 아이템을 다시 알아볼 시간을 준다.
+            await Task.Delay(60);
+        }
+        finally
+        {
+            popup.KeepOpen = false;
+        }
+    }
+
+    /// <summary>
+    /// 시세 확인이 진행 중인지. 빌드 찾기의 "시세 보기"는 이미 보낸 검색이 끝나기를 기다린다.
+    /// 요청 제한 때문에 아직 보내지 않은 것은 바꿔도 된다. 시세 확인 단축키는 언제나 바꾼다.
     /// </summary>
     private bool IsBusy => checking is { Until: null };
 
@@ -599,6 +664,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
 
         var mine = checking = new RequestWait();
+        checkingText = null;
         try
         {
             var popup = ShowWindow(IntPtr.Zero);
@@ -621,9 +687,9 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
                 return;
             }
 
-            await ShowPlanAsync(popup, plan, token, mine);
+            await ShowPlanAsync(popup, plan, token, mine, alwaysSearch: false);
         }
-        catch (TradeApiException ex)
+        catch (TradeApiException ex) when (checking == mine)
         {
             window?.ShowMessage("거래소 데이터를 받지 못했습니다", ex.Message);
         }
@@ -634,7 +700,10 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         catch (Exception ex)
         {
             Log.Write($"[시세 보기] 처리 중 오류: {ex}");
-            window?.ShowError($"알 수 없는 오류가 났습니다. 기록 폴더의 log.txt를 확인하세요. ({ex.Message})");
+            if (checking == mine)
+            {
+                window?.ShowError($"알 수 없는 오류가 났습니다. 기록 폴더의 log.txt를 확인하세요. ({ex.Message})");
+            }
         }
         finally
         {
@@ -870,18 +939,23 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
 
     private void UpdateValueState() => valuableWindow?.SetCollectState(valuing is not null, ValueStatus());
 
-    /// <summary>검색 계획을 시세 창에 보여 주고, 바로 찾을지 Enter를 기다릴지 정한다.</summary>
-    private async Task ShowPlanAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token, RequestWait wait)
+    /// <summary>
+    /// 검색 계획을 시세 창에 보여 주고 거래소에서 찾는다. 5분 안에 찾은 결과가 있으면 그것을 쓴다.
+    /// alwaysSearch가 false면 시세표 가격이 있을 때 그것만 보여 주고 Enter를 기다린다.
+    /// </summary>
+    private async Task ShowPlanAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token, RequestWait wait, bool alwaysSearch)
     {
         if (service is null)
         {
             return;
         }
 
+        token.ThrowIfCancellationRequested();
         lastPlan = plan;
         popup.ShowPlan(plan);
         var instant = await service.GetInstantAsync(plan, token);
-        var searchNow = PriceCheckService.ShouldSearchImmediately(plan, instant, settings.AutoSearchRareAndMagic);
+        token.ThrowIfCancellationRequested();
+        var searchNow = instant.Cached is null && (alwaysSearch || instant.Reference is null);
         Log.Write($"[즉시] 시세표 {(instant.Reference is null ? "없음" : "있음")}, 최근 결과 {(instant.Cached is null ? "없음" : "있음")}, 바로 검색 {(searchNow ? "예" : "아니오")}");
 
         if (instant.Cached is { } cached)
@@ -890,7 +964,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
         else if (searchNow)
         {
-            await RunAsync(popup, plan, token, useCache: true, wait);
+            await RunAsync(popup, plan, token, useCache: true, wait, instant);
         }
         else
         {
@@ -899,7 +973,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
     }
 
-    private async Task RunAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token, bool useCache, RequestWait wait)
+    private async Task RunAsync(PriceWindow popup, PriceCheckPlan plan, CancellationToken token, bool useCache, RequestWait wait, InstantPrice? instant = null)
     {
         if (service is null)
         {
@@ -907,7 +981,7 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
         }
 
         UnregisterEnter();
-        popup.ShowSearching(wait);
+        popup.ShowSearching(wait, instant);
         try
         {
             if (plan.Mode == PriceCheckMode.Search)
@@ -918,11 +992,14 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
 
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var result = await service.RunAsync(plan, token, useCache, wait);
+            token.ThrowIfCancellationRequested();
             Log.Write($"[검색] 완료 {watch.ElapsedMilliseconds}ms{(result.CachedAt is null ? "" : " (최근 결과 다시 씀)")}");
             popup.ShowResult(result);
         }
         catch (TradeApiException ex)
         {
+            // 다른 아이템으로 바꾸면서 연결이 끊긴 것이면 새 아이템을 보여 주는 창에 오류를 쓰지 않는다.
+            token.ThrowIfCancellationRequested();
             Log.Write($"거래소 오류: {ex.Message}");
             popup.ShowError(ex.Message);
         }
@@ -975,38 +1052,26 @@ internal sealed class PriceCheckController(HotkeyManager hotkeys, Action<Action<
     }
 
     /// <summary>
-    /// 게임 화면에서 인벤토리는 오른쪽, 창고는 왼쪽 패널에 뜬다. 패널 너비는 게임 화면 높이에 비례한다
-    /// (800x600에서 370px, Exiled Exchange 2와 같은 계산). 마우스가 인벤토리 위면 패널 왼쪽 가장자리에,
-    /// 창고 위면 오른쪽 가장자리에 붙인다. 그 밖이거나 설정이 "커서 옆"이면 마우스 옆에 띄운다.
+    /// 게임 화면에서는 인벤토리 왼쪽의 정해진 자리에 놓는다(PriceWindowLayout). 설정이 "마우스 옆"이거나
+    /// 게임이 아닌 곳(빌드 찾기)에서 열면 마우스 옆에 띄우고, 높이는 내용에 맞춘다.
     /// </summary>
     private void Place(PriceWindow popup, IntPtr gameHandle)
     {
-        const double PanelWidthPerHeight = 370.0 / 600.0;
         NativeMethods.GetCursorPos(out var cursor);
         var toDip = hotkeys.Source.CompositionTarget.TransformFromDevice;
-        var point = toDip.Transform(new Point(cursor.X, cursor.Y));
-        var width = popup.Width;
-        var height = double.IsNaN(popup.ActualHeight) || popup.ActualHeight < 100 ? 420 : popup.ActualHeight;
 
         if (settings.PopupPosition == PopupPosition.Inventory && TryGetGameArea(gameHandle, out var game))
         {
             var topLeft = toDip.Transform(new Point(game.Left, game.Top));
             var bottomRight = toDip.Transform(new Point(game.Right, game.Bottom));
-            var panel = (bottomRight.Y - topLeft.Y) * PanelWidthPerHeight;
-            double? left = point.X >= bottomRight.X - panel ? bottomRight.X - panel - width
-                : point.X <= topLeft.X + panel ? topLeft.X + panel
-                : null;
-
-            if (left is { } dockedLeft)
-            {
-                popup.Left = Math.Max(topLeft.X, dockedLeft);
-                popup.TopLimit = topLeft.Y;
-                popup.BottomLimit = bottomRight.Y;
-                popup.Top = Math.Max(topLeft.Y, Math.Min(point.Y - 60, bottomRight.Y - height));
-                return;
-            }
+            popup.PlaceFixed(PriceWindowLayout.BesideInventory(topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y));
+            return;
         }
 
+        popup.FitToContent();
+        var point = toDip.Transform(new Point(cursor.X, cursor.Y));
+        var width = popup.Width;
+        var height = double.IsNaN(popup.ActualHeight) || popup.ActualHeight < 100 ? 420 : popup.ActualHeight;
         var screen = Forms.Screen.FromPoint(new System.Drawing.Point(cursor.X, cursor.Y)).WorkingArea;
         var screenTopLeft = toDip.Transform(new Point(screen.Left, screen.Top));
         var screenBottomRight = toDip.Transform(new Point(screen.Right, screen.Bottom));

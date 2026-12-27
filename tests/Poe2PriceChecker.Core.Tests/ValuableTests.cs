@@ -134,7 +134,6 @@ public sealed class ValuableTests : IDisposable
         Assert.False(plan.UseItemLevel);
         var stat = Assert.Single(plan.Stats, stat => stat.Enabled);
         Assert.Equal(170, stat.Min);
-        Assert.True(PriceCheckService.ShouldSearchImmediately(plan, new InstantPrice(null, null, null), autoSearchRareAndMagic: false));
     }
 
     [Fact]

@@ -235,24 +235,6 @@ public sealed class PriceSpeedTests : IDisposable
     }
 
     [Fact]
-    public async Task RareAndMagicItemsWaitForEnterUnlessSettingIsOn()
-    {
-        using var api = new TradeApiClient(ServerInfo.Kakao, "test", TradeRoutes(korean: true), clock: clock);
-        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot, clock), clock: clock);
-        var rare = await service.PlanAsync(TestData.KoreanRareRing, new PriceCheckOptions("Standard"));
-        var unique = await service.PlanAsync(TestData.KoreanUniqueBelt, new PriceCheckOptions("Standard"));
-        var currency = await service.PlanAsync(TestData.KoreanCurrency, new PriceCheckOptions("Standard"));
-
-        var none = new InstantPrice(null, null, null);
-        Assert.False(PriceCheckService.ShouldSearchImmediately(rare, none, autoSearchRareAndMagic: false));
-        Assert.True(PriceCheckService.ShouldSearchImmediately(rare, none, autoSearchRareAndMagic: true));
-
-        // 시세표에 없으면 고유 아이템과 화폐는 바로 검색한다.
-        Assert.True(PriceCheckService.ShouldSearchImmediately(unique, await service.GetInstantAsync(unique), false));
-        Assert.True(PriceCheckService.ShouldSearchImmediately(currency, await service.GetInstantAsync(currency), false));
-    }
-
-    [Fact]
     public async Task InternationalUniqueAndCurrencyShowPriceTableWithoutSearching()
     {
         using var ninja = new NinjaPriceClient("test", cacheRoot, NinjaRoutes(), clock, periodicRefresh: false);
@@ -267,12 +249,10 @@ public sealed class PriceSpeedTests : IDisposable
         var uniqueInstant = await service.GetInstantAsync(unique);
         Assert.Equal(55, uniqueInstant.Reference!.Value);
         Assert.Equal("Divine Orb", uniqueInstant.ReferenceCurrencyName);
-        Assert.False(PriceCheckService.ShouldSearchImmediately(unique, uniqueInstant, false));
 
         var currency = await service.PlanAsync(TestData.EnglishCurrency, new PriceCheckOptions("Standard"));
         var currencyInstant = await service.GetInstantAsync(currency);
         Assert.Equal("Divine Orb", currencyInstant.ReferenceCurrencyName);
-        Assert.False(PriceCheckService.ShouldSearchImmediately(currency, currencyInstant, false));
 
         Assert.DoesNotContain(trade.Requests, request => request.Method == HttpMethod.Post);
     }
@@ -292,7 +272,6 @@ public sealed class PriceSpeedTests : IDisposable
         var instant = await service.GetInstantAsync(unique);
         Assert.Equal(55, instant.Reference!.Value);
         Assert.Equal("신성한 오브", instant.ReferenceCurrencyName);
-        Assert.False(PriceCheckService.ShouldSearchImmediately(unique, instant, false));
 
         var currency = await service.GetInstantAsync(await service.PlanAsync(TestData.KoreanCurrency, new PriceCheckOptions("Standard")));
         Assert.NotNull(currency.Reference);

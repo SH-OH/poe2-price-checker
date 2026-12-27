@@ -35,7 +35,6 @@ public partial class SettingsWindow : Window
         StatPercentBox.Text = settings.StatMinPercent.ToString(CultureInfo.InvariantCulture);
         ContactBox.Text = settings.Contact ?? string.Empty;
         OnlyGameCheck.IsChecked = settings.OnlyWhenGameFocused;
-        AutoSearchRareCheck.IsChecked = settings.AutoSearchRareAndMagic;
         AdvancedCopyCheck.IsChecked = settings.AdvancedCopy;
         CheckUpdatesCheck.IsChecked = settings.CheckForUpdates;
         Select(PositionCombo, settings.PopupPosition.ToString());
@@ -224,7 +223,6 @@ public partial class SettingsWindow : Window
         settings.StatMinPercent = percent;
         settings.Contact = string.IsNullOrWhiteSpace(ContactBox.Text) ? null : ContactBox.Text.Trim();
         settings.OnlyWhenGameFocused = OnlyGameCheck.IsChecked == true;
-        settings.AutoSearchRareAndMagic = AutoSearchRareCheck.IsChecked == true;
         settings.AdvancedCopy = AdvancedCopyCheck.IsChecked == true;
         settings.CheckForUpdates = CheckUpdatesCheck.IsChecked == true;
         settings.PopupPosition = Enum.TryParse<PopupPosition>((PositionCombo.SelectedItem as ComboBoxItem)?.Tag as string, out var position)

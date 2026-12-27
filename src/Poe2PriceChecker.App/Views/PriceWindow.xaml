@@ -103,9 +103,9 @@
                   PreviewMouseWheel="OnListMouseWheel">
           <ListView.View>
             <GridView>
-              <GridViewColumn Header="가격" Width="190" DisplayMemberBinding="{Binding Price}" />
-              <GridViewColumn Header="구매" Width="88" DisplayMemberBinding="{Binding Buy}" />
-              <GridViewColumn Header="올린 때" Width="80" DisplayMemberBinding="{Binding Age}" />
+              <GridViewColumn x:Name="PriceColumn" Header="가격" Width="190" DisplayMemberBinding="{Binding Price}" />
+              <GridViewColumn x:Name="BuyColumn" Header="구매" Width="88" DisplayMemberBinding="{Binding Buy}" />
+              <GridViewColumn x:Name="AgeColumn" Header="올린 때" Width="80" DisplayMemberBinding="{Binding Age}" />
             </GridView>
           </ListView.View>
         </ListView>

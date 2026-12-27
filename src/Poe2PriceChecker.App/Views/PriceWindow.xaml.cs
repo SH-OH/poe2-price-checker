@@ -43,7 +43,7 @@ public partial class PriceWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 var ownWindowActive = Application.Current.Windows.OfType<Window>().Any(other => other != this && other.IsActive);
-                if (IsVisible && !IsActive && !ownWindowActive)
+                if (!KeepOpen && IsVisible && !IsActive && !ownWindowActive)
                 {
                     Close();
                 }
@@ -52,6 +52,40 @@ public partial class PriceWindow : Window
         Closed += (_, _) => searchTimer.Stop();
         searchTimer.Tick += (_, _) => ShowProgress();
         SizeChanged += (_, _) => KeepInsideBottom();
+        ResultList.SizeChanged += (_, _) => FitPriceColumn();
+    }
+
+    private const double ContentWidth = 420;
+
+    /// <summary>true인 동안에는 창이 앞에서 물러나도 닫지 않는다. 다음 아이템을 이 창에 이어서 보여 줄 때 쓴다.</summary>
+    public bool KeepOpen { get; set; }
+
+    /// <summary>정해진 자리와 크기로 고정한다. 내용이 넘치면 안에서 스크롤한다.</summary>
+    public void PlaceFixed(PriceWindowLayout layout)
+    {
+        BottomLimit = double.PositiveInfinity;
+        TopLimit = double.NegativeInfinity;
+        SizeToContent = SizeToContent.Manual;
+        MaxHeight = double.PositiveInfinity;
+        Width = layout.Width;
+        Height = layout.Height;
+        Left = layout.Left;
+        Top = layout.Top;
+    }
+
+    /// <summary>높이를 내용에 맞춘다. 위치와 위아래 한계는 부르는 쪽에서 정한다.</summary>
+    public void FitToContent()
+    {
+        Width = ContentWidth;
+        Height = double.NaN;
+        SizeToContent = SizeToContent.Height;
+    }
+
+    /// <summary>매물 목록의 가격 열이 창 너비에 맞춰 남는 자리를 쓴다.</summary>
+    private void FitPriceColumn()
+    {
+        // 나머지는 목록 테두리와 줄 안쪽 여백이다.
+        PriceColumn.Width = Math.Max(120, ResultList.ActualWidth - BuyColumn.Width - AgeColumn.Width - 14);
     }
 
     /// <summary>창 아래쪽이 이 값(DIP)을 넘지 않게 위로 올린다. 위치를 정할 때 함께 정한다.</summary>
@@ -161,6 +195,9 @@ public partial class PriceWindow : Window
         ListingsPanel.Visibility = Visibility.Collapsed;
         ReferenceText.Visibility = Visibility.Collapsed;
         VerdictWarning.Visibility = Visibility.Collapsed;
+
+        // 희귀·마법 아이템은 어떤 옵션으로 찾는지에 따라 값이 크게 달라지므로 조건을 펼쳐 둔다.
+        FilterExpander.IsExpanded = item.Rarity is ItemRarity.Rare or ItemRarity.Magic && FilterExpander.Visibility == Visibility.Visible;
     }
 
     /// <summary>놓치기 쉬운 비싼 아이템이면 맨 위에 알린다.</summary>
@@ -190,42 +227,34 @@ public partial class PriceWindow : Window
         ValuablePanel.Visibility = Visibility.Visible;
     }
 
-    /// <summary>거래소에 묻기 전. 시세표 가격이 있으면 그걸 결론 자리에 보여 준다.</summary>
+    /// <summary>거래소에 묻기 전에 시세표 가격을 결론 자리에 보여 준다. 빌드 찾기의 "시세 보기"에서 쓴다.</summary>
     public void ShowReady(InstantPrice instant)
     {
-        if (plan is null)
+        if (plan is null || instant.Reference is not { } reference)
         {
             return;
         }
 
-        if (instant.Reference is { } reference)
-        {
-            SetVerdict(
-                "poe.ninja 시세 (해외 서버 평균)",
-                ReferencePrice(reference, instant.ReferenceCurrencyName),
-                $"{FormatAgo(reference.FetchedAt)} 받은 시세표입니다. 거래소 검색 횟수는 쓰지 않았습니다.",
-                (plan.Item.Rarity == ItemRarity.Unique ? "옵션 수치에 따라 실제 값은 꽤 다를 수 있습니다. " : string.Empty)
-                    + "지금 올라온 실제 매물 가격을 보려면 Enter를 누르세요.",
-                big: true);
-            return;
-        }
-
-        var isRareOrMagic = plan.Item.Rarity is ItemRarity.Rare or ItemRarity.Magic;
         SetVerdict(
-            "아직 검색 전",
-            "Enter를 누르면 시세를 찾습니다",
-            isRareOrMagic
-                ? "희귀·마법 아이템은 옵션에 따라 값이 크게 달라집니다. 아래 '검색 조건'에서 값어치가 있어 보이는 옵션만 남기고 찾으세요."
-                : null,
-            null,
-            big: false);
-        FilterExpander.IsExpanded = isRareOrMagic;
+            "poe.ninja 시세 (해외 서버 평균)",
+            ReferencePrice(reference, instant.ReferenceCurrencyName),
+            $"{FormatAgo(reference.FetchedAt)} 받은 시세표입니다. 거래소 검색 횟수는 쓰지 않았습니다.",
+            (plan.Item.Rarity == ItemRarity.Unique ? "옵션 수치에 따라 실제 값은 꽤 다를 수 있습니다. " : string.Empty)
+                + "지금 올라온 실제 매물 가격을 보려면 Enter를 누르세요.",
+            big: true);
     }
 
-    public void ShowSearching(RequestWait wait)
+    /// <summary>찾는 동안. 시세표 가격이 있으면 매물이 나오기 전에 참고로 먼저 보여 준다.</summary>
+    public void ShowSearching(RequestWait wait, InstantPrice? instant = null)
     {
+        if (instant?.Reference is { } reference)
+        {
+            ShowReference(reference, instant.ReferenceCurrencyName);
+        }
+
         waiting = wait;
         SearchButton.IsEnabled = false;
+        SearchButton.Content = "찾는 중…";
         searchStarted = DateTime.Now;
         SetVerdict(
             "검색 중",

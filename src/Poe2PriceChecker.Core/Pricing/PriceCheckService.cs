@@ -250,25 +250,6 @@ public sealed class PriceCheckService(
             : null;
     }
 
-    /// <summary>
-    /// 단축키를 누르자마자 거래소 검색을 시작할지. 시세표 가격이 있으면 그걸 먼저 보여 주고,
-    /// 희귀·마법 아이템은 설정에 따라 필터를 먼저 보여 준 뒤 Enter로 검색한다.
-    /// </summary>
-    public static bool ShouldSearchImmediately(PriceCheckPlan plan, InstantPrice instant, bool autoSearchRareAndMagic)
-    {
-        if (instant.Cached is not null || instant.Reference is not null)
-        {
-            return false;
-        }
-
-        var filterFirst = plan.Mode == PriceCheckMode.Search
-                          && plan.Item.Rarity is ItemRarity.Rare or ItemRarity.Magic
-                          && !plan.Item.Unidentified
-                          // 비싼 아이템 목록에 있으면 볼 옵션이 정해져 있어 고를 것이 없다.
-                          && plan.Valuable is null;
-        return !filterFirst || autoSearchRareAndMagic;
-    }
-
     /// <summary>같은 서버, 리그, 검색 조건이면 같은 키.</summary>
     public string CacheKey(PriceCheckPlan plan)
     {

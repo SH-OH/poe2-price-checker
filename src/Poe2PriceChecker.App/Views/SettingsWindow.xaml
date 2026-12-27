@@ -106,9 +106,6 @@
                 Content="POE2 창이 앞에 있을 때만 단축키 동작" />
 
       <StackPanel Grid.Row="7" Grid.ColumnSpan="2">
-        <CheckBox x:Name="AutoSearchRareCheck" Margin="0,4,0,4"
-                  Content="희귀·마법 아이템도 단축키를 누르면 바로 검색"
-                  ToolTip="끄면 검색 조건을 먼저 보여 주고, Enter나 '검색' 버튼을 누를 때 거래소에서 찾습니다." />
         <CheckBox x:Name="AdvancedCopyCheck" Margin="0,4,0,4"
                   Content="옵션 수치 범위(최소~최대) 보기 (고급 복사 Ctrl+Alt+C 사용)"
                   ToolTip="켜면 게임의 고급 복사로 읽어서, 검색 조건에 옵션마다 나올 수 있는 최소~최대 수치를 보여 줍니다. 복사가 잘 안 되면 끄세요." />
@@ -119,7 +116,7 @@
 
       <TextBlock Grid.Row="8" Text="시세 창 위치" VerticalAlignment="Center" Margin="0,4" />
       <ComboBox Grid.Row="8" Grid.Column="1" x:Name="PositionCombo" Margin="0,4">
-        <ComboBoxItem Content="인벤토리 왼쪽에 붙이기 (창고면 창고 오른쪽)" Tag="Inventory" />
+        <ComboBoxItem Content="인벤토리 왼쪽에 고정" Tag="Inventory" />
         <ComboBoxItem Content="마우스 옆" Tag="Cursor" />
       </ComboBox>
     </Grid>
@@ -127,10 +124,11 @@
     <TextBlock x:Name="MessageText" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{StaticResource Bad}" />
 
     <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="11.5">
-      사용법: 게임에서 아이템에 마우스를 올리고 시세 확인 단축키를 누르면 인벤토리 왼쪽에 시세 창이 뜹니다.
+      사용법: 게임에서 아이템에 마우스를 올리고 시세 확인 단축키를 누르면 바로 거래소에서 찾아 인벤토리 왼쪽에 보여 줍니다.
+      시세 창이 떠 있어도 다른 아이템에 단축키를 누르면 그 아이템으로 바뀝니다.
       단축키를 바꾸려면 칸을 누르고 원하는 키를 누르세요. F1~F12는 혼자, 글자·숫자 키는 Ctrl이나 Alt와 함께 쓸 수 있습니다.
       W, A, S, D(이동 키)는 쓸 수 없고, 게임은 F1(성능 표시)과 F8(스크린샷)을 기본으로 씁니다.
-      희귀·마법 아이템은 조건을 확인한 뒤 Enter로 검색하고, Esc나 창 밖 클릭으로 닫습니다.
+      희귀·마법 아이템은 '검색 조건'에서 필요 없는 옵션을 끄고 다시 찾을 수 있고, Esc나 창 밖 클릭으로 닫습니다.
       같은 조건의 검색 결과는 5분 동안 다시 씁니다.
       <LineBreak /><LineBreak />
       이 프로그램은 Grinding Gear Games, 카카오게임즈와 관련이 없는 비공식 도구입니다.

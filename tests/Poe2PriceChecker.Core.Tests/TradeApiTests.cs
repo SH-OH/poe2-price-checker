@@ -135,6 +135,34 @@ public sealed class TradeApiTests : IDisposable
         Assert.InRange(sent[^1] - sent[0], TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(12));
     }
 
+    /// <summary>찾는 중에 다른 아이템으로 바꾸면 앞의 검색은 바로 멈추지만, 이미 보냈으므로 횟수에는 든다.</summary>
+    [Fact]
+    public async Task CancellingASearchStopsAtOnceButStillCounts()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 27, 0, 0, 0, TimeSpan.Zero));
+        var limiter = TradeApiClient.CreateLimiter();
+        limiter.Update("search", new RateLimitSnapshot([new RateLimitRule(30, 300)], [0], 0), clock.GetUtcNow());
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", new SlowHandler(), limiter, clock);
+        var before = api.GetAllowance()!.Left;
+
+        using var cancel = new CancellationTokenSource();
+        var first = api.SearchAsync("Standard", new JsonObject(), cancel.Token, new RequestWait());
+        Assert.False(first.IsCompleted);
+        cancel.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.Equal(before - 1, api.GetAllowance()!.Left);
+    }
+
+    private sealed class SlowHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
+        }
+    }
+
     /// <summary>브라우저에서 함께 써서 막혔으면 풀린 뒤 한 번만 다시 보내고, 30분짜리면 바로 알린다.</summary>
     [Fact]
     public async Task RetriesOnceAfterAShortBlockButReportsALongOne()
