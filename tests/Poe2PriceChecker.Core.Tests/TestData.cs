@@ -27,6 +27,10 @@ internal static class TestData
         ("explicit.stat_3484657501", "# to Armour (Local)", "방어도 # (국지)"),
         ("explicit.stat_1030153674", "Recover #% of Mana on Kill", "처치 시 마나 #% 회복"),
         ("explicit.stat_1604736568", "Recover #% of Mana on Kill (Jewel)", "처치 시 마나 #% 회복 (주얼)"),
+        // 거래소가 이름은 똑같이, 아이템 종류마다 따로 등록해 둔 옵션. 차례대로 지팡이, 마법봉, 집중구용이다.
+        ("explicit.stat_2886964002", "#% more Spell Damage", "주문 피해 #% 증폭"),
+        ("explicit.stat_586295982", "#% more Spell Damage", "주문 피해 #% 증폭"),
+        ("explicit.stat_3217704906", "#% more Spell Damage", "주문 피해 #% 증폭"),
         ("pseudo.pseudo_total_life", "+# total maximum Life", "최대 생명력 총 +#"),
     ];
 

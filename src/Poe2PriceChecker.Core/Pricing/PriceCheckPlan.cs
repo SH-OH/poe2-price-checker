@@ -1,4 +1,5 @@
 using Poe2PriceChecker.Core.Parsing;
+using Poe2PriceChecker.Core.Search;
 using Poe2PriceChecker.Core.Trade;
 using Poe2PriceChecker.Core.Valuables;
 
@@ -18,8 +19,8 @@ public sealed class StatFilter
 {
     public required StatMatch Match { get; init; }
 
-    /// <summary>비어 있지 않으면 Match의 옵션이나 이 옵션들 가운데 하나만 붙어 있어도 된다. 거래소 옵션 번호다.</summary>
-    public IReadOnlyList<string> Others { get; init; } = [];
+    /// <summary>비어 있지 않으면 Match의 옵션이나 이 옵션들 가운데 하나만 붙어 있어도 된다.</summary>
+    public IReadOnlyList<StatDefinition> Others { get; init; } = [];
 
     public bool Enabled { get; set; }
     public double? Min { get; set; }
@@ -118,6 +119,25 @@ public sealed class PriceCheckPlan
     public string Status { get; set; } = ListingStatus.Securable;
 
     public List<StatFilter> Stats { get; init; } = [];
+
+    /// <summary>켠 옵션을 검색 묶음으로 바꾼다. 거래소 검색 창으로 옮길 때도 같은 것을 써서 두 창이 같은 매물을 보여 준다.</summary>
+    public IReadOnlyList<StatGroup> StatGroups()
+    {
+        var groups = new List<StatGroup>();
+        var enabled = Stats.Where(stat => stat.Enabled).ToList();
+        var single = enabled.Where(stat => stat.Others.Count == 0).Select(stat => new StatCondition(stat.Match.Stat, stat.Min)).ToList();
+        if (single.Count > 0)
+        {
+            groups.Add(SearchesWithOneMissing
+                ? new StatGroup(StatGroupKind.Count, single, single.Count - 1)
+                : new StatGroup(StatGroupKind.And, single));
+        }
+
+        // 여러 옵션 가운데 하나만 있으면 되는 조건은 저마다 한 묶음이 된다.
+        groups.AddRange(enabled.Where(stat => stat.Others.Count > 0)
+            .Select(stat => new StatGroup(StatGroupKind.Count, [.. stat.Others.Prepend(stat.Match.Stat).Select(one => new StatCondition(one, stat.Min))], 1)));
+        return groups;
+    }
 
     /// <summary>옵션 중 거래소 옵션과 맞추지 못한 줄. 화면에 참고로 보여 준다.</summary>
     public List<ItemModLine> UnmatchedMods { get; init; } = [];

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Poe2PriceChecker.Core.Parsing;
+using Poe2PriceChecker.Core.Search;
 
 namespace Poe2PriceChecker.Core.Pricing;
 
@@ -24,36 +25,8 @@ public static class TradeQueryBuilder
             query["type"] = plan.BaseType;
         }
 
-        var filters = new JsonArray();
-        var group = new JsonObject
-        {
-            ["type"] = "and",
-            ["filters"] = filters,
-        };
-        var groups = new JsonArray(group);
-        foreach (var stat in plan.Stats.Where(stat => stat.Enabled))
-        {
-            if (stat.Others.Count == 0)
-            {
-                filters.Add(StatFilterNode(stat.Match.Stat.Id, stat.Min));
-                continue;
-            }
-
-            groups.Add(new JsonObject
-            {
-                ["type"] = "count",
-                ["value"] = new JsonObject { ["min"] = 1 },
-                ["filters"] = new JsonArray([.. stat.Others.Prepend(stat.Match.Stat.Id).Select(id => StatFilterNode(id, stat.Min))]),
-            });
-        }
-
-        if (plan.SearchesWithOneMissing)
-        {
-            group["type"] = "count";
-            group["value"] = new JsonObject { ["min"] = filters.Count - 1 };
-        }
-
-        query["stats"] = groups;
+        var groups = plan.StatGroups().SelectMany(StatQuery.ToJson).ToArray<JsonNode?>();
+        query["stats"] = groups.Length > 0 ? new JsonArray(groups) : new JsonArray(new JsonObject { ["type"] = "and", ["filters"] = new JsonArray() });
 
         var typeFilters = new JsonObject();
         if (plan.RarityOption is not null)
@@ -135,21 +108,6 @@ public static class TradeQueryBuilder
             ["query"] = query,
             ["sort"] = new JsonObject { ["price"] = "asc" },
         };
-    }
-
-    private static JsonObject StatFilterNode(string id, double? min)
-    {
-        var filter = new JsonObject
-        {
-            ["id"] = id,
-            ["disabled"] = false,
-        };
-        if (min is { } value)
-        {
-            filter["value"] = new JsonObject { ["min"] = value };
-        }
-
-        return filter;
     }
 
     public static JsonObject BuildExchange(PriceCheckPlan plan)

@@ -136,7 +136,7 @@ public sealed record ValuableCatalog(
 
         if ((candidate.MinItemLevel is { } level && !(item.ItemLevel >= level))
             || (candidate.Unique is { } unique && unique.NameFor(item.Language) != item.Name)
-            || (candidate.Stat is { } stat && !stats.Any(filter => filter.Match.Stat.Id == stat.Id && filter.Match.SearchValue >= stat.Min)))
+            || (candidate.Stat is { } stat && !stats.Any(filter => filter.Match.Stat.Is(stat.Id) && filter.Match.SearchValue >= stat.Min)))
         {
             return null;
         }

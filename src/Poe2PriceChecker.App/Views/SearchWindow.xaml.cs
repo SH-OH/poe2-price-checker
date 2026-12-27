@@ -188,7 +188,7 @@ public partial class SearchWindow : Window
         SearchFields.Write(MaxLevelBox, query.MaxLevel);
         QuantityBox.Clear();
         StatGroups.Fill(query.StatGroups, id => names.FindStat(id)
-            ?? plan.Stats.First(stat => stat.Match.Stat.Id == id || stat.Others.Contains(id)).Match.Stat with { Id = id });
+            ?? plan.Stats.SelectMany(stat => stat.Others.Prepend(stat.Match.Stat)).First(stat => stat.Is(id)));
         FilterPanel.Fill(query.Filters);
         UpdateConditions();
         _ = SearchAsync(reuse: true, earlier);

@@ -124,7 +124,7 @@ public static class PriceCheckPlanner
         {
             if (wanted is not null)
             {
-                stat.Enabled = stat.Match.Stat.Id == wanted.Id;
+                stat.Enabled = stat.Match.Stat.Is(wanted.Id);
                 if (stat.Enabled)
                 {
                     stat.Min = wanted.Min;
@@ -175,7 +175,7 @@ public static class PriceCheckPlanner
             [
                 new StatFilter
                 {
-                    Match = new StatMatch(new ItemModLine(stat.Text, ModKind.Explicit), new StatDefinition(stat.Id, stat.Id.Split('.')[0], stat.Text), []),
+                    Match = new StatMatch(new ItemModLine(stat.Text, ModKind.Explicit), Definition(stat.Id, stat.Text, catalog), []),
                     Enabled = true,
                     Min = stat.Min,
                 },
@@ -197,7 +197,7 @@ public static class PriceCheckPlanner
             {
                 var plan = Create(new ParsedItem { Language = language, RawText = string.Empty, Rarity = ItemRarity.Unique, Name = unique.Name, TypeLine = unique.Type }, catalog, strings, options);
                 // 같은 고유 아이템이라도 이 옵션이 붙은 것만 쓸모 있을 때가 있다(저주 스킬 레벨이 붙은 최정점 등).
-                plan.Stats.AddRange(FiltersFor(price));
+                plan.Stats.AddRange(FiltersFor(price, catalog));
                 return plan;
             }
 
@@ -225,18 +225,26 @@ public static class PriceCheckPlanner
             MinWearLevel = price.MinLevel,
             MaxWearLevel = maxLevel,
             UseWearLevel = (price.MinLevel ?? maxLevel) is not null,
-            Stats = FiltersFor(price),
+            Stats = FiltersFor(price, catalog),
         };
     }
 
-    private static List<StatFilter> FiltersFor(BuildPrice price) =>
-        (price.Stats ?? []).Select(stat => new StatFilter
+    private static List<StatFilter> FiltersFor(BuildPrice price, TradeCatalog catalog) =>
+        (price.Stats ?? []).Select(stat =>
         {
-            Match = new StatMatch(new ItemModLine(stat.Text, ModKind.Explicit), new StatDefinition(stat.Ids[0], stat.Ids[0].Split('.')[0], stat.Text), []),
-            Others = stat.Ids.Skip(1).ToList(),
-            Enabled = !stat.Off,
-            Min = stat.Min,
+            // 이름이 같은 옵션은 하나로 합쳐져 있으므로 id가 여럿이어도 옵션은 하나일 수 있다.
+            var wanted = stat.Ids.Select(id => Definition(id, stat.Text, catalog)).DistinctBy(one => one.Id).ToList();
+            return new StatFilter
+            {
+                Match = new StatMatch(new ItemModLine(stat.Text, ModKind.Explicit), wanted[0], []),
+                Others = wanted[1..],
+                Enabled = !stat.Off,
+                Min = stat.Min,
+            };
         }).ToList();
+
+    private static StatDefinition Definition(string id, string text, TradeCatalog catalog) =>
+        catalog.FindStat(id) ?? new StatDefinition(id, id.Split('.')[0], text);
 
     private static bool IsExchangeCandidate(ParsedItem item) =>
         item.Rarity is ItemRarity.Currency or ItemRarity.Normal or ItemRarity.Unknown or ItemRarity.DivinationCard;

@@ -25,7 +25,7 @@ public static class PlanSearch
             Rarity = target.HasRarity ? plan.RarityOption : null,
             Corrupted = plan.ExcludeCorrupted && target.CanBeCorrupted ? false : null,
             MinLevel = target.IsGem ? plan.Item.GemLevel : plan.UseItemLevel ? plan.MinItemLevel : null,
-            StatGroups = target.HasMods ? GroupsOf(plan) : [],
+            StatGroups = target.HasMods ? plan.StatGroups() : [],
             Filters = [.. FiltersOf(plan).Where(value => value.Filter.Applies(target.Category))],
         };
     }
@@ -59,24 +59,6 @@ public static class PlanSearch
         return SearchTarget.Anything;
 
         SearchTarget? Known(SearchTargetKind kind, string value) => index.FindTarget(kind, value);
-    }
-
-    private static List<StatGroup> GroupsOf(PriceCheckPlan plan)
-    {
-        var groups = new List<StatGroup>();
-        var enabled = plan.Stats.Where(stat => stat.Enabled).ToList();
-        var single = enabled.Where(stat => stat.Others.Count == 0).Select(stat => new StatCondition(stat.Match.Stat.Id, stat.Min)).ToList();
-        if (single.Count > 0)
-        {
-            groups.Add(plan.SearchesWithOneMissing
-                ? new StatGroup(StatGroupKind.Count, single, single.Count - 1)
-                : new StatGroup(StatGroupKind.And, single));
-        }
-
-        // 여러 옵션 가운데 하나만 있으면 되는 조건은 저마다 한 묶음이 된다.
-        groups.AddRange(enabled.Where(stat => stat.Others.Count > 0)
-            .Select(stat => new StatGroup(StatGroupKind.Count, [.. stat.Others.Prepend(stat.Match.Stat.Id).Select(id => new StatCondition(id, stat.Min))], 1)));
-        return groups;
     }
 
     private static IEnumerable<TradeFilterValue> FiltersOf(PriceCheckPlan plan)
