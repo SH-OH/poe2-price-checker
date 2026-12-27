@@ -70,6 +70,7 @@
     <BooleanToVisibilityConverter x:Key="Visible" />
   </Window.Resources>
 
+  <Grid>
   <DockPanel>
     <!-- 머리 -->
     <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,8" MouseLeftButtonDown="OnHeaderMouseDown">
@@ -224,6 +225,8 @@
     <!-- 결과 머리 -->
     <DockPanel x:Name="ResultHeader" DockPanel.Dock="Top" Margin="14,0,14,6" Visibility="Collapsed">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="PickButton" Content="구매 추천" Style="{StaticResource PrimaryButton}" Margin="6,0,0,0" Click="OnPickClick"
+                ToolTip="검색 결과 앞쪽 50개의 즉시 구입 매물을 가격과 옵션으로 견줘 살 만한 것을 1~3위로 보여 줍니다. 거래소 검색 횟수는 쓰지 않습니다." />
         <Button x:Name="OpenSearchPageButton" Content="웹 거래소에서 사기" Margin="6,0,0,0" Click="OnOpenSearchPageClick"
                 ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 즉시 구입은 거래소에 로그인한 뒤 매물의 구입 버튼을 누르면 판매자 은신처로 이동합니다." />
         <Button x:Name="OpenExchangePageButton" Content="웹 화폐 거래소" Margin="6,0,0,0" Click="OnOpenExchangePageClick"
@@ -292,4 +295,8 @@
                  TextWrapping="Wrap" Margin="40" TextAlignment="Center" LineHeight="21" />
     </Grid>
   </DockPanel>
+
+  <!-- 결과 위에 겹쳐 뜨는 구매 추천 -->
+  <views:BuyPickPanel x:Name="PickPanel" Visibility="Collapsed" />
+  </Grid>
 </Window>

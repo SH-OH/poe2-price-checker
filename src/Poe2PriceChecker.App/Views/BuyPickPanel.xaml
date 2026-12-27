@@ -1,0 +1,74 @@
+<UserControl x:Class="Poe2PriceChecker.App.Views.BuyPickPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <UserControl.Resources>
+    <BooleanToVisibilityConverter x:Key="Visible" />
+  </UserControl.Resources>
+  <Grid>
+    <!-- 뒤의 목록을 어둡게 한다. 빈 곳을 누르면 닫는다. -->
+    <Border Background="#C80C0A09" MouseLeftButtonDown="OnBackdropMouseDown" />
+    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Bronze}" BorderThickness="1" CornerRadius="10" MaxWidth="660" Margin="24,28" VerticalAlignment="Center">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="16,12,12,8">
+          <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource IconButton}" Click="OnCloseClick" ToolTip="닫기 (Esc)" VerticalAlignment="Top" AutomationProperties.Name="구매 추천 닫기" />
+          <StackPanel>
+            <TextBlock Text="구매 추천" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
+            <TextBlock x:Name="SummaryText" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0" />
+            <TextBlock x:Name="WarningText" FontSize="11.5" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,3,0,0" Visibility="Collapsed" />
+          </StackPanel>
+        </DockPanel>
+
+        <DockPanel x:Name="Footer" DockPanel.Dock="Bottom" Margin="16,4,16,12">
+          <Button x:Name="WebButton" DockPanel.Dock="Right" Content="웹 거래소에서 사기" Style="{StaticResource PrimaryButton}" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnWebClick"
+                  ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 로그인한 뒤 판매자 이름과 가격이 같은 매물의 구입 버튼을 누르세요." />
+          <TextBlock Text="받은 매물끼리만 견준 추천입니다. 내 빌드에 맞는지는 옵션을 직접 확인하세요." FontSize="11" Foreground="{StaticResource Faint}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        </DockPanel>
+
+        <Grid>
+          <TextBlock x:Name="MessageText" Foreground="{StaticResource Muted}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="21" Margin="40,26,40,34" />
+          <ScrollViewer x:Name="PickScroll" VerticalScrollBarVisibility="Auto" Padding="16,0,12,0">
+            <ItemsControl x:Name="PickList" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Background="{StaticResource PanelRaised}" BorderBrush="{Binding Edge}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,4,8">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Left" Text="{Binding Rank}" FontSize="17" FontWeight="Bold" Foreground="{Binding RankBrush}" Width="42" />
+                      <StackPanel DockPanel.Dock="Right" MaxWidth="180" Margin="12,0,0,0">
+                        <TextBlock Text="{Binding Row.Price}" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Gold}" TextAlignment="Right" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Converted}" FontSize="11.5" Foreground="{StaticResource Muted}" TextAlignment="Right"
+                                   Visibility="{Binding HasConverted, Converter={StaticResource Visible}}" />
+                        <TextBlock Text="{Binding Row.Method}" FontSize="12" Foreground="{Binding Row.MethodBrush}" TextAlignment="Right" TextWrapping="Wrap" Margin="0,3,0,0" />
+                        <Button Content="목록에서 보기" Tag="{Binding}" Click="OnShowClick" HorizontalAlignment="Right" Margin="0,6,0,0" Padding="9,3" FontSize="12"
+                                ToolTip="이 창을 닫고 검색 결과에서 이 매물을 보여 줍니다." />
+                      </StackPanel>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Row.Name}" Foreground="{Binding Row.NameBrush}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Row.Info}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,1,0,0"
+                                   Visibility="{Binding Row.HasInfo, Converter={StaticResource Visible}}" />
+                        <TextBlock Text="{Binding Reason}" FontSize="12.5" Foreground="{StaticResource Good}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                        <TextBlock Text="{Binding Row.Properties}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Visibility="{Binding Row.HasProperties, Converter={StaticResource Visible}}" />
+                        <ItemsControl ItemsSource="{Binding Mods}" Focusable="False" Margin="0,4,0,0">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{Binding Brush}">
+                                <Run Text="{Binding Text, Mode=OneWay}" /><Run Text="{Binding Tier, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" />
+                              </TextBlock>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding Caution}" FontSize="11.5" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Visibility="{Binding HasCaution, Converter={StaticResource Visible}}" />
+                        <TextBlock Text="{Binding Where}" FontSize="11.5" Foreground="{StaticResource Faint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </DockPanel>
+    </Border>
+  </Grid>
+</UserControl>
