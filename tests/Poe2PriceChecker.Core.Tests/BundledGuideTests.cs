@@ -11,7 +11,7 @@ public sealed class BundledGuideTests
         var catalog = BuildCatalogClient.Bundled();
         Assert.True(catalog.Revision >= BuildCatalog.FirstRevision);
 
-        Assert.Equal(["ice-shot-deadeye", "minion-infernalist", "spear-tactician", "minion-spirit-walker", "raging-spirit-infernalist"], catalog.CurrentBuilds.Select(build => build.Id));
+        Assert.Equal(["ice-shot-deadeye", "minion-infernalist", "spear-tactician", "minion-spirit-walker", "raging-spirit-infernalist", "doedre-blood-mage"], catalog.CurrentBuilds.Select(build => build.Id));
         Assert.All(catalog.Builds, build =>
         {
             Assert.Equal(100, build.Stages[^1].To);
@@ -146,6 +146,7 @@ public sealed class BundledGuideTests
     [InlineData("minion-infernalist", new[] { 1, 16, 33, 45, 54, 61, 65, 74, 81, 87 })]
     [InlineData("minion-spirit-walker", new[] { 1, 16, 22, 33, 45, 54, 65, 81, 92, 95 })]
     [InlineData("raging-spirit-infernalist", new[] { 1, 14, 29, 40, 51, 62, 70, 79, 90 })]
+    [InlineData("doedre-blood-mage", new[] { 1, 14, 29, 40, 51, 65, 75, 84, 91, 96 })]
     public void GuidesFollowTheLevelTabsOfTheirSource(string id, int[] levels)
     {
         var build = BuildCatalogClient.Bundled().Builds.Single(build => build.Id == id);
@@ -171,6 +172,13 @@ public sealed class BundledGuideTests
             foreach (var stage in build.Stages)
             {
                 var taken = new HashSet<int> { tree.StartOf(build.Ascendancy)!.Value };
+                var free = build.AscendancySteps.SelectMany(step => step.Free ?? []).ToList();
+                foreach (var node in free)
+                {
+                    Assert.Contains(links[node], taken.Contains);
+                    Assert.True(taken.Add(node));
+                }
+
                 foreach (var step in build.AscendancySteps.Where(step => step.StateIn(stage) is AscendancyState.Done or AscendancyState.Now))
                 {
                     Assert.All(step.Nodes!, node =>
@@ -180,7 +188,7 @@ public sealed class BundledGuideTests
                     });
                 }
 
-                Assert.InRange(taken.Count - 1, 0, 8);
+                Assert.InRange(taken.Count - 1 - free.Count, 0, 8);
             }
 
             Assert.All(build.AscendancySteps, step =>
@@ -304,7 +312,7 @@ public sealed class BundledGuideTests
     {
         var catalog = BuildCatalogClient.Bundled();
         // 메타 젬 안에 넣는 스킬 젬이라 보조 젬 레벨이 없다.
-        string[] skillGems = ["원소 약화", "살아있는 폭탄", "시체 폭발", "신성 모독", "전기불꽃", "절망", "전염", "얼음 화살"];
+        string[] skillGems = ["원소 약화", "살아있는 폭탄", "시체 폭발", "신성 모독", "전기불꽃", "절망", "전염", "얼음 화살", "시간의 사슬"];
 
         var used = catalog.Builds.SelectMany(build => build.Stages).SelectMany(stage => stage.Skills).SelectMany(skill => skill.Supports).Distinct().ToList();
         Assert.Equal(skillGems.Order(StringComparer.Ordinal), used.Where(name => catalog.SupportLevelOf(name) is null).Order(StringComparer.Ordinal));

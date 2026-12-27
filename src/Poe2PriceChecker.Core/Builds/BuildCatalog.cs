@@ -132,9 +132,10 @@ public enum AscendancyState
 /// <summary>
 /// 전직 패시브. Trial은 몇 번째 전직 시험 뒤에 찍는지(1부터), From은 찍는 레벨, Until은 되돌리는 레벨(되돌릴 때만)이다.
 /// Nodes는 전직 트리(data/ascendancy-tree.json)에서 찍을 칸을 순서대로 적은 것이다.
+/// Free는 전직하는 순간 포인트 없이 저절로 켜지는 칸이다(블러드 메이지의 혈액술).
 /// </summary>
 public sealed record BuildAscendancyStep(
-    string Ko, string En, int Trial, string Why, int From = 1, int? Until = null, IReadOnlyList<int>? Nodes = null)
+    string Ko, string En, int Trial, string Why, int From = 1, int? Until = null, IReadOnlyList<int>? Nodes = null, IReadOnlyList<int>? Free = null)
 {
     /// <summary>"첫 번째 전직"처럼 화면에 적는 이름.</summary>
     public string TrialName => Trial switch { 1 => "첫", 2 => "두", 3 => "세", _ => "네" } + " 번째 전직";
