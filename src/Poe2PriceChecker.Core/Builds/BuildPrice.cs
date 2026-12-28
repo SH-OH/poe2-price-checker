@@ -2,9 +2,10 @@ namespace Poe2PriceChecker.Core.Builds;
 
 /// <summary>
 /// 시세를 찾을 때 볼 옵션. Ids는 거래소 옵션 번호이고, 여럿이면 그중 하나만 붙어 있어도 된다.
+/// Max는 숫자가 작을수록 좋은 옵션(필요한 적의 수 감소 등)에 쓰고, 무엇을 찾는지는 Text에 적는다.
 /// Off면 검색 조건에 보여 주기만 하고 처음에는 꺼 둔다.
 /// </summary>
-public sealed record BuildPriceStat(string Text, IReadOnlyList<string> Ids, double? Min = null, bool Off = false);
+public sealed record BuildPriceStat(string Text, IReadOnlyList<string> Ids, double? Min = null, bool Off = false, double? Max = null);
 
 /// <summary>
 /// "시세 보기"에서 찾을 것 하나. Item이 있으면 그 이름(고유 아이템, 룬, 베이스 유형)으로,

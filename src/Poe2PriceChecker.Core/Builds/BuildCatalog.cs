@@ -162,6 +162,9 @@ public sealed record BuildTerm(string Term, string Meaning);
 
 public sealed record BuildGuide(string Title, string Site, string Language, DateOnly Updated, string Url, string Levels, string? Author = null);
 
+/// <summary>
+/// 빌드 가이드 하나. Patch와 CheckedOn은 목록 전체보다 나중에 확인한 빌드에만 적고, 없으면 목록의 값을 쓴다.
+/// </summary>
 public sealed record Build(
     string Id,
     string Name,
@@ -179,7 +182,9 @@ public sealed record Build(
     IReadOnlyList<BuildGuide> Guides,
     string? SourceNote = null,
     JsonElement? Planner = null,
-    BuildLeveling? Leveling = null)
+    BuildLeveling? Leveling = null,
+    string? Patch = null,
+    DateOnly? CheckedOn = null)
 {
     /// <summary>이 구간에서 쓰는 전직과 찍을 순서. 레벨을 올리는 동안 다른 전직을 쓰는 빌드는 구간마다 다르다.</summary>
     public (string Name, IReadOnlyList<BuildAscendancyStep> Steps) AscendancyIn(BuildStage stage) =>
