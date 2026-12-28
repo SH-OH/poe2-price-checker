@@ -55,16 +55,19 @@ public sealed record TradeFilterValue(TradeFilter Filter)
         get
         {
             var option = Option is null ? null : Filter.Options.FirstOrDefault(entry => entry.Id == Option)?.Label ?? Option;
-            var range = (Min, Max) switch
-            {
-                ({ } min, { } max) => $"{Number(min)}~{Number(max)}",
-                ({ } min, null) => $"{Number(min)} 이상",
-                (null, { } max) => $"{Number(max)} 이하",
-                _ => null,
-            };
+            var range = RangeText(Min, Max);
             return string.Join(" ", new[] { Filter.Label, Text?.Trim(), range, option is null || range is null ? option : $"({option})" }.Where(part => !string.IsNullOrEmpty(part)));
         }
     }
+
+    /// <summary>예: "80~100", "80 이상". 둘 다 없으면 null.</summary>
+    internal static string? RangeText(double? min, double? max) => (min, max) switch
+    {
+        ({ } low, { } high) => $"{Number(low)}~{Number(high)}",
+        ({ } low, null) => $"{Number(low)} 이상",
+        (null, { } high) => $"{Number(high)} 이하",
+        _ => null,
+    };
 
     internal JsonObject ToJson()
     {

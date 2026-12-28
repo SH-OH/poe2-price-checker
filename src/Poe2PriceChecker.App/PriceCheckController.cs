@@ -25,6 +25,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
     private CurrencyTableWindow? tableWindow;
     private SearchWindow? searchWindow;
     private ItemSearchService? search;
+    private readonly SearchHistory searchHistory = new(AppPaths.SearchHistoryFile, Log.Write);
     private ValuableWindow? valuableWindow;
     private ValuableCatalogClient? valuables;
     private ValuablePriceBook? valuableBook;
@@ -239,7 +240,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         await OpenSearchAsync();
     }
 
-    /// <summary>거래소 검색 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
+    /// <summary>거래소 검색 창을 연다. 닫았던 창이면 보던 검색 그대로 다시 보여 주고, 이미 열려 있으면 앞으로 가져온다.</summary>
     /// <param name="plan">시세 창에서 보던 것. 있으면 그 아이템과 조건으로 바꿔 매물을 보여 준다.</param>
     public async Task OpenSearchAsync(PriceCheckPlan? plan = null)
     {
@@ -255,28 +256,42 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
 
         // 시세 창이 5분 안에 같은 조건으로 찾았으면 그 답을 이어받아 거래소 검색 횟수를 아낀다.
         var earlier = plan is not null && plan.League == settings.ToOptions().League ? service?.FindEarlierSearch(plan) : null;
-        if (searchWindow is not null)
+        if (searchWindow is null)
         {
-            searchWindow.Activate();
-            if (plan is not null)
-            {
-                searchWindow.ShowPlan(plan, earlier);
-            }
-
-            return;
+            // 닫아도 숨기기만 하므로 프로그램을 끌 때까지 이 창 하나를 계속 쓴다.
+            searchWindow = new SearchWindow();
+            searchWindow.Searched += OnSearched;
+            searchWindow.Closed += (_, _) => searchWindow = null;
+            WindowMemory.Attach(searchWindow, "Search", settings, updateSettings);
+        }
+        else if (!searchWindow.IsVisible)
+        {
+            WindowMemory.BringOnScreen(searchWindow);
         }
 
-        searchWindow = new SearchWindow();
+        var target = searchWindow;
+        var opening = !target.IsVisible;
+        if (opening)
+        {
+            target.Show();
+        }
+
+        target.Activate();
         if (plan is not null)
         {
-            searchWindow.ShowPlan(plan, earlier);
+            target.ShowPlan(plan, earlier);
         }
 
-        searchWindow.Closed += (_, _) => searchWindow = null;
-        WindowMemory.Attach(searchWindow, "Search", settings, updateSettings);
-        searchWindow.Show();
-        searchWindow.Activate();
-        await UseSearchAsync(searchWindow);
+        if (opening)
+        {
+            await UseSearchAsync(target);
+        }
+    }
+
+    private void OnSearched(ItemSearchQuery query)
+    {
+        searchHistory.Add(new RecentSearch(settings.Server, DateTimeOffset.UtcNow, query));
+        searchWindow?.UseRecent(searchHistory.For(settings.Server));
     }
 
     /// <summary>검색 창이 지금 고른 서버와 리그를 쓰게 한다.</summary>
@@ -295,6 +310,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             ninja.Use(league);
         }
 
+        target.UseRecent(searchHistory.For(settings.Server));
         try
         {
             await target.UseAsync(current, ServerInfo.For(settings.Server).DisplayName, league);

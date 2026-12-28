@@ -14,6 +14,9 @@ public sealed record StatDefinition(string Id, string Category, string Text)
 
     /// <summary>이름이 같은 옵션까지 쳐서 이 id의 옵션인지.</summary>
     public bool Is(string id) => Id == id || SameIds.Contains(id);
+
+    /// <summary>수치 자리를 뺀 옵션 이름. 예: "접근해 있는 동료가 주는 피해 증가".</summary>
+    public string Name => string.Join(' ', Text.Replace("+#", "#").Replace("#%", "#").Replace("#", " ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>아이템 옵션 줄과 거래소 옵션을 맞춘 결과.</summary>

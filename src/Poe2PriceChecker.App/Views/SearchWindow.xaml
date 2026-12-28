@@ -116,7 +116,9 @@
     <!-- 머리 -->
     <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,8" MouseLeftButtonDown="OnHeaderMouseDown">
       <DockPanel>
-        <Button DockPanel.Dock="Right" Content="✕" Click="OnCloseClick" Style="{StaticResource IconButton}" ToolTip="닫기 (Esc)" VerticalAlignment="Top" />
+        <Button DockPanel.Dock="Right" Content="✕" Click="OnCloseClick" Style="{StaticResource IconButton}" ToolTip="닫기 (Esc). 다시 열면 보던 검색이 그대로 나옵니다." VerticalAlignment="Top" />
+        <Button x:Name="NewSearchButton" DockPanel.Dock="Right" Content="새 검색" Click="OnNewSearchClick" Style="{StaticResource IconButton}" FontSize="12" Margin="0,0,4,0" VerticalAlignment="Top"
+                ToolTip="이름과 조건을 모두 비우고 처음부터 찾습니다." />
         <StackPanel>
           <TextBlock Text="거래소 검색" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Gold}" />
           <TextBlock x:Name="ServerText" FontSize="11.5" Foreground="{StaticResource Muted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
@@ -136,6 +138,27 @@
       <!-- 이름 -->
       <DockPanel>
         <Button x:Name="SearchButton" DockPanel.Dock="Right" Content="검색" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Padding="20,6" Click="OnSearchClick" />
+        <Button x:Name="RecentButton" DockPanel.Dock="Right" Content="최근 검색" Margin="8,0,0,0" Click="OnRecentClick" ToolTip="최근에 찾은 것 10개까지 봅니다. 누르면 그때 조건으로 다시 찾습니다." />
+        <Popup x:Name="RecentPopup" PlacementTarget="{Binding ElementName=SearchButton}" Placement="Left" VerticalOffset="36" HorizontalOffset="{Binding ActualWidth, ElementName=SearchButton}" AllowsTransparency="True" Focusable="False">
+          <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="3" Width="460">
+            <StackPanel>
+              <TextBlock x:Name="RecentEmpty" Text="아직 찾은 것이 없습니다." Foreground="{StaticResource Muted}" Margin="9,7" />
+              <ListBox x:Name="RecentList" Style="{StaticResource SuggestionList}" MaxHeight="560" PreviewMouseLeftButtonUp="OnRecentPicked" AutomationProperties.Name="최근 검색">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Background="Transparent" ToolTip="{Binding Conditions}">
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Ago}" FontSize="11.5" Foreground="{StaticResource Faint}" Margin="12,1,0,0" />
+                      <StackPanel>
+                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Conditions}" FontSize="11.5" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                      </StackPanel>
+                    </DockPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </StackPanel>
+          </Border>
+        </Popup>
         <Grid>
           <TextBox x:Name="NameBox" Padding="8,6" FontSize="14" TextChanged="OnNameChanged" PreviewKeyDown="OnNameKeyDown" LostKeyboardFocus="OnNameLostFocus" AutomationProperties.Name="아이템 이름" />
           <TextBlock x:Name="NamePlaceholder" Text="아이템 이름이나 종류 (예: 헤드헌터, 카오스 오브, 반지)" FontSize="14" Foreground="{StaticResource Faint}"
