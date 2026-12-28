@@ -117,6 +117,7 @@ internal static class AppPaths
 
     public static string SettingsFile => Path.Combine(SettingsDirectory, "settings.json");
     public static string CacheDirectory => Path.Combine(DataDirectory, "cache");
+    public static string SearchHistoryFile => Path.Combine(DataDirectory, "recent-searches.json");
     public static string LogFile => Path.Combine(DataDirectory, "log.txt");
 }
 

@@ -93,7 +93,8 @@ public sealed class StatGroupPanel : StackPanel
 
     /// <summary>조건을 모두 지우고 이 묶음들로 채운다. 입력 칸으로 포커스를 옮기지 않는다.</summary>
     /// <param name="find">옵션 번호로 옵션을 찾는다.</param>
-    public void Fill(IReadOnlyList<StatGroup> wanted, Func<string, StatDefinition> find)
+    /// <param name="order">옵션 정렬. 조건에 없는 옵션의 정렬은 건너뛴다.</param>
+    public void Fill(IReadOnlyList<StatGroup> wanted, Func<StatCondition, StatDefinition> find, IReadOnlyList<StatSort>? order = null)
     {
         groups.Clear();
         Children.Clear();
@@ -109,7 +110,7 @@ public sealed class StatGroupPanel : StackPanel
             SearchFields.Write(group.Need, entry.Min);
             foreach (var condition in entry.Stats)
             {
-                var stat = find(condition.StatId);
+                var stat = find(condition);
                 var row = AddRow(group, stat, ItemSearchIndex.StatCategoryLabel(stat.Category) ?? stat.Category, stat.Text.ReplaceLineEndings(" "), null);
                 SearchFields.Write(row.Min, condition.Min);
                 SearchFields.Write(row.Max, condition.Max);
@@ -117,6 +118,15 @@ public sealed class StatGroupPanel : StackPanel
         }
 
         active = groups[0];
+        sorts.Clear();
+        foreach (var sort in order ?? [])
+        {
+            if (groups.Where(group => group.Kind != StatGroupKind.Not).SelectMany(group => group.Rows).FirstOrDefault(row => row.Stat.Is(sort.Stat.Id)) is { } row)
+            {
+                sorts.Add((row, sort.Descending));
+            }
+        }
+
         Refresh();
         OnEdited();
     }

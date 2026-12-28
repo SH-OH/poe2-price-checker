@@ -34,6 +34,7 @@ public partial class SearchWindow : Window
     private readonly ObservableCollection<ListingRow> listings = [];
     private ItemSearchService? service;
     private ItemSearchIndex? index;
+    private string server = string.Empty;
     private string league = string.Empty;
     private SearchTarget? target;
     private ItemSearchResult? result;
@@ -41,6 +42,9 @@ public partial class SearchWindow : Window
     private DateTime searchStarted;
     private RequestWait waiting = new();
     private bool loadingMore;
+
+    /// <summary>거래소에 묻기 전에 보여 준 시세표 값. 그것이 화면에 없으면 null.</summary>
+    private (SearchTarget Target, InstantPrice Price)? shownReference;
 
     /// <summary>구매 추천에 쓸 매물을 받는 중이면 그것을 멈추는 손잡이.</summary>
     private CancellationTokenSource? picking;
@@ -91,6 +95,15 @@ public partial class SearchWindow : Window
         // 자동 완성 목록은 창과 따로 뜨므로, 창을 옮기거나 다른 창으로 가면 닫는다.
         LocationChanged += (_, _) => ClosePopups();
         Deactivated += (_, _) => ClosePopups();
+        // 최근 검색 목록은 바깥을 누르면 닫는다.
+        PreviewMouseDown += (_, _) =>
+        {
+            if (!RecentButton.IsMouseOver && !RecentPopup.Child.IsMouseOver)
+            {
+                RecentPopup.IsOpen = false;
+            }
+        };
+        IsVisibleChanged += (_, _) => OnShownOrHidden();
         Closed += (_, _) =>
         {
             waitTimer.Stop();
@@ -102,17 +115,61 @@ public partial class SearchWindow : Window
         waitTimer.Tick += (_, _) => EmptyText.Text = SearchingText();
         conditionTimer.Tick += (_, _) => _ = SearchAsync(reuse: true);
         allowanceTimer.Tick += (_, _) => UpdateAllowance();
-        allowanceTimer.Start();
     }
 
-    /// <summary>서버나 리그가 바뀌었을 때도 부른다. 이전 결과는 지운다.</summary>
+    /// <summary>거래소에서 찾아 결과를 받았을 때. 최근 검색에 남긴다.</summary>
+    public event Action<ItemSearchQuery>? Searched;
+
+    /// <summary>닫으면 숨기기만 한다. 그래야 다시 열었을 때 적어 둔 조건과 매물, 보던 자리가 그대로 있다. 프로그램을 끌 때는 취소를 무시하고 닫힌다.</summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        e.Cancel = true;
+        Hide();
+    }
+
+    private void OnShownOrHidden()
+    {
+        if (!IsVisible)
+        {
+            allowanceTimer.Stop();
+            ClosePopups();
+            return;
+        }
+
+        allowanceTimer.Start();
+        UpdateAllowance();
+        // 숨겨 둔 동안 시간이 흘렀으므로 "3분 전" 같은 글을 고친다.
+        if (result is { } shown && ResultHeader.Visibility == Visibility.Visible)
+        {
+            ResultDetail.Text = DetailText(shown);
+        }
+
+        foreach (var row in listings)
+        {
+            row.RefreshAge();
+        }
+
+        ShowReferenceDetail();
+        // 다른 것을 찾으려면 바로 새 이름을 적을 수 있게 한다.
+        NameBox.SelectAll();
+    }
+
+    /// <summary>서버나 리그가 바뀌었을 때도 부른다. 그때는 이전 결과를 지우고, 그대로면 보던 화면을 둔다.</summary>
     public async Task UseAsync(ItemSearchService newService, string serverName, string leagueName)
     {
+        if (index is not null && server == serverName && league == leagueName)
+        {
+            await KeepAsync(newService);
+            return;
+        }
+
         running?.Cancel();
         ClosePicks();
         waitTimer.Stop();
         conditionTimer.Stop();
         service = newService;
+        server = serverName;
         league = leagueName;
         index = null;
         target = null;
@@ -154,6 +211,32 @@ public partial class SearchWindow : Window
         }
     }
 
+    /// <summary>보던 화면은 두고 아이템 목록과 환율만 새로 읽는다.</summary>
+    private async Task KeepAsync(ItemSearchService newService)
+    {
+        var replaced = service != newService;
+        service = newService;
+        if (replaced && running is not null)
+        {
+            // 설정을 저장하면 찾던 연결이 끊기므로 새 연결로 다시 찾는다.
+            _ = SearchAsync(reuse: true);
+        }
+
+        try
+        {
+            await newService.WarmUpAsync();
+            var renewed = await newService.CreateIndexAsync();
+            if (service == newService)
+            {
+                index = renewed;
+            }
+        }
+        catch (TradeApiException ex)
+        {
+            Log.Write($"[거래소 검색] 아이템 목록을 새로 읽지 못해 있던 것을 씁니다: {ex.Message}");
+        }
+    }
+
     /// <summary>시세 창에서 보던 아이템과 조건으로 모두 바꾸고 바로 매물을 보여 준다.</summary>
     /// <param name="earlier">같은 조건으로 방금 찾은 거래소의 답. 있으면 다시 검색하지 않는다.</param>
     public void ShowPlan(PriceCheckPlan plan, EarlierSearch? earlier)
@@ -166,7 +249,14 @@ public partial class SearchWindow : Window
 
         handed = null;
         StopSearch();
-        var query = PlanSearch.From(plan, names);
+        Fill(PlanSearch.From(plan, names), condition => names.FindStat(condition.StatId)
+            ?? plan.Stats.SelectMany(stat => stat.Others.Prepend(stat.Match.Stat)).First(stat => stat.Is(condition.StatId)));
+        _ = SearchAsync(reuse: true, earlier);
+    }
+
+    /// <summary>화면의 이름과 조건을 모두 이 검색의 것으로 바꾼다.</summary>
+    private void Fill(ItemSearchQuery query, Func<StatCondition, StatDefinition> find)
+    {
         if (query.Target.Kind == SearchTargetKind.Any)
         {
             settingText = true;
@@ -181,17 +271,70 @@ public partial class SearchWindow : Window
 
         SearchFields.Select(MethodCombo, query.Method.ToString());
         SearchFields.Select(SortCombo, query.Sort.ToString());
+        SearchFields.Select(SortScopeCombo, query.StatSorts.Count > 0 && !query.SortsFrontOnly ? "all" : "front");
         SearchFields.Select(CategoryCombo, query.Category);
         SearchFields.Select(RarityCombo, query.Rarity);
         SearchFields.Select(CorruptedCombo, query.Corrupted is { } corrupted ? (corrupted ? "true" : "false") : null);
         SearchFields.Write(LevelBox, query.MinLevel);
         SearchFields.Write(MaxLevelBox, query.MaxLevel);
-        QuantityBox.Clear();
-        StatGroups.Fill(query.StatGroups, id => names.FindStat(id)
-            ?? plan.Stats.SelectMany(stat => stat.Others.Prepend(stat.Match.Stat)).First(stat => stat.Is(id)));
+        SearchFields.Write(QuantityBox, query.Quantity > 1 ? query.Quantity : null);
+        StatGroups.Fill(query.StatGroups, find, query.StatSorts);
         FilterPanel.Fill(query.Filters);
         UpdateConditions();
-        _ = SearchAsync(reuse: true, earlier);
+    }
+
+    // ---- 최근 검색 ----
+
+    /// <summary>최근 검색 목록을 바꾼다.</summary>
+    public void UseRecent(IReadOnlyList<RecentSearch> searches)
+    {
+        RecentList.ItemsSource = searches.Select(search => new RecentRow(search)).ToList();
+        RecentEmpty.Visibility = searches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnRecentClick(object sender, RoutedEventArgs e)
+    {
+        var open = !RecentPopup.IsOpen;
+        ClosePopups();
+        if (open)
+        {
+            // "3분 전"을 지금에 맞게 고친다.
+            RecentList.Items.Refresh();
+            RecentPopup.IsOpen = true;
+        }
+    }
+
+    private void OnRecentPicked(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemUnder<RecentRow>(e) is not { } picked || index is not { } names)
+        {
+            return;
+        }
+
+        ClosePopups();
+        StopSearch();
+        var query = picked.Search.Query;
+        Fill(query with { Target = names.FindTarget(query.Target.Kind, query.Target.Value) ?? query.Target },
+            condition => names.FindStat(condition.StatId) ?? condition.Stat ?? new StatDefinition(condition.StatId, condition.StatId.Split('.')[0], condition.StatId));
+        _ = SearchAsync(reuse: true);
+    }
+
+    /// <summary>창을 닫아도 조건이 남으므로, 한 번에 비우고 처음부터 찾을 수 있게 한다.</summary>
+    private void OnNewSearchClick(object sender, RoutedEventArgs e)
+    {
+        ClosePopups();
+        StopSearch();
+        Fill(new ItemSearchQuery(SearchTarget.Anything), _ => throw new InvalidOperationException());
+        StatBox.Clear();
+        FilterExpander.IsExpanded = false;
+        SearchButton.Content = "검색";
+        listings.Clear();
+        if (index is not null)
+        {
+            ShowMessage(StartHint);
+        }
+
+        NameBox.Focus();
     }
 
     /// <summary>Esc: 구매 추천이나 자동 완성이 떠 있으면 그것만 닫고, 아니면 창을 닫는다.</summary>
@@ -203,7 +346,7 @@ public partial class SearchWindow : Window
             return;
         }
 
-        if (NamePopup.IsOpen || StatPopup.IsOpen)
+        if (NamePopup.IsOpen || StatPopup.IsOpen || RecentPopup.IsOpen)
         {
             ClosePopups();
         }
@@ -240,6 +383,7 @@ public partial class SearchWindow : Window
     {
         NamePopup.IsOpen = false;
         StatPopup.IsOpen = false;
+        RecentPopup.IsOpen = false;
     }
 
     // ---- 이름 ----
@@ -322,9 +466,19 @@ public partial class SearchWindow : Window
         ShowMessage(string.Empty);
         ReferenceTitle.Text = $"{picked.Text} · poe.ninja 시세";
         ReferenceValue.Text = PriceWindow.ReferencePrice(reference, instant.ReferenceCurrencyName);
-        ReferenceDetail.Text = $"{PriceWindow.FormatAgo(reference.FetchedAt)} 받은 해외 서버 평균입니다. 거래소 검색 횟수는 쓰지 않았습니다."
-            + (picked.Kind == SearchTargetKind.Unique ? "\n옵션 수치에 따라 실제 매물 값은 꽤 다를 수 있습니다." : string.Empty);
+        shownReference = (picked, instant);
+        ShowReferenceDetail();
         ReferenceCard.Visibility = Visibility.Visible;
+        Searched?.Invoke(query);
+    }
+
+    private void ShowReferenceDetail()
+    {
+        if (shownReference is ({ } shown, { Reference: { } reference }))
+        {
+            ReferenceDetail.Text = $"{PriceWindow.FormatAgo(reference.FetchedAt)} 받은 해외 서버 평균입니다. 거래소 검색 횟수는 쓰지 않았습니다."
+                + (shown.Kind == SearchTargetKind.Unique ? "\n옵션 수치에 따라 실제 매물 값은 꽤 다를 수 있습니다." : string.Empty);
+        }
     }
 
     private void StopSearch()
@@ -577,6 +731,7 @@ public partial class SearchWindow : Window
                 result = found;
                 FilterExpander.IsExpanded = false;
                 ShowResult(found);
+                Searched?.Invoke(query);
             }
         }
         catch (OperationCanceledException)
@@ -682,6 +837,7 @@ public partial class SearchWindow : Window
         ResultHeader.Visibility = Visibility.Collapsed;
         ResultPanel.Visibility = Visibility.Collapsed;
         ReferenceCard.Visibility = Visibility.Collapsed;
+        shownReference = null;
         EmptyText.Text = message;
         EmptyText.Visibility = Visibility.Visible;
     }
@@ -698,24 +854,7 @@ public partial class SearchWindow : Window
         ResultWarning.Visibility = found.Warning is null ? Visibility.Collapsed : Visibility.Visible;
 
         var total = found.Total >= PriceCheckResult.TotalCap ? $"{PriceCheckResult.TotalCap:N0}개 이상" : $"{found.Total:N0}개";
-        var category = query.Category is { } id ? ItemKinds.All.FirstOrDefault(kind => kind.Id == id)?.Korean : null;
-        var name = query.Target.Kind == SearchTargetKind.Any ? category ?? query.Target.Text : category is null ? query.Target.Text : $"{query.Target.Text} ({category})";
-        ResultTitle.Text = $"{name} · 매물 {total}";
-        var order = query.Sort switch
-        {
-            SearchSort.PriceDescending => "위쪽이 가장 비쌉니다",
-            SearchSort.Newest => "위쪽이 가장 최근에 올린 매물입니다",
-            _ => "위쪽이 가장 쌉니다",
-        };
-        ResultDetail.Text = query.Target.Kind == SearchTargetKind.Exchange
-            ? $"1개 값 기준으로 {order}."
-            : query.SortsByStats ? StatOrderText(found)
-            : $"{order}. 화폐가 섞여 있으면 {(found.SortedHere ? "poe.ninja 환율로" : "거래소가")} 환산한 순서입니다.";
-        if (DateTimeOffset.UtcNow - found.FoundAt >= TimeSpan.FromMinutes(1))
-        {
-            ResultDetail.Text += $" {PriceWindow.FormatAgo(found.FoundAt)}에 받은 매물이며, '검색'을 누르면 새로 찾습니다.";
-        }
-
+        ResultTitle.Text = $"{QueryText.Title(query)} · 매물 {total}";
         ResultDetail.Visibility = found.Listings.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         if (found.Listings.Count == 0)
@@ -752,22 +891,40 @@ public partial class SearchWindow : Window
         }
 
         MarkPickedMods();
-        if (listings.Any(row => row.AllMods.Any(mod => mod.CanPick)))
-        {
-            ResultDetail.Text += "\n옵션을 누르면 검색 조건에 추가됩니다.";
-        }
-
+        ResultDetail.Text = DetailText(found);
         MoreButton.Visibility = found.HasMore ? Visibility.Visible : Visibility.Collapsed;
         MoreButton.Content = "10개 더 보기";
         MoreButton.IsEnabled = true;
         ResultPanel.Visibility = Visibility.Visible;
     }
 
+    /// <summary>매물이 어떤 순서인지와 언제 받은 것인지.</summary>
+    private string DetailText(ItemSearchResult found)
+    {
+        var query = found.Query;
+        var order = query.Sort switch
+        {
+            SearchSort.PriceDescending => "위쪽이 가장 비쌉니다",
+            SearchSort.Newest => "위쪽이 가장 최근에 올린 매물입니다",
+            _ => "위쪽이 가장 쌉니다",
+        };
+        var text = query.Target.Kind == SearchTargetKind.Exchange
+            ? $"1개 값 기준으로 {order}."
+            : query.SortsByStats ? StatOrderText(found)
+            : $"{order}. 화폐가 섞여 있으면 {(found.SortedHere ? "poe.ninja 환율로" : "거래소가")} 환산한 순서입니다.";
+        if (DateTimeOffset.UtcNow - found.FoundAt >= TimeSpan.FromMinutes(1))
+        {
+            text += $" {PriceWindow.FormatAgo(found.FoundAt)}에 받은 매물이며, '검색'을 누르면 새로 찾습니다.";
+        }
+
+        return listings.Any(row => row.AllMods.Any(mod => mod.CanPick)) ? text + "\n옵션을 누르면 검색 조건에 추가됩니다." : text;
+    }
+
     /// <summary>옵션 정렬을 어떻게 했는지. 예: "모든 소환수 스킬 레벨 높은 순입니다. 수치가 같으면 싼 것이 위입니다."</summary>
     private static string StatOrderText(ItemSearchResult found)
     {
         var query = found.Query;
-        var keys = string.Join(" → ", query.StatSorts.Select(sort => $"{StatName(sort.Stat)} {(sort.Descending ? "높은 순" : "낮은 순")}"));
+        var keys = string.Join(" → ", query.StatSorts.Select(sort => $"{sort.Stat.Name} {(sort.Descending ? "높은 순" : "낮은 순")}"));
         var tie = query.Sort switch
         {
             SearchSort.PriceDescending => "비싼 것",
@@ -776,10 +933,6 @@ public partial class SearchWindow : Window
         };
         var text = (query.SortsFrontOnly ? $"{FrontOf(query.Sort)} 매물 {found.Listings.Count}개를 정렬: " : string.Empty) + $"{keys}. 수치가 같으면 {tie}이 위입니다.";
         return !query.SortsFrontOnly && !found.HasMore && found.Total > found.Listings.Count ? $"{text} 위에서 {found.Listings.Count}개까지 보입니다." : text;
-
-        // 수치 자리를 뺀 옵션 이름. 예: "접근해 있는 동료가 주는 피해 증가".
-        static string StatName(StatDefinition stat) =>
-            string.Join(' ', stat.Text.Replace("+#", "#").Replace("#%", "#").Replace("#", " ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     // ---- 매물의 옵션으로 조건 더하기 ----
@@ -1020,6 +1173,17 @@ public partial class SearchWindow : Window
         public string Text => Stat.Text.ReplaceLineEndings(" ");
     }
 
+    /// <summary>최근 검색 한 줄.</summary>
+    public sealed record RecentRow(RecentSearch Search)
+    {
+        public string Title { get; } = QueryText.Title(Search.Query);
+
+        /// <summary>건 조건. 없으면 무엇을 찾았는지(예: "종류 전체")를 적는다.</summary>
+        public string Conditions { get; } = QueryText.Conditions(Search.Query) is { Length: > 0 } text ? text : Search.Query.Target.Detail;
+
+        public string Ago => PriceWindow.FormatAgo(Search.At);
+    }
+
     /// <summary>매물에 적힌 옵션 한 줄.</summary>
     /// <param name="label">옵션 글 대신 보여 줄 글. 주지 않으면 분류를 붙인 옵션 글이다.</param>
     public sealed class ModRow(ListedMod mod, ModCondition? condition, string? label = null) : INotifyPropertyChanged
@@ -1183,7 +1347,7 @@ public partial class SearchWindow : Window
 
         public Brush Edge { get; } = listing.Venue == MarketVenue.InGameExchange ? AverageBrush : LineBrush;
 
-        public string SellerText { get; } = listing.Venue == MarketVenue.InGameExchange
+        public string SellerText => listing.Venue == MarketVenue.InGameExchange
             ? $"매물이 아니라 최근 평균 비율입니다 (poe.ninja{(listing.Indexed is { } at ? $", {PriceWindow.FormatAgo(at)} 받음" : string.Empty)}). 게임 안 화폐 거래소에서 이 근처 값으로 바로 바꿀 수 있고 골드가 듭니다."
             : string.Join(" · ", new[]
             {
@@ -1207,6 +1371,9 @@ public partial class SearchWindow : Window
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WhisperLabel)));
             }
         }
+
+        /// <summary>"3분 전 올림"을 지금에 맞게 고친다.</summary>
+        public void RefreshAge() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SellerText)));
 
         private static string PriceOf(MarketListing listing)
         {

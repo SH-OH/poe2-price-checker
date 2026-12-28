@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Poe2PriceChecker.Core.Pricing;
 using Poe2PriceChecker.Core.Trade;
 
@@ -31,9 +32,17 @@ public enum SearchSort
 }
 
 /// <summary>검색에 넣은 옵션 조건 하나.</summary>
+[method: JsonConstructor]
 public sealed record StatCondition(string StatId, double? Min, double? Max = null)
 {
-    public StatCondition(StatDefinition stat, double? min, double? max = null) : this(stat.Id, min, max) => SameIds = stat.SameIds;
+    public StatCondition(StatDefinition stat, double? min, double? max = null) : this(stat.Id, min, max)
+    {
+        SameIds = stat.SameIds;
+        Stat = stat;
+    }
+
+    /// <summary>이름을 보여 줄 옵션. id만으로 만든 조건이면 null.</summary>
+    public StatDefinition? Stat { get; init; }
 
     /// <summary>이름이 같은 나머지 옵션의 id. StatId나 이 가운데 하나만 맞으면 된다.</summary>
     public IReadOnlyList<string> SameIds { get; init; } = [];

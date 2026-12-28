@@ -38,6 +38,17 @@ internal static class WindowMemory
         };
     }
 
+    /// <summary>숨겨 둔 창을 다시 보여 주기 전에 부른다. 그 사이 모니터를 빼서 화면 밖에 있게 된 창만 안으로 옮긴다.</summary>
+    public static void BringOnScreen(Window window)
+    {
+        var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        if (!IsReachable(new WindowPlace(window.Left, window.Top, window.ActualWidth, window.ActualHeight), screen))
+        {
+            window.Left = SystemParameters.WorkArea.Left + Reachable;
+            window.Top = SystemParameters.WorkArea.Top + Reachable;
+        }
+    }
+
     /// <summary>제목 줄을 잡을 수 있을 만큼 화면 안에 있는지.</summary>
     internal static bool IsReachable(WindowPlace place, Rect screen) =>
         place.Left + place.Width >= screen.Left + Reachable
