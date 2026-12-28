@@ -205,6 +205,7 @@ public sealed class ItemSearchIndex
         "fractured" => "분열",
         "crafted" => "제작",
         "sanctum" => "유물",
+        "skill" => "스킬",
         _ => null,
     };
 

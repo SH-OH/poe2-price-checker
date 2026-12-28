@@ -39,6 +39,28 @@ public sealed record ListedMod(string Category, string Text)
     /// <summary>증강물의 "결속됨" 효과. 샤먼 전직의 "마지의 지혜"를 찍은 캐릭터만 받는다.</summary>
     public bool Bonded { get; init; }
 
+    /// <summary>바알 고유 아이템이 함양되면서 바뀐 옵션.</summary>
+    public bool Mutated { get; init; }
+
+    /// <summary>옵션 앞에 붙일 분류. 일반 옵션과, 글에 "스킬 부여"라고 적힌 스킬에는 붙이지 않아 null이다.</summary>
+    public string? Label => Mutated ? "함양" : Category switch
+    {
+        "explicit" or "skill" => null,
+        UtilityCategory => "효과",
+        NotableCategory => "할당한 패시브",
+        VeiledCategory => "드러나지 않음",
+        _ => ItemSearchIndex.StatCategoryLabel(Category) ?? Category,
+    };
+
+    /// <summary>호신부를 쓸 때 받는 효과. 예: "카오스 저항 +18%".</summary>
+    internal const string UtilityCategory = "utility";
+
+    /// <summary>인챈트로 할당한 패시브가 주는 효과. 인챈트에는 패시브의 이름만 적혀 있다.</summary>
+    internal const string NotableCategory = "notable";
+
+    /// <summary>아직 드러나지 않은 훼손 옵션.</summary>
+    internal const string VeiledCategory = "veiled";
+
     /// <summary>글에 적힌 첫 번째 수치.</summary>
     public double? Value { get; init; }
 
@@ -102,6 +124,18 @@ public sealed record MarketListing(
 
     /// <summary>옵션이 보이지 않는 미확인 아이템.</summary>
     public bool Unidentified { get; init; }
+
+    /// <summary>복제된 아이템. 더 고칠 수 없다.</summary>
+    public bool Mirrored { get; init; }
+
+    /// <summary>축성된 아이템. 고치는 방법이 거의 다 막힌다.</summary>
+    public bool Sanctified { get; init; }
+
+    /// <summary>살 때 알아야 할 아이템의 상태. 예: "두 번 타락", "복제됨". 없으면 비어 있다.</summary>
+    public IReadOnlyList<string> States { get; init; } = [];
+
+    /// <summary>아이템이 주는 스킬. Mods에도 "skill" 분류로 들어 있다.</summary>
+    public IReadOnlyList<GrantedSkill> Skills { get; init; } = [];
 
     /// <summary>옵션 이름이 붙지 않은 베이스 유형.</summary>
     public string? BaseType { get; init; }
@@ -841,7 +875,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         var price = listing.Price ?? new ListingPrice();
 
         var item = fetched.Item;
-        var mods = ReadMods(item);
+        var skills = GrantedSkill.Read(item);
+        List<ListedMod> mods = [.. skills.Select(skill => skill.Mod), .. ReadMods(item)];
         var name = Text(item, "name");
         var type = Text(item, "typeLine");
         // 즉시 구입 매물에만 골드 수수료가 있다. 접속하지 않은 판매자의 직접 거래 매물은 그것까지 찾아 달라고 했을 때만 나온다.
@@ -853,8 +888,12 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             TypeLine = string.IsNullOrEmpty(name) ? null : type,
             Rarity = Text(item, "rarity"),
             ItemLevel = item.TryGetProperty("ilvl", out var level) && level.TryGetInt32(out var number) && number > 0 ? number : null,
-            Corrupted = item.TryGetProperty("corrupted", out var corrupted) && corrupted.ValueKind == JsonValueKind.True,
+            Corrupted = Is(item, "corrupted"),
             Unidentified = item.TryGetProperty("identified", out var identified) && identified.ValueKind == JsonValueKind.False,
+            Mirrored = Is(item, "duplicated"),
+            Sanctified = Is(item, "sanctified"),
+            States = ReadStates(item),
+            Skills = skills,
             BaseType = Text(item, "baseType"),
             Slot = ItemSlots.FromIcon(Text(item, "icon")),
             Stats = ReadStats(item),
@@ -881,6 +920,34 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     private static string? Text(JsonElement item, string property) =>
         item.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
+    private static bool Is(JsonElement item, string property) => item.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.True;
+
+    /// <summary>아이템에 켜져 있는 상태를 거래소의 "기타" 필터와 같은 말로 적는다. 분열과 훼손은 옵션마다 표시하므로 뺀다.</summary>
+    private static List<string> ReadStates(JsonElement item)
+    {
+        var states = new List<string>();
+        if (item.TryGetProperty("identified", out var identified) && identified.ValueKind == JsonValueKind.False)
+        {
+            states.Add(item.TryGetProperty("unidentifiedTier", out var tier) && tier.TryGetInt32(out var number) && number > 0 ? $"미확인 (등급 {number})" : "미확인");
+        }
+
+        // 두 번 타락한 아이템에는 두 표시가 모두 있다.
+        Add(Is(item, "doubleCorrupted") ? "doubleCorrupted" : "corrupted", Is(item, "doubleCorrupted") ? "두 번 타락" : "타락");
+        Add("duplicated", "복제됨");
+        Add("sanctified", "축성됨");
+        Add("mutated", "함양된 바알 고유");
+        Add("foreseeing", "예견");
+        return states;
+
+        void Add(string property, string text)
+        {
+            if (Is(item, property))
+            {
+                states.Add(text);
+            }
+        }
+    }
+
     /// <summary>젬에서 보여 줄 수치(레벨, 퀄리티)의 번호. 나머지는 스킬 설명이라 길기만 하다.</summary>
     private static readonly HashSet<int> GemProperties = [5, 6];
 
@@ -906,6 +973,12 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Add([$"홈 {count}개"]);
         }
 
+        // 이름은 비어 있고 값에 무기 종류만 있다.
+        if (IsGem(item) && ReadValues(item, "weaponRequirements", null) is { Count: > 0 } weapons)
+        {
+            lines.Add($"쓸 수 있는 무기: {string.Join(", ", weapons.Select(weapon => weapon.Trim()))}");
+        }
+
         if (ReadValues(item, "requirements", null) is { Count: > 0 } needs)
         {
             lines.Add($"요구치: {string.Join(", ", needs)}");
@@ -918,7 +991,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         double? Number(string name) => extended.TryGetProperty(name, out var value) && value.TryGetDouble(out var number) ? number : null;
     }
 
-    private static List<string> ReadValues(JsonElement item, string property, HashSet<int>? types)
+    /// <param name="types">이 번호의 수치만 읽는다. null이면 모두 읽는다.</param>
+    /// <param name="except">읽지 않을 수치의 번호.</param>
+    /// <param name="separator">이름과 값 사이에 넣을 글.</param>
+    internal static List<string> ReadValues(JsonElement item, string property, HashSet<int>? types, int? except = null, string separator = " ")
     {
         var lines = new List<string>();
         if (!item.TryGetProperty(property, out var list) || list.ValueKind != JsonValueKind.Array)
@@ -929,7 +1005,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         foreach (var entry in list.EnumerateArray())
         {
             if (Text(entry, "name") is not { } name || !entry.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Array
-                || (types is not null && !(entry.TryGetProperty("type", out var type) && type.TryGetInt32(out var id) && types.Contains(id))))
+                || (types is not null && !(TypeOf(entry) is { } id && types.Contains(id)))
+                || (except is not null && TypeOf(entry) == except))
             {
                 continue;
             }
@@ -947,21 +1024,25 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             var atMax = entry.TryGetProperty("type", out var kind) && kind.ValueKind == JsonValueKind.Number && kind.TryGetInt32(out var kindId) ? FilterValues.AtMaxQualityText(item, kindId) : null;
             lines.Add((name.Contains("{0}", StringComparison.Ordinal)
                 ? texts.Select((text, index) => (text, index)).Aggregate(name, (line, value) => line.Replace($"{{{value.index}}}", value.text, StringComparison.Ordinal))
-                : $"{name} {string.Join(", ", texts)}") + atMax);
+                : $"{name}{separator}{string.Join(", ", texts)}") + atMax);
         }
 
         return lines;
+
+        static int? TypeOf(JsonElement entry) => entry.TryGetProperty("type", out var type) && type.TryGetInt32(out var id) ? id : null;
     }
 
     private static readonly (string Property, string Category)[] ModLists =
     [
         ("enchantMods", "enchant"),
         ("runeMods", "rune"),
+        ("utilityMods", ListedMod.UtilityCategory),
         ("implicitMods", "implicit"),
         ("fracturedMods", "fractured"),
         ("explicitMods", "explicit"),
         ("desecratedMods", "desecrated"),
         ("craftedMods", "crafted"),
+        ("veiledMods", ListedMod.VeiledCategory),
     ];
 
     private static readonly (string Property, string Category)[] TotalLists = [("pseudoMods", "pseudo")];
@@ -970,7 +1051,17 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     private const string BondedMark = "[ShamanOnlyMods";
 
     /// <summary>옵션 목록을 읽는다. 거래소는 옵션을 글자 하나로 주기도 하고 { description } 객체로 주기도 한다.</summary>
-    public static IReadOnlyList<ListedMod> ReadMods(JsonElement item) => ReadMods(item, ModLists);
+    public static IReadOnlyList<ListedMod> ReadMods(JsonElement item)
+    {
+        var mods = ReadMods(item, ModLists);
+        // 할당한 패시브의 효과는 그 이름이 적힌 인챈트 바로 뒤에 둔다. 모양: { name: "연마한 칼날", values: [["정확도 15% 증가", 0]] }.
+        mods.InsertRange(mods.FindLastIndex(mod => mod.Category == "enchant") + 1,
+            ReadValues(item, "notableProperties", null, separator: ": ").Select(text => new ListedMod(ListedMod.NotableCategory, text)));
+        return mods;
+    }
+
+    /// <summary>거래소가 explicitMods에 섞어 주는 옵션의 분류. 유물처럼 종류가 하나뿐이면 가릴 것이 없어 넣지 않는다.</summary>
+    private static readonly HashSet<string> MixedIntoExplicit = ["fractured", "desecrated", "crafted"];
 
     private static List<ListedMod> ReadMods(JsonElement item, (string Property, string Category)[] lists)
     {
@@ -992,8 +1083,14 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                     continue;
                 }
 
-                var line = new ListedMod(category, StripMarkup(text)) { Bonded = text.Contains(BondedMark, StringComparison.Ordinal) };
-                mods.Add(mod.ValueKind == JsonValueKind.Object ? WithDetail(line, mod) : line);
+                var isObject = mod.ValueKind == JsonValueKind.Object;
+                var own = isObject && category == "explicit" && Text(mod, "domain") is { } domain && MixedIntoExplicit.Contains(domain) ? domain : category;
+                var line = new ListedMod(own, StripMarkup(text))
+                {
+                    Bonded = text.Contains(BondedMark, StringComparison.Ordinal),
+                    Mutated = isObject && mod.TryGetProperty("flags", out var flags) && flags.ValueKind == JsonValueKind.Object && Is(flags, "mutated"),
+                };
+                mods.Add(isObject ? WithDetail(line, mod) : line);
             }
         }
 

@@ -1060,6 +1060,8 @@ public partial class SearchWindow : Window
         }
     }
 
+    private void OnSkillDetailClick(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as SkillRow)?.Toggle();
+
     /// <summary>조건에 걸린 옵션을 매물에도 표시한다. 조건 칸에서 직접 빼거나 체크를 풀어도 맞춘다.</summary>
     private void MarkPickedMods()
     {
@@ -1333,7 +1335,7 @@ public partial class SearchWindow : Window
         }
 
         public static string LabelOf(ListedMod mod) =>
-            mod.Category == "explicit" ? mod.Text : $"[{ItemSearchIndex.StatCategoryLabel(mod.Category)}] {mod.Text}";
+            mod.Label is { } label ? $"[{label}] {mod.Text}" : mod.Text;
 
         /// <summary>옵션 오른쪽에 붙일 범위와 단계. 예: "  (36~40) T2".</summary>
         public static string RangeOf(ListedMod mod) =>
@@ -1380,6 +1382,34 @@ public partial class SearchWindow : Window
         public IEnumerable<ModRow> Mods => Augments.SelectMany(augment => augment.Mods).Concat(Bonded);
     }
 
+    /// <summary>아이템이 주는 스킬 하나.</summary>
+    /// <param name="alwaysDescribe">설명을 펼치지 않아도 보여 줄지. 고유 아이템의 스킬은 이름만으로는 무엇인지 알기 어렵다.</param>
+    public sealed class SkillRow(GrantedSkill skill, ModCondition? condition, bool alwaysDescribe) : INotifyPropertyChanged
+    {
+        private bool isOpen;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public string? Icon => skill.Icon;
+        public ModRow Mod { get; } = new(skill.Mod, condition, skill.Name);
+        public string Sockets { get; } = skill.SupportSockets > 0 ? $"보조 젬 홈 {skill.SupportSockets}개" : string.Empty;
+        public string? Description => skill.Description;
+        public string Details { get; } = string.Join("\n", skill.Details);
+        public bool HasDescription => Description is not null && (alwaysDescribe || isOpen);
+        public bool HasDetails => isOpen && Details.Length > 0;
+        public bool CanOpen => Details.Length > 0 || (Description is not null && !alwaysDescribe);
+        public string OpenLabel => isOpen ? "접기" : "자세히";
+
+        public void Toggle()
+        {
+            isOpen = !isOpen;
+            foreach (var name in new[] { nameof(HasDescription), nameof(HasDetails), nameof(OpenLabel) })
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+            }
+        }
+    }
+
     /// <summary>매물 한 줄.</summary>
     /// <param name="conditionOf">옵션을 검색 조건으로 바꾸는 방법. 옵션을 누를 수 없는 곳에서는 null.</param>
     public sealed class ListingRow(MarketListing listing, Func<ListedMod, ModCondition?>? conditionOf = null) : INotifyPropertyChanged
@@ -1414,11 +1444,20 @@ public partial class SearchWindow : Window
         {
             listing.TypeLine,
             listing.ItemLevel is { } level ? $"아이템 레벨 {level}" : null,
-            listing.Corrupted ? "타락" : null,
             IsFromItemSearch(listing) && listing.Stock is > 1 ? $"{listing.Stock}개 묶음" : null,
         }.Where(part => part is not null));
 
-        public bool HasInfo => Info.Length > 0;
+        public bool HasInfo => Info.Length > 0 || States.Length > 0;
+
+        /// <summary>타락, 복제처럼 살 때 알아야 할 상태. Info 뒤에 눈에 띄는 색으로 이어 쓴다.</summary>
+        public string States { get; } = string.Join(" · ", listing.States);
+        public string StatesGap => Info.Length > 0 && States.Length > 0 ? " · " : string.Empty;
+
+        /// <summary>아이템이 주는 스킬.</summary>
+        public IReadOnlyList<SkillRow> Skills { get; } =
+            [.. listing.Skills.Select(skill => new SkillRow(skill, conditionOf?.Invoke(skill.Mod), skill.HasOwnLevel && string.Equals(listing.Rarity, "unique", StringComparison.OrdinalIgnoreCase)))];
+
+        public bool HasSkills => Skills.Count > 0;
 
         public string? Properties => listing.Properties;
         public bool HasProperties => Properties is not null;
@@ -1428,13 +1467,13 @@ public partial class SearchWindow : Window
 
         public bool HasSockets => Sockets is not null;
 
-        /// <summary>소켓 칸에 보이는 증강물 효과를 뺀 옵션.</summary>
-        public IReadOnlyList<ModRow> Mods { get; } = [.. listing.Totals.Concat(listing.Mods).Where(mod => listing.Sockets is null || mod.Category != "rune").Select(mod => new ModRow(mod, conditionOf?.Invoke(mod)))];
+        /// <summary>소켓 칸에 보이는 증강물 효과와 스킬 칸에 보이는 스킬을 뺀 옵션.</summary>
+        public IReadOnlyList<ModRow> Mods { get; } = [.. listing.Totals.Concat(listing.Mods).Where(mod => mod.Category != "skill" && (listing.Sockets is null || mod.Category != "rune")).Select(mod => new ModRow(mod, conditionOf?.Invoke(mod)))];
 
         public bool HasMods => Mods.Count > 0;
 
-        /// <summary>소켓 칸의 효과까지 더한 모든 옵션.</summary>
-        public IEnumerable<ModRow> AllMods => Sockets is null ? Mods : Mods.Concat(Sockets.Mods);
+        /// <summary>소켓 칸의 효과와 스킬까지 더한 모든 옵션.</summary>
+        public IEnumerable<ModRow> AllMods => Skills.Select(skill => skill.Mod).Concat(Mods).Concat(Sockets?.Mods ?? []);
 
         public string Price { get; } = PriceOf(listing);
 
