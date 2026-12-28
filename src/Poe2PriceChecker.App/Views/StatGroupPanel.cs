@@ -49,14 +49,31 @@ public sealed class StatGroupPanel : StackPanel
     }
 
     /// <summary>이 옵션이 조건에 걸려 있는지. 체크를 푼 조건은 걸리지 않은 것으로 본다.</summary>
-    public bool Has(string statId) => groups.Any(group => group.Rows.Any(row => row.Stat.Id == statId && row.Use.IsChecked == true));
+    public bool Has(string statId) => groups.Any(group => group.Rows.Any(row => row.Stat.Is(statId) && row.Use.IsChecked == true));
+
+    /// <summary>다음에 고르는 옵션이 들어갈 묶음에 이 옵션이 이미 걸려 있는지.</summary>
+    public bool IsInActive(string statId) => active.Rows.Any(row => row.Stat.Is(statId) && row.Use.IsChecked == true);
 
     /// <summary>모든 묶음에서 이 옵션을 뺀다.</summary>
-    public void RemoveStat(string statId)
+    public void RemoveStat(string statId) => Remove(groups, statId);
+
+    /// <summary>다음에 고르는 옵션이 들어갈 묶음에서만 이 옵션을 뺀다.</summary>
+    public void RemoveFromActive(string statId) => Remove([active], statId);
+
+    /// <summary>이 옵션의 수치 칸으로 간다.</summary>
+    public void FocusStat(string statId)
     {
-        foreach (var group in groups)
+        if (active.Rows.FirstOrDefault(row => row.Stat.Is(statId)) is { } row)
         {
-            foreach (var row in group.Rows.Where(row => row.Stat.Id == statId).ToList())
+            FocusRange(row.Min, row.Max);
+        }
+    }
+
+    private void Remove(IReadOnlyList<Group> from, string statId)
+    {
+        foreach (var group in from)
+        {
+            foreach (var row in group.Rows.Where(row => row.Stat.Is(statId)).ToList())
             {
                 group.Rows.Remove(row);
                 group.Lines.Children.Remove(row.Line);
@@ -68,27 +85,36 @@ public sealed class StatGroupPanel : StackPanel
     }
 
     /// <param name="found">매물의 옵션을 눌러 더할 때, 그 옵션에서 읽은 수치와 범위.</param>
-    public void AddStat(StatDefinition stat, string label, string text, ModCondition? found = null)
+    /// <param name="focus">더한 옵션의 수치 칸으로 갈지. 목록에서 여러 개를 이어서 고를 때는 가지 않는다.</param>
+    public void AddStat(StatDefinition stat, string label, string text, ModCondition? found = null, bool focus = true)
     {
-        if (active.Rows.FirstOrDefault(row => row.Stat.Id == stat.Id) is { } existing)
+        if (active.Rows.FirstOrDefault(row => row.Stat.Is(stat.Id)) is { } existing)
         {
+            // 체크를 풀어 둔 조건을 다시 고르면 적어 둔 수치 그대로 되살린다.
+            existing.Use.IsChecked = true;
+            existing.Caption.Opacity = 1;
+            RefreshSorts();
             if (found is not null)
             {
-                existing.Use.IsChecked = true;
-                existing.Caption.Opacity = 1;
-                RefreshSorts();
                 Fill(existing.Min, existing.Max, found);
-                OnEdited();
             }
 
-            FocusRange(existing.Min, existing.Max);
+            OnEdited();
+            if (focus)
+            {
+                FocusRange(existing.Min, existing.Max);
+            }
+
             return;
         }
 
         var added = AddRow(active, stat, label, text, found);
         Refresh();
         OnEdited();
-        FocusRange(added.Min, added.Max);
+        if (focus)
+        {
+            FocusRange(added.Min, added.Max);
+        }
     }
 
     /// <summary>조건을 모두 지우고 이 묶음들로 채운다. 입력 칸으로 포커스를 옮기지 않는다.</summary>

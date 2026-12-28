@@ -88,6 +88,13 @@ public sealed class ItemSearchTests : IDisposable
     }
 
     [Fact]
+    public void KeepsStatsWithTheExactNameTogether()
+    {
+        var stats = new ItemSearchIndex(TestData.Catalog(korean: true)).FindStats("정신력");
+        Assert.Equal(["explicit.stat_3981240776", "implicit.stat_3981240776", "explicit.stat_1416406066"], stats.Select(stat => stat.Id));
+    }
+
+    [Fact]
     public void GearQueryCoversInstantAndInPersonCheapestFirst()
     {
         var query = new ItemSearchQuery(Pick("반지"))
