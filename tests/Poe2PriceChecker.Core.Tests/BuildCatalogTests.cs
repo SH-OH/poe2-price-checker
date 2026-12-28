@@ -336,6 +336,11 @@ public sealed class BuildCatalogTests : IDisposable
         var query = TradeQueryBuilder.BuildSearch(special)["query"]!;
         Assert.Contains("explicit.stat_3299347043", query["stats"]!.ToJsonString());
 
+        // 숫자가 작을수록 좋은 옵션은 위쪽 한계로 찾는다.
+        var fewer = await Plan(new BuildPrice("헤드헌터", new BuildItem("헤드헌터", "Headhunter"), Stats: [new BuildPriceStat("필요한 적의 수 4마리 감소", ["explicit.stat_2267564181"], Max: -4)]));
+        var limit = TradeQueryBuilder.BuildSearch(fewer!)["query"]!["stats"]![0]!["filters"]![0]!["value"]!;
+        Assert.Equal((null, -4d), (limit["min"], limit["max"]!.GetValue<double>()));
+
         var currency = await Plan(new BuildPrice("신성한 오브", new BuildItem("신성한 오브", "Divine Orb")));
         Assert.Equal(PriceCheckMode.Exchange, currency!.Mode);
 

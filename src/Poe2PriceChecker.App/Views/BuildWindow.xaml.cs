@@ -216,7 +216,7 @@ public partial class BuildWindow : Window
     {
         var name = character!.DisplayName(shown.Name);
         TitleText.Text = name;
-        SubtitleText.Text = $"{(name == shown.Name ? string.Empty : $"{shown.Name} · ")}{shown.ClassName} · {shown.Ascendancy} · 패치 {Catalog.Patch.Version} 기준, {Catalog.CheckedOn:M월 d일} 확인";
+        SubtitleText.Text = $"{(name == shown.Name ? string.Empty : $"{shown.Name} · ")}{shown.ClassName} · {shown.Ascendancy} · 패치 {shown.Patch ?? Catalog.Patch.Version} 기준, {shown.CheckedOn ?? Catalog.CheckedOn:M월 d일} 확인";
         BackButton.Visibility = LevelStepper.Visibility = TabBar.Visibility = Visibility.Visible;
         PlannerButton.Visibility = shown.Planner is null ? Visibility.Collapsed : Visibility.Visible;
         PlannerBox.Visibility = Visibility.Collapsed;

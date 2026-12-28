@@ -11,7 +11,7 @@ public sealed class BundledGuideTests
         var catalog = BuildCatalogClient.Bundled();
         Assert.True(catalog.Revision >= BuildCatalog.FirstRevision);
 
-        Assert.Equal(["ice-shot-deadeye", "minion-infernalist", "spear-tactician", "minion-spirit-walker", "raging-spirit-infernalist", "doedre-blood-mage"], catalog.CurrentBuilds.Select(build => build.Id));
+        Assert.Equal(["ice-shot-deadeye", "minion-infernalist", "spear-tactician", "minion-spirit-walker", "raging-spirit-infernalist", "doedre-blood-mage", "slam-titan"], catalog.CurrentBuilds.Select(build => build.Id));
         Assert.All(catalog.Builds, build =>
         {
             Assert.Equal(100, build.Stages[^1].To);
@@ -141,12 +141,24 @@ public sealed class BundledGuideTests
             Assert.All(stage.Skills, skill => Assert.NotEmpty(skill.Supports)));
     }
 
+    [Fact]
+    public void GuideCanBeCheckedLaterThanTheRestOfTheList()
+    {
+        var catalog = BuildCatalogClient.Bundled();
+        Assert.All(catalog.Builds, build => Assert.True((build.CheckedOn ?? catalog.CheckedOn) >= catalog.CheckedOn));
+
+        var titan = catalog.Builds.Single(build => build.Id == "slam-titan");
+        Assert.Equal(("1.0.1", new DateOnly(2026, 12, 28)), (titan.Patch, titan.CheckedOn));
+        Assert.Null(catalog.Builds.Single(build => build.Id == "ice-shot-deadeye").Patch);
+    }
+
     [Theory]
     [InlineData("spear-tactician", new[] { 1, 16, 33, 45, 54, 65, 80 })]
     [InlineData("minion-infernalist", new[] { 1, 16, 33, 45, 54, 61, 65, 74, 81, 87 })]
     [InlineData("minion-spirit-walker", new[] { 1, 16, 22, 33, 45, 54, 65, 81, 92, 95 })]
     [InlineData("raging-spirit-infernalist", new[] { 1, 14, 29, 40, 51, 62, 70, 79, 90 })]
     [InlineData("doedre-blood-mage", new[] { 1, 14, 29, 40, 51, 65, 75, 84, 91, 96 })]
+    [InlineData("slam-titan", new[] { 1, 14, 22, 31, 45, 56, 67, 75, 85, 91 })]
     public void GuidesFollowTheLevelTabsOfTheirSource(string id, int[] levels)
     {
         var build = BuildCatalogClient.Bundled().Builds.Single(build => build.Id == id);

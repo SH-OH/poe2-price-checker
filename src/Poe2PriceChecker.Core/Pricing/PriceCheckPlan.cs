@@ -25,6 +25,9 @@ public sealed class StatFilter
     public bool Enabled { get; set; }
     public double? Min { get; set; }
 
+    /// <summary>숫자가 작을수록 좋은 옵션에만 쓴다. 화면에서는 바꾸지 않는다.</summary>
+    public double? Max { get; init; }
+
     public string Text => Match.Line.Text;
     public ModKind Kind => Match.Line.Kind;
 }
@@ -125,7 +128,7 @@ public sealed class PriceCheckPlan
     {
         var groups = new List<StatGroup>();
         var enabled = Stats.Where(stat => stat.Enabled).ToList();
-        var single = enabled.Where(stat => stat.Others.Count == 0).Select(stat => new StatCondition(stat.Match.Stat, stat.Min)).ToList();
+        var single = enabled.Where(stat => stat.Others.Count == 0).Select(stat => new StatCondition(stat.Match.Stat, stat.Min, stat.Max)).ToList();
         if (single.Count > 0)
         {
             groups.Add(SearchesWithOneMissing
@@ -135,7 +138,7 @@ public sealed class PriceCheckPlan
 
         // 여러 옵션 가운데 하나만 있으면 되는 조건은 저마다 한 묶음이 된다.
         groups.AddRange(enabled.Where(stat => stat.Others.Count > 0)
-            .Select(stat => new StatGroup(StatGroupKind.Count, [.. stat.Others.Prepend(stat.Match.Stat).Select(one => new StatCondition(one, stat.Min))], 1)));
+            .Select(stat => new StatGroup(StatGroupKind.Count, [.. stat.Others.Prepend(stat.Match.Stat).Select(one => new StatCondition(one, stat.Min, stat.Max))], 1)));
         return groups;
     }
 

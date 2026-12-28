@@ -240,6 +240,7 @@ public static class PriceCheckPlanner
                 Others = wanted[1..],
                 Enabled = !stat.Off,
                 Min = stat.Min,
+                Max = stat.Max,
             };
         }).ToList();
 
