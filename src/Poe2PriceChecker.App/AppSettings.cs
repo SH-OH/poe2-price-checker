@@ -90,6 +90,9 @@ public sealed class AppSettings
     /// <summary>빌드 찾기에서 접어 둔 구역.</summary>
     public List<string> BuildFolded { get; set; } = [];
 
+    /// <summary>빌드 찾기의 "부캐 키우기" 탭을 어떻게 보는지.</summary>
+    public BuildAltView BuildAlt { get; set; } = new();
+
     /// <summary>켤 때 GitHub 릴리즈에서 새 버전을 확인할지.</summary>
     public bool CheckForUpdates { get; set; } = true;
 

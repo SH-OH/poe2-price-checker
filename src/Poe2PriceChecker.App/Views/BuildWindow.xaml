@@ -278,12 +278,13 @@
     </DataTemplate>
     <!-- 누르면 장착했다고 체크하는 보조 젬 이름표 -->
     <Style x:Key="SupportCheck" TargetType="CheckBox">
+      <Setter Property="BorderBrush" Value="{StaticResource Line}" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Foreground" Value="{StaticResource Text}" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
-            <Border x:Name="Chip" Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="5" Padding="7,3,8,3">
+            <Border x:Name="Chip" Background="{StaticResource PanelRaised}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="5" Padding="7,3,8,3">
               <StackPanel Orientation="Horizontal">
                 <Border x:Name="Box" Width="14" Height="14" CornerRadius="3" BorderBrush="{StaticResource Faint}" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,6,0">
                   <Path x:Name="Mark" Data="M 2 6 L 5 9 L 10 3" Stroke="White" StrokeThickness="1.8" Visibility="Collapsed"
@@ -400,6 +401,151 @@
         <TextBlock Text="{Binding}" Style="{StaticResource Body}" />
       </DockPanel>
     </DataTemplate>
+
+    <!-- "부캐 키우기" 탭의 줄. 좁은 창(IsSlim)에서는 이름 아래로 내용을 내린다. -->
+    <Style x:Key="AltRow" TargetType="Border">
+      <Setter Property="BorderBrush" Value="#FF322E2B" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="13,7,11,7" />
+      <Setter Property="MinHeight" Value="38" />
+    </Style>
+    <Style x:Key="AltName" TargetType="TextBlock">
+      <Setter Property="DockPanel.Dock" Value="Left" />
+      <Setter Property="Width" Value="136" />
+      <Setter Property="Margin" Value="0,0,10,0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsSlim, RelativeSource={RelativeSource AncestorType=views:BuildWindow}}" Value="True">
+          <Setter Property="DockPanel.Dock" Value="Top" />
+          <Setter Property="Width" Value="NaN" />
+          <Setter Property="Margin" Value="0,0,0,3" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="AltCheckText" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=CheckBox}}" Value="True">
+          <Setter Property="Foreground" Value="{StaticResource Faint}" />
+          <Setter Property="TextDecorations" Value="Strikethrough" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="AltPriceButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <EventSetter Event="Click" Handler="OnPriceClick" />
+      <Setter Property="Content" Value="시세 보기" />
+      <Setter Property="Padding" Value="10,3" />
+      <Setter Property="Margin" Value="10,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Visibility" Value="{Binding PriceVisibility}" />
+      <Setter Property="ToolTip" Value="{Binding PriceTip}" />
+    </Style>
+    <!-- 좁은 창에서도 칸 이름이 한 줄에 다 들어가게 여백을 줄인다. -->
+    <Style x:Key="AltJumpButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Padding" Value="10,3" />
+      <Setter Property="Margin" Value="0,0,6,5" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding IsSlim, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+          <Setter Property="Padding" Value="6,3" />
+          <Setter Property="Margin" Value="0,0,4,5" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="AltMoreButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <EventSetter Event="Click" Handler="OnAltMoreClick" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="#FFA78BFA" />
+      <Setter Property="Padding" Value="8,1" />
+      <Setter Property="Margin" Value="8,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <!-- 접은 목록이나 숨긴 것을 펴는 한 줄 -->
+    <Style x:Key="AltFoldButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{StaticResource Muted}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Box" Background="Transparent" BorderBrush="#FF322E2B" BorderThickness="0,0,0,1" Padding="13,8">
+              <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{StaticResource PanelRaised}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{StaticResource PanelRaised}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- 패시브 트리 오른쪽 위에 얹는 "크게 보기" 버튼 -->
+    <Style x:Key="MapPopupButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <EventSetter Event="Click" Handler="OnMapPopupClick" />
+      <Setter Property="ToolTip" Value="패시브 트리를 큰 창으로 봐요" />
+      <Setter Property="AutomationProperties.Name" Value="패시브 트리 크게 보기" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,7,7,0" />
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate>
+            <Path Data="M 8 1 L 13 1 L 13 6 M 13 1 L 8 6 M 6 13 L 1 13 L 1 8 M 1 13 L 6 8" Stroke="{StaticResource Text}" StrokeThickness="1.6" Width="14" Height="14" />
+          </DataTemplate>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="Content" Value="크게 보기" />
+    </Style>
+
+    <DataTemplate x:Key="AltChipTemplate">
+      <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="5" Padding="8,2,8,3" Margin="0,2,6,2">
+        <TextBlock Text="{Binding}" FontSize="12.5" TextWrapping="Wrap" />
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="AltSupportTemplate">
+      <CheckBox Margin="0,2,6,2" IsChecked="{Binding Done, Mode=TwoWay}" Click="OnAltCheckClick" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Name}">
+        <CheckBox.Style>
+          <Style TargetType="CheckBox" BasedOn="{StaticResource SupportCheck}">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsNew}" Value="True">
+                <Setter Property="BorderBrush" Value="{StaticResource Warn}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </CheckBox.Style>
+        <TextBlock FontSize="12.5"><Run Text="{Binding Name, Mode=OneTime}" /><Run Text="{Binding Level, Mode=OneTime}" Foreground="{StaticResource Gold}" /></TextBlock>
+      </CheckBox>
+    </DataTemplate>
+    <DataTemplate x:Key="AltSkillTemplate">
+      <Border Style="{StaticResource AltRow}">
+        <DockPanel>
+          <TextBlock Style="{StaticResource AltName}" ToolTip="{Binding Use}"><Run Text="{Binding Ko, Mode=OneTime}" /><Run Text="{Binding NewText, Mode=OneTime}" FontSize="12" Foreground="{StaticResource Good}" /><Run Text="{Binding Facts, Mode=OneTime}" FontSize="12" FontWeight="Normal" Foreground="{StaticResource Muted}" /></TextBlock>
+          <StackPanel VerticalAlignment="Center">
+            <ItemsControl ItemsSource="{Binding Supports}" ItemTemplate="{StaticResource AltSupportTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+            <TextBlock Text="{Binding Note}" Style="{StaticResource OptionalText}" FontSize="12.5" Margin="0,1,0,0" />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="AltGearTemplate">
+      <Border Style="{StaticResource AltRow}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource AltPriceButton}" />
+          <TextBlock Text="{Binding Slot}" Style="{StaticResource AltName}" ToolTip="{Binding Note}" />
+          <ItemsControl ItemsSource="{Binding Stats}" ItemTemplate="{StaticResource AltChipTemplate}" ItemsPanel="{StaticResource WrapItems}" VerticalAlignment="Center" Focusable="False" />
+        </DockPanel>
+      </Border>
+    </DataTemplate>
   </Window.Resources>
 
   <DockPanel>
@@ -410,8 +556,9 @@
         <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource IconButton}" Click="OnCloseClick" ToolTip="닫기 (Esc)" VerticalAlignment="Top" />
         <Button x:Name="PlannerButton" DockPanel.Dock="Right" Content="플래너 받기" Click="OnPlannerClick" VerticalAlignment="Center" Margin="0,0,12,0" Visibility="Collapsed"
                 ToolTip="이 빌드를 게임 안의 빌드 플래너에 넣어요. 게임의 패시브 창, 젬 창, 장비 칸에서 바로 보면서 따라 할 수 있어요." />
+        <Button x:Name="WidthButton" DockPanel.Dock="Right" Click="OnWidthClick" VerticalAlignment="Center" Padding="10,5" Margin="0,0,8,0" Visibility="Collapsed" />
         <StackPanel x:Name="LevelStepper" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,12,0" Visibility="Collapsed">
-          <TextBlock Text="지금 레벨" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <TextBlock x:Name="StepperLabel" Text="지금 레벨" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0" />
           <RepeatButton x:Name="LevelDown" Content="−" Width="28" Height="26" Click="OnLevelDownClick" AutomationProperties.Name="레벨 내리기" Style="{StaticResource StepButton}" />
           <TextBlock x:Name="StepperText" Width="38" TextAlignment="Center" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Gold}" VerticalAlignment="Center" />
           <RepeatButton x:Name="LevelUp" Content="+" Width="28" Height="26" Click="OnLevelUpClick" AutomationProperties.Name="레벨 올리기" Style="{StaticResource StepButton}" />
@@ -454,7 +601,7 @@
               <Button Style="{StaticResource ChoiceButton}" HorizontalContentAlignment="Center" Padding="4,8" Margin="0,0,6,0" Click="OnStageClick"
                       AutomationProperties.Name="{Binding Levels}">
                 <StackPanel>
-                  <TextBlock FontWeight="SemiBold" TextAlignment="Center"><Run Text="{Binding Levels, Mode=OneWay}" /><Run Text="{Binding Now, Mode=OneWay}" FontSize="11.5" Foreground="{StaticResource Gold}" /></TextBlock>
+                  <TextBlock FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"><Run Text="{Binding Levels, Mode=OneWay}" /><Run Text="{Binding Now, Mode=OneWay}" FontSize="11.5" Foreground="{StaticResource Gold}" /></TextBlock>
                   <TextBlock Text="{Binding Note}" FontSize="12" Foreground="#FFC9C3D9" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
                 </StackPanel>
               </Button>
@@ -462,6 +609,32 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </StackPanel>
+    </Border>
+
+    <!-- "부캐 키우기"에서 다른 탭으로 갔을 때 돌아오는 줄 -->
+    <Border x:Name="AltBackBar" DockPanel.Dock="Top" Background="#FF2E1065" BorderBrush="{StaticResource AccentHover}" BorderThickness="0,0,0,1" Padding="16,6" Visibility="Collapsed">
+      <Button Content="‹ 부캐 키우기로 돌아가기" HorizontalAlignment="Left" Margin="0" Click="OnAltBackClick" ToolTip="보던 자리로 돌아가요" />
+    </Border>
+
+    <!-- "부캐 키우기"의 칸으로 바로 가는 줄. 스크롤해도 그대로 있다. -->
+    <Border x:Name="AltJumpBar" DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="16,7,16,2" Visibility="Collapsed">
+      <WrapPanel>
+        <ItemsControl x:Name="AltJumpList" Focusable="False">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Style="{StaticResource AltJumpButton}" Click="OnAltJumpClick" AutomationProperties.Name="{Binding Name}">
+                <TextBlock FontSize="13"><Run Text="{Binding Name, Mode=OneTime}" /><Run Text="{Binding Count, Mode=OneTime}" FontWeight="Bold" Foreground="{Binding Brush, Mode=OneTime}" /></TextBlock>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <CheckBox x:Name="AltHideDone" Content="끝낸 것 숨기기" Margin="4,3,0,6" VerticalAlignment="Center" Click="OnAltHideDoneClick" />
+      </WrapPanel>
     </Border>
 
     <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
@@ -587,6 +760,268 @@
               <Button x:Name="MoreChangesButton" HorizontalAlignment="Left" Margin="8,4,0,0" Click="OnMoreChangesClick" />
             </StackPanel>
           </Border>
+
+          <!-- 부캐 키우기: 지금 구간을 한 번에 훑어보는 요약 -->
+          <StackPanel x:Name="AltPanel">
+            <ItemsControl x:Name="AltCharacterList" ItemsPanel="{StaticResource WrapItems}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource ChoiceButton}" Padding="12,5" Margin="0,0,6,6" Click="OnAltCharacterClick" AutomationProperties.Name="{Binding Name}">
+                    <TextBlock TextTrimming="CharacterEllipsis"><Run Text="{Binding Name, Mode=OneTime}" FontWeight="SemiBold" /><Run Text="{Binding Level, Mode=OneTime}" FontWeight="Bold" Foreground="{StaticResource Gold}" /></TextBlock>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Style="{StaticResource Card}" Padding="14,9,14,11" Margin="0,2,0,16">
+              <StackPanel>
+                <DockPanel>
+                  <TextBlock x:Name="AltNextText" Foreground="{StaticResource Muted}" TextWrapping="Wrap" VerticalAlignment="Center">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="DockPanel.Dock" Value="Right" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsSlim, RelativeSource={RelativeSource AncestorType=views:BuildWindow}}" Value="True">
+                            <Setter Property="DockPanel.Dock" Value="Bottom" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                  <TextBlock TextWrapping="Wrap"><Run x:Name="AltStageName" FontSize="16" FontWeight="SemiBold" /><Run Text="  " /><Run x:Name="AltStageLevels" Foreground="{StaticResource Muted}" /></TextBlock>
+                </DockPanel>
+                <ProgressBar x:Name="AltLevelBar" Height="6" Margin="0,8,0,0" Maximum="1" AutomationProperties.Name="이번 구간에서 올린 레벨">
+                  <ProgressBar.Template>
+                    <ControlTemplate TargetType="ProgressBar">
+                      <Border x:Name="PART_Track" Background="{StaticResource Line}" CornerRadius="3">
+                        <Border x:Name="PART_Indicator" Background="{StaticResource AccentHover}" CornerRadius="3" HorizontalAlignment="Left" />
+                      </Border>
+                    </ControlTemplate>
+                  </ProgressBar.Template>
+                </ProgressBar>
+              </StackPanel>
+            </Border>
+
+            <StackPanel x:Name="AltNeedSection" Margin="0,0,0,20">
+              <TextBlock Style="{StaticResource SectionTitle}" Text="시작하기 전에 준비할 것" Margin="0,0,0,7" />
+              <Border Style="{StaticResource Card}" Padding="0">
+                <ItemsControl x:Name="AltNeedList" Focusable="False" Margin="0,0,0,-1">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Style="{StaticResource AltRow}">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Style="{StaticResource AltPriceButton}" />
+                          <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding How}" Style="{StaticResource Sub}" FontSize="12.5" />
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="AltTodoSection" Margin="0,0,0,20">
+              <DockPanel Margin="0,0,0,7">
+                <Button DockPanel.Dock="Right" Content="자세히 ›" Style="{StaticResource AltMoreButton}" Tag="Todo" ToolTip="할 일 탭에서 이유와 싸우는 법까지 봐요" AutomationProperties.Name="할 일 자세히" />
+                <TextBlock TextWrapping="Wrap"><Run Text="할 일" FontSize="16" FontWeight="SemiBold" /><Run Text=" " /><Run x:Name="AltTodoNote" Foreground="{StaticResource Muted}" /></TextBlock>
+              </DockPanel>
+              <Border Style="{StaticResource Card}" Padding="0">
+                <StackPanel Margin="0,0,0,-1">
+                  <ItemsControl x:Name="AltTodoList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Style="{StaticResource AltRow}">
+                          <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource AltPriceButton}" />
+                            <CheckBox Style="{StaticResource TodoCheck}" IsChecked="{Binding Done, Mode=TwoWay}" Click="OnAltCheckClick" ToolTip="{Binding Why}" AutomationProperties.Name="{Binding What}">
+                              <TextBlock Text="{Binding What}" Style="{StaticResource AltCheckText}" />
+                            </CheckBox>
+                          </DockPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Button x:Name="AltTodoHidden" Style="{StaticResource AltFoldButton}" Click="OnAltShowDoneClick" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="AltSkillSection" Margin="0,0,0,20">
+              <DockPanel Margin="0,0,0,7">
+                <Button DockPanel.Dock="Right" Content="자세히 ›" Style="{StaticResource AltMoreButton}" Tag="Skill" ToolTip="스킬 탭에서 쓰는 법까지 봐요" AutomationProperties.Name="스킬 자세히" />
+                <TextBlock TextWrapping="Wrap"><Run Text="스킬과 보조 젬" FontSize="16" FontWeight="SemiBold" /><Run Text=" " /><Run x:Name="AltSkillNote" Foreground="{StaticResource Muted}" /></TextBlock>
+              </DockPanel>
+              <Border Style="{StaticResource Card}" Padding="0">
+                <StackPanel Margin="0,0,0,-1">
+                  <ItemsControl x:Name="AltSkillList" ItemTemplate="{StaticResource AltSkillTemplate}" Focusable="False" />
+                  <Button x:Name="AltSkillHidden" Style="{StaticResource AltFoldButton}" Click="OnAltShowDoneClick" />
+                  <Button x:Name="AltSameSkillButton" Style="{StaticResource AltFoldButton}" Click="OnAltSameSkillClick" />
+                  <ItemsControl x:Name="AltSameSkillList" ItemTemplate="{StaticResource AltSkillTemplate}" Focusable="False" />
+                  <Border x:Name="AltDroppedBox" Style="{StaticResource AltRow}">
+                    <TextBlock x:Name="AltDroppedText" Style="{StaticResource Sub}" />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="AltPassiveSection" Margin="0,0,0,20">
+              <DockPanel Margin="0,0,0,7">
+                <Button DockPanel.Dock="Right" Content="자세히 ›" Style="{StaticResource AltMoreButton}" Tag="Passive" ToolTip="패시브 탭에서 순서와 까닭까지 봐요" AutomationProperties.Name="패시브 자세히" />
+                <TextBlock TextWrapping="Wrap"><Run Text="패시브" FontSize="16" FontWeight="SemiBold" /><Run Text=" " /><Run x:Name="AltPassiveNote" Foreground="{StaticResource Muted}" /></TextBlock>
+              </DockPanel>
+              <Border Style="{StaticResource Card}" Padding="0">
+                <DockPanel Margin="0,0,0,-1">
+                  <Grid>
+                    <Grid.Style>
+                      <Style TargetType="Grid">
+                        <Setter Property="DockPanel.Dock" Value="Left" />
+                        <Setter Property="Width" Value="420" />
+                        <Setter Property="MinHeight" Value="240" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsSlim, RelativeSource={RelativeSource AncestorType=views:BuildWindow}}" Value="True">
+                            <Setter Property="DockPanel.Dock" Value="Top" />
+                            <Setter Property="Width" Value="NaN" />
+                            <Setter Property="MinHeight" Value="210" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Grid.Style>
+                    <views:PassiveTreeView x:Name="AltMap" HasCornerButton="True" Fixed="True" FixedOnFocus="True" Cursor="Arrow" Margin="1" />
+                    <Button Style="{StaticResource MapPopupButton}" />
+                  </Grid>
+                  <StackPanel>
+                    <Border x:Name="AltRefundBox" Style="{StaticResource AltRow}">
+                      <TextBlock x:Name="AltRefundText" Style="{StaticResource Body}" Foreground="{StaticResource Warn}" />
+                    </Border>
+                    <ItemsControl x:Name="AltPassiveList" Focusable="False">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border Style="{StaticResource AltRow}">
+                            <CheckBox Style="{StaticResource TodoCheck}" IsChecked="{Binding Done, Mode=TwoWay}" Click="OnAltCheckClick" ToolTip="{Binding Why}" AutomationProperties.Name="{Binding Ko}">
+                              <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding Number}" FontWeight="Bold" Foreground="{Binding Brush}" Margin="0,0,7,0" />
+                                <TextBlock Text="{Binding Ko}" Style="{StaticResource AltCheckText}" />
+                              </DockPanel>
+                            </CheckBox>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="AltPassiveHidden" Style="{StaticResource AltFoldButton}" Click="OnAltShowDoneClick" />
+                    <ItemsControl x:Name="AltAscendancyList" Focusable="False">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border Style="{StaticResource AltRow}">
+                            <TextBlock Style="{StaticResource Body}"><Run Text="전직 " FontWeight="SemiBold" Foreground="{StaticResource Gold}" /><Run Text="{Binding Mode=OneTime}" /></TextBlock>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Border x:Name="AltPassiveEmpty" Style="{StaticResource AltRow}">
+                      <TextBlock Style="{StaticResource Sub}" Text="새로 찍을 주요 패시브가 없어요." />
+                    </Border>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="AltGearSection" Margin="0,0,0,20">
+              <DockPanel Margin="0,0,0,7">
+                <Button DockPanel.Dock="Right" Content="자세히 ›" Style="{StaticResource AltMoreButton}" Tag="Gear" ToolTip="장비 탭에서 고르는 요령까지 봐요" AutomationProperties.Name="장비 자세히" />
+                <TextBlock TextWrapping="Wrap"><Run Text="장비" FontSize="16" FontWeight="SemiBold" /><Run Text=" " /><Run x:Name="AltGearNote" Foreground="{StaticResource Muted}" /></TextBlock>
+              </DockPanel>
+              <Border Style="{StaticResource Card}" Padding="0">
+                <StackPanel Margin="0,0,0,-1">
+                  <ItemsControl x:Name="AltGearList" ItemTemplate="{StaticResource AltGearTemplate}" Focusable="False" />
+                  <Button x:Name="AltSameGearButton" Style="{StaticResource AltFoldButton}" Click="OnAltSameGearClick" />
+                  <ItemsControl x:Name="AltSameGearList" ItemTemplate="{StaticResource AltGearTemplate}" Focusable="False" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel x:Name="AltQuestSection" Margin="0,0,0,20">
+              <DockPanel Margin="0,0,0,7">
+                <Button DockPanel.Dock="Right" Content="자세히 ›" Style="{StaticResource AltMoreButton}" Tag="Quest" ToolTip="퀘스트 보상 탭에서 모든 막의 보상을 봐요" AutomationProperties.Name="퀘스트 보상 자세히" />
+                <TextBlock TextWrapping="Wrap"><Run Text="퀘스트 보상" FontSize="16" FontWeight="SemiBold" /><Run Text=" " /><Run x:Name="AltQuestNote" Foreground="{StaticResource Muted}" /></TextBlock>
+              </DockPanel>
+              <Border Style="{StaticResource Card}" Padding="0">
+                <StackPanel Margin="0,0,0,-1">
+                  <ItemsControl x:Name="AltQuestList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Style="{StaticResource AltRow}">
+                          <CheckBox Style="{StaticResource TodoCheck}" IsChecked="{Binding Done, Mode=TwoWay}" Click="OnAltCheckClick" AutomationProperties.Name="{Binding Todo}">
+                            <DockPanel>
+                              <StackPanel>
+                                <StackPanel.Style>
+                                  <Style TargetType="StackPanel">
+                                    <Setter Property="DockPanel.Dock" Value="Right" />
+                                    <Setter Property="Width" Value="330" />
+                                    <Setter Property="Margin" Value="16,0,0,0" />
+                                    <Setter Property="VerticalAlignment" Value="Center" />
+                                    <Style.Triggers>
+                                      <DataTrigger Binding="{Binding IsSlim, RelativeSource={RelativeSource AncestorType=views:BuildWindow}}" Value="True">
+                                        <Setter Property="DockPanel.Dock" Value="Bottom" />
+                                        <Setter Property="Width" Value="NaN" />
+                                        <Setter Property="Margin" Value="0,2,0,0" />
+                                      </DataTrigger>
+                                    </Style.Triggers>
+                                  </Style>
+                                </StackPanel.Style>
+                                <TextBlock Text="{Binding Reward}" Foreground="{StaticResource Good}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Pick}" Style="{StaticResource OptionalText}" FontSize="12.5" Foreground="{StaticResource Gold}" Margin="0,1,0,0" />
+                              </StackPanel>
+                              <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Todo}" Style="{StaticResource AltCheckText}" />
+                                <TextBlock Text="{Binding Area}" Style="{StaticResource Sub}" FontSize="12.5" />
+                              </StackPanel>
+                            </DockPanel>
+                          </CheckBox>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Button x:Name="AltQuestHidden" Style="{StaticResource AltFoldButton}" Click="OnAltShowDoneClick" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+            <TextBlock x:Name="AltMissedText" Style="{StaticResource Sub}" Margin="2,-12,0,20" />
+
+            <StackPanel x:Name="AltNextSection" Margin="0,0,0,8">
+              <TextBlock TextWrapping="Wrap" Margin="0,0,0,7"><Run Text="다음 구간 미리 준비" FontSize="16" FontWeight="SemiBold" /><Run Text=" " /><Run x:Name="AltNextNote" Foreground="{StaticResource Muted}" /></TextBlock>
+              <Border Style="{StaticResource Card}" Padding="0">
+                <StackPanel Margin="0,0,0,-1">
+                  <Border x:Name="AltAheadSkillBox" Style="{StaticResource AltRow}">
+                    <DockPanel>
+                      <TextBlock Text="새로 쓸 스킬" Style="{StaticResource AltName}" />
+                      <ItemsControl x:Name="AltAheadSkillList" ItemTemplate="{StaticResource AltChipTemplate}" ItemsPanel="{StaticResource WrapItems}" Focusable="False" />
+                    </DockPanel>
+                  </Border>
+                  <Border x:Name="AltAheadRefundBox" Style="{StaticResource AltRow}">
+                    <TextBlock x:Name="AltAheadRefundText" Style="{StaticResource Body}" />
+                  </Border>
+                  <ItemsControl x:Name="AltBuyList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border Style="{StaticResource AltRow}">
+                          <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource AltPriceButton}" />
+                            <TextBlock Text="{Binding Slot}" Style="{StaticResource AltName}" FontWeight="Normal" Foreground="{StaticResource Muted}" />
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                          </DockPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Border x:Name="AltAheadEmpty" Style="{StaticResource AltRow}">
+                    <TextBlock Style="{StaticResource Sub}" Text="미리 준비할 것이 없어요. 레벨만 올리면 돼요." />
+                  </Border>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </StackPanel>
 
           <!-- 시작하기 -->
           <StackPanel x:Name="StartPanel">
@@ -819,26 +1254,12 @@
                 <Button Content="+" Click="OnMapZoomInClick" Margin="0" AutomationProperties.Name="확대" />
               </StackPanel>
             <Border BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4">
-              <views:PassiveTreeView x:Name="PassiveMap" Height="380" />
+              <Grid>
+                <views:PassiveTreeView x:Name="PassiveMap" HasCornerButton="True" Height="380" />
+                <Button Style="{StaticResource MapPopupButton}" />
+              </Grid>
             </Border>
-            <WrapPanel Margin="0,8,0,0">
-              <Ellipse Width="11" Height="11" Fill="#FFC09A66" /><TextBlock Text="이미 찍은 길" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
-              <Ellipse Width="11" Height="11" Fill="#FFA78BFA" /><TextBlock Text="이번에 찍을 길" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
-              <StackPanel x:Name="FirstSetLegend" Orientation="Horizontal">
-                <Ellipse Width="11" Height="11" Fill="#FFFF5A36" /><TextBlock Text="무기 세트 1에만 찍을 길" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
-              </StackPanel>
-              <StackPanel x:Name="SecondSetLegend" Orientation="Horizontal">
-                <Ellipse Width="11" Height="11" Fill="#FF34D35E" /><TextBlock Text="무기 세트 2에만 찍을 길" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
-              </StackPanel>
-              <StackPanel x:Name="SetDoneLegend" Orientation="Horizontal">
-                <Ellipse Width="11" Height="11" Fill="#FF9A3620" /><Ellipse Width="11" Height="11" Fill="#FF1F7A3A" Margin="3,0,0,0" />
-                <TextBlock Text="이미 찍은 무기 세트 1, 2" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
-              </StackPanel>
-              <StackPanel x:Name="RefundLegend" Orientation="Horizontal">
-                <Path Data="M1,1 L10,10 M10,1 L1,10" Stroke="#FFF5F5F4" StrokeThickness="2.4" Width="11" Height="11" VerticalAlignment="Center" /><TextBlock Text="되돌릴 칸" Foreground="{StaticResource Muted}" Margin="6,0,16,0" />
-              </StackPanel>
-              <TextBlock Text="칸에 마우스를 올리면 설명이 떠요. 끌어서 옮기고, 휠로 확대해요" Foreground="{StaticResource Faint}" />
-            </WrapPanel>
+            <views:PassiveLegend x:Name="Legend" Margin="0,8,0,0" />
             </StackPanel>
             </Expander>
             <ItemsControl x:Name="PassiveList" Focusable="False">
