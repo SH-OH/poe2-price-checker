@@ -44,8 +44,8 @@
                       </StackPanel>
                       <StackPanel>
                         <TextBlock Text="{Binding Row.Name}" Foreground="{Binding Row.NameBrush}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding Row.Info}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,1,0,0"
-                                   Visibility="{Binding Row.HasInfo, Converter={StaticResource Visible}}" />
+                        <TextBlock FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,1,0,0"
+                                   Visibility="{Binding Row.HasInfo, Converter={StaticResource Visible}}"><Run Text="{Binding Row.Info, Mode=OneWay}" /><Run Text="{Binding Row.StatesGap, Mode=OneWay}" /><Run Text="{Binding Row.States, Mode=OneWay}" Foreground="{StaticResource Warn}" /></TextBlock>
                         <TextBlock Text="{Binding Reason}" FontSize="12.5" Foreground="{StaticResource Good}" TextWrapping="Wrap" Margin="0,5,0,0" />
                         <TextBlock Text="{Binding Row.Properties}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Visibility="{Binding Row.HasProperties, Converter={StaticResource Visible}}" />

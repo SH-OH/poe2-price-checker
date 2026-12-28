@@ -123,7 +123,10 @@ public partial class BuyPickPanel : UserControl
             Edge = rank == 1 ? GoldBrush : LineBrush;
             Reason = ReasonOf(pick);
             Converted = listing.CurrencyId != "exalted" && listing.ExaltedValue is { } exalted ? $"약 {PriceWindow.FormatNumber(exalted)} 엑잘티드" : string.Empty;
-            Caution = listing.Corrupted ? "타락한 아이템이라 더 고칠 수 없습니다." : string.Empty;
+            Caution = listing.Corrupted ? "타락한 아이템이라 더 고칠 수 없습니다."
+                : listing.Mirrored ? "복제된 아이템이라 더 고칠 수 없습니다."
+                : listing.Sanctified ? "축성된 아이템이라 거의 고칠 수 없습니다."
+                : string.Empty;
             Where = $"목록 위에서 {pick.Position}번째" + (listing.Seller is { } seller ? $" · 판매자 {seller}" : string.Empty)
                 + (listing.Indexed is { } at ? $" · {PriceWindow.FormatAgo(at)} 올림" : string.Empty);
 
