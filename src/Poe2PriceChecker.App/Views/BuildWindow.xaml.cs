@@ -26,6 +26,7 @@ public partial class BuildWindow : Window
 
     private enum Tab
     {
+        Alt,
         Start,
         Todo,
         Skill,
@@ -39,7 +40,7 @@ public partial class BuildWindow : Window
 
     private static readonly (Tab Tab, string Name)[] Tabs =
     [
-        (Tab.Start, "시작하기"), (Tab.Todo, "할 일"), (Tab.Skill, "스킬"), (Tab.Passive, "패시브"),
+        (Tab.Alt, "부캐 키우기"), (Tab.Start, "시작하기"), (Tab.Todo, "할 일"), (Tab.Skill, "스킬"), (Tab.Passive, "패시브"),
         (Tab.Gear, "장비"), (Tab.Quest, "퀘스트 보상"), (Tab.Endgame, "엔드게임"), (Tab.Atlas, "아틀라스"), (Tab.Help, "도움말"),
     ];
 
@@ -56,9 +57,12 @@ public partial class BuildWindow : Window
     private bool checking = true;
     private bool checkFailed;
 
-    public BuildWindow(BuildCatalogClient client, BuildSeenStore seen, IEnumerable<BuildCharacter> characters, string? characterId, IEnumerable<string>? folded = null)
+    public BuildWindow(BuildCatalogClient client, BuildSeenStore seen, IEnumerable<BuildCharacter> characters, string? characterId, IEnumerable<string>? folded = null,
+        BuildAltView? altView = null)
     {
         InitializeComponent();
+        this.altView = altView ?? new BuildAltView();
+        AltHideDone.IsChecked = this.altView.HideDone;
         this.client = client;
         this.seen = seen;
         this.characters = [.. characters];
@@ -84,6 +88,14 @@ public partial class BuildWindow : Window
                 Close();
             }
         };
+        // 창을 보여 주기 직전에 자리가 정해진다. 그때 좁은 창으로 바꿔야 넓은 창이 잠깐 비치지 않는다.
+        SourceInitialized += (_, _) =>
+        {
+            placed = true;
+            FitWidth();
+            ShowBars();
+        };
+        Closing += (_, _) => RememberNarrowPlace();
         Closed += (_, _) => SaveCharacters();
         Loaded += async (_, _) => await RefreshAsync();
         Render();
@@ -193,9 +205,13 @@ public partial class BuildWindow : Window
     {
         TitleText.Text = "빌드 찾기";
         SubtitleText.Text = "캐릭터마다 레벨과 빌드를 고르면 처음부터 엔드게임까지 순서대로 알려 줘요";
-        BackButton.Visibility = PlannerButton.Visibility = PlannerBox.Visibility = LevelStepper.Visibility = TabBar.Visibility = Visibility.Collapsed;
+        PlannerBox.Visibility = LevelStepper.Visibility = Visibility.Collapsed;
         BuildView.Visibility = Visibility.Collapsed;
         PickView.Visibility = Visibility.Visible;
+        mapWindow?.Close();
+        altReturn = null;
+        FitWidth();
+        ShowBars();
 
         var current = Catalog.CurrentBuilds;
         CharacterList.ItemsSource = characters.Select(item => new CharacterRow(item, BuildOf(item), current.Any(shown => shown.Id == item.BuildId), item == character)).ToList();
@@ -217,8 +233,9 @@ public partial class BuildWindow : Window
         var name = character!.DisplayName(shown.Name);
         TitleText.Text = name;
         SubtitleText.Text = $"{(name == shown.Name ? string.Empty : $"{shown.Name} · ")}{shown.ClassName} · {shown.Ascendancy} · 패치 {shown.Patch ?? Catalog.Patch.Version} 기준, {shown.CheckedOn ?? Catalog.CheckedOn:M월 d일} 확인";
-        BackButton.Visibility = LevelStepper.Visibility = TabBar.Visibility = Visibility.Visible;
-        PlannerButton.Visibility = shown.Planner is null ? Visibility.Collapsed : Visibility.Visible;
+        TitleText.ToolTip = name;
+        SubtitleText.ToolTip = SubtitleText.Text;
+        LevelStepper.Visibility = Visibility.Visible;
         PlannerBox.Visibility = Visibility.Collapsed;
         StepperText.Text = character.Level.ToString();
         PickView.Visibility = Visibility.Collapsed;
@@ -243,6 +260,7 @@ public partial class BuildWindow : Window
     {
         character!.Tab = tab.ToString();
         TabList.ItemsSource = Tabs.Select(item => new TabChoice(item.Tab, item.Name, item.Tab == tab, changes.Any(change => TabOf(change.Section) == item.Tab))).ToList();
+        AltPanel.Visibility = Shown(Tab.Alt);
         StartPanel.Visibility = Shown(Tab.Start);
         TodoPanel.Visibility = Shown(Tab.Todo);
         SkillPanel.Visibility = Shown(Tab.Skill);
@@ -255,8 +273,15 @@ public partial class BuildWindow : Window
         StageList.Visibility = tab is Tab.Todo or Tab.Skill or Tab.Passive or Tab.Gear ? Visibility.Visible : Visibility.Collapsed;
 
         var next = Array.FindIndex(Tabs, item => item.Tab == tab) + 1;
-        NextTabButton.Visibility = next < Tabs.Length ? Visibility.Visible : Visibility.Collapsed;
+        NextTabButton.Visibility = next < Tabs.Length && tab != Tab.Alt ? Visibility.Visible : Visibility.Collapsed;
         NextTabButton.Content = next < Tabs.Length ? $"다음: {Tabs[next].Name}" : null;
+        if (tab == Tab.Alt)
+        {
+            altReturn = null;
+        }
+
+        FitWidth();
+        ShowBars();
 
         Visibility Shown(Tab panel) => tab == panel ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -274,6 +299,16 @@ public partial class BuildWindow : Window
 
     private void OpenTab(Tab next)
     {
+        if (build is { } shown && tab != next && (tab == Tab.Alt || next == Tab.Alt))
+        {
+            // 요약은 언제나 내 레벨의 구간이고, 요약과 원래 탭은 같은 체크를 쓴다. 오갈 때 구간과 체크를 맞춘다.
+            stageIndex = shown.StageIndexFor(character!.Level);
+            altReturn = tab == Tab.Alt ? Scroll.VerticalOffset : null;
+            tab = next;
+            ShowStage(shown);
+            ShowQuests(shown);
+        }
+
         tab = next;
         ShowTab();
         SaveCharacters();
@@ -310,6 +345,10 @@ public partial class BuildWindow : Window
         GearList.ItemsSource = selected.Gear.Select(gear => new GearRow(gear, MarkOf(BuildSection.Gear, gear.Slot, selected.From))).ToList();
         ShowPassives(shown, selected);
         ShowProgress();
+        if (tab == Tab.Alt)
+        {
+            ShowAlt(shown);
+        }
     }
 
     private static string Levels(BuildStage stage) => stage.To >= 100 ? $"레벨 {stage.From}부터" : $"레벨 {stage.From}~{stage.To}";
@@ -456,6 +495,10 @@ public partial class BuildWindow : Window
         }
 
         PassiveMap.Show(shown.ClassName, taken, selected.Passives);
+        AltMap.Show(shown.ClassName, taken, selected.Passives);
+        Legend.Show(taken, selected.Passives);
+        currentTaken = taken;
+        ShowMapWindow();
         var number = 0;
         PassiveList.ItemsSource = selected.Passives
             .Select(group => new PassiveGroupRow(
@@ -469,12 +512,6 @@ public partial class BuildWindow : Window
                 $"{character!.Id}/{selected.From}/passive/{group.Name}"))
             .ToList();
         PassiveEmpty.Visibility = selected.Passives.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        FirstSetLegend.Visibility = Shown(selected.Passives.Any(group => group.WeaponSet == 1));
-        SecondSetLegend.Visibility = Shown(selected.Passives.Any(group => group.WeaponSet == 2));
-        SetDoneLegend.Visibility = Shown(taken.All.Count > taken.Shared.Count);
-        RefundLegend.Visibility = Shown(selected.Passives.Any(group => group.Refund is { Count: > 0 }));
-
-        static Visibility Shown(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ShowQuests(Build shown)
@@ -605,6 +642,14 @@ public partial class BuildWindow : Window
         {
             stageIndex = shown.StageIndexFor(current.Level);
             ShowStage(shown);
+            if (tab == Tab.Alt)
+            {
+                Scroll.ScrollToTop();
+            }
+        }
+        else if (tab == Tab.Alt)
+        {
+            ShowAlt(shown);
         }
     }
 
@@ -831,14 +876,14 @@ public partial class BuildWindow : Window
 
     private void OnPriceClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: IPricedRow { Prices: { Count: > 0 } prices } } button)
+        if (sender is not FrameworkElement { DataContext: IPricedRow { Prices: { Count: > 0 } prices } row } button)
         {
             return;
         }
 
         if (prices.Count == 1)
         {
-            RequestPrice(prices[0]);
+            RequestPrice(prices[0], row.PriceStage);
             return;
         }
 
@@ -853,19 +898,19 @@ public partial class BuildWindow : Window
         {
             if (args.OriginalSource is MenuItem { DataContext: PriceChoice choice })
             {
-                RequestPrice(choice.Price);
+                RequestPrice(choice.Price, row.PriceStage);
             }
         }));
         menu.IsOpen = true;
     }
 
     /// <summary>보고 있는 구간과 내 레벨에 찰 수 있는 것만 찾게 한다.</summary>
-    private void RequestPrice(BuildPrice price)
+    private void RequestPrice(BuildPrice price, BuildStage? stage)
     {
         if (build is { } shown && character is { } current)
         {
             // 준비물은 구간과 상관없이 시작하기 탭에 있어서 내 레벨만 본다.
-            var stage = shown.Stages[tab == Tab.Start ? shown.StageIndexFor(current.Level) : stageIndex];
+            stage ??= shown.Stages[tab == Tab.Start ? shown.StageIndexFor(current.Level) : stageIndex];
             PriceRequested?.Invoke(price, price.MaxLevelFor(current.Level, stage));
         }
     }
@@ -970,6 +1015,9 @@ public partial class BuildWindow : Window
     private interface IPricedRow
     {
         IReadOnlyList<BuildPrice> Prices { get; }
+
+        /// <summary>착용 레벨을 맞출 구간. null이면 보고 있는 구간.</summary>
+        BuildStage? PriceStage => null;
     }
 
     /// <summary>"시세 보기"를 눌렀을 때 뜨는 목록의 한 줄.</summary>
@@ -1126,6 +1174,9 @@ public partial class BuildWindow : Window
     private sealed class SupportChip(string name, string key, int? level) : CheckRow(key, false, null)
     {
         public string Name { get; } = name;
+
+        /// <summary>앞 구간에는 없던 젬이다. "부캐 키우기"에서만 표시한다.</summary>
+        public bool IsNew { get; init; }
 
         public string Level { get; } = level switch
         {

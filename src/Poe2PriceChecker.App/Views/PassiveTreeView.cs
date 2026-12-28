@@ -25,13 +25,13 @@ public sealed class PassiveTreeView : FrameworkElement
     private static readonly Brush EdgeBrush = Frozen(0x3A, 0x36, 0x33);
     private static readonly Brush SmallBrush = Frozen(0x57, 0x53, 0x4E);
     private static readonly Brush NotableBrush = Frozen(0x78, 0x71, 0x6C);
-    private static readonly Brush DoneBrush = Frozen(0xC0, 0x9A, 0x66);
-    private static readonly Brush NextBrush = Frozen(0xA7, 0x8B, 0xFA);
-    private static readonly Brush FirstSetBrush = Frozen(0xFF, 0x5A, 0x36);
-    private static readonly Brush FirstSetDoneBrush = Frozen(0x9A, 0x36, 0x20);
-    private static readonly Brush SecondSetBrush = Frozen(0x34, 0xD3, 0x5E);
-    private static readonly Brush SecondSetDoneBrush = Frozen(0x1F, 0x7A, 0x3A);
-    private static readonly Brush RefundBrush = Frozen(0xF5, 0xF5, 0xF4);
+    internal static readonly Brush DoneBrush = Frozen(0xC0, 0x9A, 0x66);
+    internal static readonly Brush NextBrush = Frozen(0xA7, 0x8B, 0xFA);
+    internal static readonly Brush FirstSetBrush = Frozen(0xFF, 0x5A, 0x36);
+    internal static readonly Brush FirstSetDoneBrush = Frozen(0x9A, 0x36, 0x20);
+    internal static readonly Brush SecondSetBrush = Frozen(0x34, 0xD3, 0x5E);
+    internal static readonly Brush SecondSetDoneBrush = Frozen(0x1F, 0x7A, 0x3A);
+    internal static readonly Brush RefundBrush = Frozen(0xF5, 0xF5, 0xF4);
     private static readonly Brush LabelBack = Frozen(0x1C, 0x19, 0x17, 0xE6);
     private static readonly Brush LabelText = Frozen(0xE7, 0xE5, 0xE4);
     private static readonly Brush SubtleBrush = Frozen(0xA8, 0xA2, 0x9E);
@@ -74,7 +74,7 @@ public sealed class PassiveTreeView : FrameworkElement
         Unloaded += (_, _) => Hover(null);
         SizeChanged += (_, _) =>
         {
-            if (fitted)
+            if (fitted && !Fixed)
             {
                 UpdateView();
             }
@@ -88,8 +88,14 @@ public sealed class PassiveTreeView : FrameworkElement
     /// <summary>시작 칸에 마우스를 올렸을 때 보일 말.</summary>
     public string StartText { get; init; } = "내 직업의 시작점";
 
-    /// <summary>true면 언제나 트리 전체를 보여 주고, 끌기와 확대를 하지 않는다. 휠은 창을 넘기는 데 쓴다.</summary>
+    /// <summary>true면 끌기와 확대를 하지 않고, 크기가 바뀔 때마다 다시 맞춘다. 휠은 창을 넘기는 데 쓴다. 보통은 트리 전체를 보여 준다.</summary>
     public bool Fixed { get; init; }
+
+    /// <summary>Fixed일 때 트리 전체가 아니라 이번 구간의 길만 보여 준다.</summary>
+    public bool FixedOnFocus { get; init; }
+
+    /// <summary>오른쪽 위에 버튼을 얹었는지. 그 자리에는 이름표를 놓지 않는다.</summary>
+    public bool HasCornerButton { get; init; }
 
     protected override int VisualChildrenCount => visuals.Count;
 
@@ -284,7 +290,7 @@ public sealed class PassiveTreeView : FrameworkElement
     /// <summary>이번 구간의 길이 모두 보이게 맞춘다.</summary>
     public void ShowFocus()
     {
-        if (Fixed)
+        if (Fixed && !FixedOnFocus)
         {
             ShowWhole();
         }
@@ -357,6 +363,11 @@ public sealed class PassiveTreeView : FrameworkElement
     private void DrawLabels()
     {
         var used = new List<Rect>();
+        if (HasCornerButton)
+        {
+            used.Add(new Rect(Math.Max(0, ActualWidth - 42), 0, 42, 40));
+        }
+
         var ring = hovered is { } over ? new Point(over.X * scale + offset.X, over.Y * scale + offset.Y) : (Point?)null;
         var pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var spots = labels.Select(label => new Point(label.Point.X * scale + offset.X, label.Point.Y * scale + offset.Y)).ToList();
