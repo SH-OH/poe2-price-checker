@@ -39,6 +39,28 @@ public sealed record ListedMod(string Category, string Text)
     /// <summary>증강물의 "결속됨" 효과. 샤먼 전직의 "마지의 지혜"를 찍은 캐릭터만 받는다.</summary>
     public bool Bonded { get; init; }
 
+    /// <summary>바알 고유 아이템이 함양되면서 바뀐 옵션.</summary>
+    public bool Mutated { get; init; }
+
+    /// <summary>옵션 앞에 붙일 분류. 일반 옵션과, 글에 "스킬 부여"라고 적힌 스킬에는 붙이지 않아 null이다.</summary>
+    public string? Label => Mutated ? "함양" : Category switch
+    {
+        "explicit" or "skill" => null,
+        UtilityCategory => "효과",
+        NotableCategory => "할당한 패시브",
+        VeiledCategory => "드러나지 않음",
+        _ => ItemSearchIndex.StatCategoryLabel(Category) ?? Category,
+    };
+
+    /// <summary>호신부를 쓸 때 받는 효과. 예: "카오스 저항 +18%".</summary>
+    internal const string UtilityCategory = "utility";
+
+    /// <summary>인챈트로 할당한 패시브가 주는 효과. 인챈트에는 패시브의 이름만 적혀 있다.</summary>
+    internal const string NotableCategory = "notable";
+
+    /// <summary>아직 드러나지 않은 훼손 옵션.</summary>
+    internal const string VeiledCategory = "veiled";
+
     /// <summary>글에 적힌 첫 번째 수치.</summary>
     public double? Value { get; init; }
 
@@ -103,6 +125,18 @@ public sealed record MarketListing(
     /// <summary>옵션이 보이지 않는 미확인 아이템.</summary>
     public bool Unidentified { get; init; }
 
+    /// <summary>복제된 아이템. 더 고칠 수 없다.</summary>
+    public bool Mirrored { get; init; }
+
+    /// <summary>축성된 아이템. 고치는 방법이 거의 다 막힌다.</summary>
+    public bool Sanctified { get; init; }
+
+    /// <summary>살 때 알아야 할 아이템의 상태. 예: "두 번 타락", "복제됨". 없으면 비어 있다.</summary>
+    public IReadOnlyList<string> States { get; init; } = [];
+
+    /// <summary>아이템이 주는 스킬. Mods에도 "skill" 분류로 들어 있다.</summary>
+    public IReadOnlyList<GrantedSkill> Skills { get; init; } = [];
+
     /// <summary>옵션 이름이 붙지 않은 베이스 유형.</summary>
     public string? BaseType { get; init; }
 
@@ -110,6 +144,9 @@ public sealed record MarketListing(
     public string? Slot { get; init; }
 
     public ListedStats Stats { get; init; } = new();
+
+    /// <summary>거래소가 장비 수치 필터에서 견주는 값. 열쇠는 필터 id다. 예: 방어도는 ar.</summary>
+    public IReadOnlyDictionary<string, double> FilterValues { get; init; } = new Dictionary<string, double>();
 
     /// <summary>증강물 홈과 박힌 룬. 홈이 없거나 젬이면 null.</summary>
     public ItemSockets? Sockets { get; init; }
@@ -345,10 +382,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         return result;
     }
 
-    /// <summary>옵션 정렬로 이만큼 순서를 가렸으면, 남은 매물의 순서를 가리려고 거래소에서 더 찾지 않는다.</summary>
+    /// <summary>수치 정렬로 이만큼 순서를 가렸으면, 남은 매물의 순서를 가리려고 거래소에서 더 찾지 않는다.</summary>
     public const int EnoughRanked = 20;
 
-    /// <summary>원래 순서로 찾은 앞쪽 매물을 모두 받아 그 안에서 옵션으로 정렬한다. 정렬만 바꾸면 거래소에서 다시 찾지 않는다.</summary>
+    /// <summary>원래 순서로 찾은 앞쪽 매물을 모두 받아 그 안에서 수치로 정렬한다. 정렬만 바꾸면 거래소에서 다시 찾지 않는다.</summary>
     private async Task<ItemSearchResult> SortFrontAsync(ItemSearchQuery query, string league, bool refresh, RequestWait wait, CancellationToken cancellationToken)
     {
         var front = await SearchAsync(query with { StatSorts = [], SortsFrontOnly = false }, league, cancellationToken, refresh, wait);
@@ -370,18 +407,18 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     }
 
     /// <summary>
-    /// 전체 매물을 옵션 수치로 정렬한다. 거래소는 옵션 id 하나로만 정렬하므로, 이름이 같은 옵션이 여럿이면 id마다 따로 정렬해 합친다.
+    /// 전체 매물을 수치로 정렬한다. 거래소는 옵션 id 하나로만 정렬하므로, 이름이 같은 옵션이 여럿이면 id마다 따로 정렬해 합친다.
     /// 대개 아이템 종류마다 한 가지 id만 붙어 있어서 나머지 검색은 비어 있다.
     /// </summary>
     private async Task<ItemSearchResult> RankSameNamesAsync(ItemSearchQuery query, string league, TradeCatalog catalog, RequestWait wait, CancellationToken cancellationToken)
     {
-        var at = query.StatSorts.TakeWhile(sort => sort.Stat.SameIds.Count == 0).Count();
+        var at = query.StatSorts.TakeWhile(sort => sort.SameIds.Count == 0).Count();
         if (at == query.StatSorts.Count)
         {
             return await RankAsync(query, league, catalog, wait, cancellationToken);
         }
 
-        var stat = query.StatSorts[at].Stat;
+        var stat = query.StatSorts[at].Stat!;
         // 이 옵션이 없는 매물도 맨 뒤에 나올 수 있게 첫 검색에는 조건을 더하지 않는다.
         var first = await RankSameNamesAsync(By(stat.Id), league, catalog, wait, cancellationToken);
         var warning = first.Warning;
@@ -489,7 +526,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
             catch (TradeApiException ex) when (ties is not null)
             {
-                result.Warning = $"옵션 수치가 같은 매물의 순서는 다 가리지 못했습니다. {ex.Message}";
+                result.Warning = $"수치가 같은 매물의 순서는 다 가리지 못했습니다. {ex.Message}";
                 ranked.AddRange(Order(ties));
                 break;
             }
@@ -521,7 +558,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                 break;
             }
 
-            var key = step.StatSorts[0].Stat;
+            var key = step.StatSorts[0];
             var found = await FetchNextAsync(result, catalog, wait, cancellationToken);
             if (!complete && result.PendingIds.Count > PageSize)
             {
@@ -529,7 +566,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                 var rest = result.PendingIds.ToList();
                 var tail = await FetchAsync(result, rest[^PageSize..], catalog, wait, cancellationToken);
                 result.PendingIds.Clear();
-                if (found.Count == 0 || tail.Count == 0 || ModCondition.ValueIn(found[0], key) != ModCondition.ValueIn(tail[^1], key))
+                if (found.Count == 0 || tail.Count == 0 || key.ValueIn(found[0]) != key.ValueIn(tail[^1]))
                 {
                     foreach (var id in rest[..^PageSize])
                     {
@@ -542,26 +579,20 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
 
             await FetchRestAsync();
-            if (complete || found.Count == 0 || ModCondition.ValueIn(found[^1], key) is not { } edge)
+            if (complete || found.Count == 0 || key.ValueIn(found[^1]) is not { } edge)
             {
                 ranked.AddRange(Order(found));
                 break;
             }
 
-            ranked.AddRange(Order(found.Where(listing => ModCondition.ValueIn(listing, key) != edge)));
+            ranked.AddRange(Order(found.Where(listing => key.ValueIn(listing) != edge)));
             if (ranked.Count >= EnoughRanked)
             {
                 break;
             }
 
-            ties = found.Where(listing => ModCondition.ValueIn(listing, key) == edge).ToList();
-            // 매물에는 소수 첫째 자리까지만 적히고, 거래소는 그보다 자세한 수치로 찾는다.
-            const double margin = 0.05;
-            step = step with
-            {
-                StatSorts = [.. step.StatSorts.Skip(1)],
-                StatGroups = [.. step.StatGroups, new StatGroup(StatGroupKind.And, [new StatCondition(key.Id, edge - margin, edge + margin)])],
-            };
+            ties = found.Where(listing => key.ValueIn(listing) == edge).ToList();
+            step = key.Narrow(step, edge) with { StatSorts = [.. step.StatSorts.Skip(1)] };
 
             async Task FetchRestAsync()
             {
@@ -578,13 +609,13 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         IEnumerable<MarketListing> Order(IEnumerable<MarketListing> listings) => SortByStats(Sort([.. listings], query.Sort), query.StatSorts);
     }
 
-    /// <summary>옵션 수치로 정렬한다. 수치가 모두 같으면 원래 순서를 지키고, 그 옵션이 없는 매물은 맨 뒤에 둔다.</summary>
+    /// <summary>수치로 정렬한다. 수치가 모두 같으면 원래 순서를 지키고, 그 수치가 없는 매물은 맨 뒤에 둔다.</summary>
     private static List<MarketListing> SortByStats(IReadOnlyList<MarketListing> listings, IReadOnlyList<StatSort> sorts)
     {
         var ordered = listings.OrderBy(_ => 0);
         foreach (var sort in sorts)
         {
-            ordered = ordered.ThenBy(listing => ModCondition.ValueIn(listing, sort.Stat) is { } value ? (sort.Descending ? -value : value) : double.PositiveInfinity);
+            ordered = ordered.ThenBy(listing => sort.ValueIn(listing) is { } value ? (sort.Descending ? -value : value) : double.PositiveInfinity);
         }
 
         return [.. ordered];
@@ -664,7 +695,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     /// <summary>리그와 요청 본문이 같으면 같은 검색이다.</summary>
     private static string Key(ItemSearchQuery query, string league) =>
         string.Join('|', league, query.Target.Kind, query.Target.Value, query.Method, query.Sort, query.Quantity,
-            query.SortsByStats ? $"{query.SortsFrontOnly}:{string.Join(',', query.StatSorts.Select(sort => $"{sort.Stat.Id} {sort.Descending}"))}" : null,
+            query.SortsByStats ? $"{query.SortsFrontOnly}:{string.Join(',', query.StatSorts.Select(sort => $"{sort.Id} {sort.Descending}"))}" : null,
             query.UsesItemSearch ? query.BuildSearch().ToJsonString() : null, query.UsesExchange ? query.BuildExchange().ToJsonString() : null);
 
     /// <summary>같은 검색의 다음 매물을 받아 목록에 더한다.</summary>
@@ -844,7 +875,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         var price = listing.Price ?? new ListingPrice();
 
         var item = fetched.Item;
-        var mods = ReadMods(item);
+        var skills = GrantedSkill.Read(item);
+        List<ListedMod> mods = [.. skills.Select(skill => skill.Mod), .. ReadMods(item)];
         var name = Text(item, "name");
         var type = Text(item, "typeLine");
         // 즉시 구입 매물에만 골드 수수료가 있다. 접속하지 않은 판매자의 직접 거래 매물은 그것까지 찾아 달라고 했을 때만 나온다.
@@ -856,11 +888,16 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             TypeLine = string.IsNullOrEmpty(name) ? null : type,
             Rarity = Text(item, "rarity"),
             ItemLevel = item.TryGetProperty("ilvl", out var level) && level.TryGetInt32(out var number) && number > 0 ? number : null,
-            Corrupted = item.TryGetProperty("corrupted", out var corrupted) && corrupted.ValueKind == JsonValueKind.True,
+            Corrupted = Is(item, "corrupted"),
             Unidentified = item.TryGetProperty("identified", out var identified) && identified.ValueKind == JsonValueKind.False,
+            Mirrored = Is(item, "duplicated"),
+            Sanctified = Is(item, "sanctified"),
+            States = ReadStates(item),
+            Skills = skills,
             BaseType = Text(item, "baseType"),
             Slot = ItemSlots.FromIcon(Text(item, "icon")),
             Stats = ReadStats(item),
+            FilterValues = FilterValues.Read(item),
             Sockets = ItemSockets.Read(item, mods),
             Properties = ReadProperties(item),
             Icon = Text(item, "icon"),
@@ -882,6 +919,34 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
     private static string? Text(JsonElement item, string property) =>
         item.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static bool Is(JsonElement item, string property) => item.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.True;
+
+    /// <summary>아이템에 켜져 있는 상태를 거래소의 "기타" 필터와 같은 말로 적는다. 분열과 훼손은 옵션마다 표시하므로 뺀다.</summary>
+    private static List<string> ReadStates(JsonElement item)
+    {
+        var states = new List<string>();
+        if (item.TryGetProperty("identified", out var identified) && identified.ValueKind == JsonValueKind.False)
+        {
+            states.Add(item.TryGetProperty("unidentifiedTier", out var tier) && tier.TryGetInt32(out var number) && number > 0 ? $"미확인 (등급 {number})" : "미확인");
+        }
+
+        // 두 번 타락한 아이템에는 두 표시가 모두 있다.
+        Add(Is(item, "doubleCorrupted") ? "doubleCorrupted" : "corrupted", Is(item, "doubleCorrupted") ? "두 번 타락" : "타락");
+        Add("duplicated", "복제됨");
+        Add("sanctified", "축성됨");
+        Add("mutated", "함양된 바알 고유");
+        Add("foreseeing", "예견");
+        return states;
+
+        void Add(string property, string text)
+        {
+            if (Is(item, property))
+            {
+                states.Add(text);
+            }
+        }
+    }
 
     /// <summary>젬에서 보여 줄 수치(레벨, 퀄리티)의 번호. 나머지는 스킬 설명이라 길기만 하다.</summary>
     private static readonly HashSet<int> GemProperties = [5, 6];
@@ -908,6 +973,12 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             Add([$"홈 {count}개"]);
         }
 
+        // 이름은 비어 있고 값에 무기 종류만 있다.
+        if (IsGem(item) && ReadValues(item, "weaponRequirements", null) is { Count: > 0 } weapons)
+        {
+            lines.Add($"쓸 수 있는 무기: {string.Join(", ", weapons.Select(weapon => weapon.Trim()))}");
+        }
+
         if (ReadValues(item, "requirements", null) is { Count: > 0 } needs)
         {
             lines.Add($"요구치: {string.Join(", ", needs)}");
@@ -920,7 +991,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         double? Number(string name) => extended.TryGetProperty(name, out var value) && value.TryGetDouble(out var number) ? number : null;
     }
 
-    private static List<string> ReadValues(JsonElement item, string property, HashSet<int>? types)
+    /// <param name="types">이 번호의 수치만 읽는다. null이면 모두 읽는다.</param>
+    /// <param name="except">읽지 않을 수치의 번호.</param>
+    /// <param name="separator">이름과 값 사이에 넣을 글.</param>
+    internal static List<string> ReadValues(JsonElement item, string property, HashSet<int>? types, int? except = null, string separator = " ")
     {
         var lines = new List<string>();
         if (!item.TryGetProperty(property, out var list) || list.ValueKind != JsonValueKind.Array)
@@ -931,7 +1005,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         foreach (var entry in list.EnumerateArray())
         {
             if (Text(entry, "name") is not { } name || !entry.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Array
-                || (types is not null && !(entry.TryGetProperty("type", out var type) && type.TryGetInt32(out var id) && types.Contains(id))))
+                || (types is not null && !(TypeOf(entry) is { } id && types.Contains(id)))
+                || (except is not null && TypeOf(entry) == except))
             {
                 continue;
             }
@@ -946,23 +1021,28 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
 
             name = StripMarkup(name);
-            lines.Add(name.Contains("{0}", StringComparison.Ordinal)
+            var atMax = entry.TryGetProperty("type", out var kind) && kind.ValueKind == JsonValueKind.Number && kind.TryGetInt32(out var kindId) ? FilterValues.AtMaxQualityText(item, kindId) : null;
+            lines.Add((name.Contains("{0}", StringComparison.Ordinal)
                 ? texts.Select((text, index) => (text, index)).Aggregate(name, (line, value) => line.Replace($"{{{value.index}}}", value.text, StringComparison.Ordinal))
-                : $"{name} {string.Join(", ", texts)}");
+                : $"{name}{separator}{string.Join(", ", texts)}") + atMax);
         }
 
         return lines;
+
+        static int? TypeOf(JsonElement entry) => entry.TryGetProperty("type", out var type) && type.TryGetInt32(out var id) ? id : null;
     }
 
     private static readonly (string Property, string Category)[] ModLists =
     [
         ("enchantMods", "enchant"),
         ("runeMods", "rune"),
+        ("utilityMods", ListedMod.UtilityCategory),
         ("implicitMods", "implicit"),
         ("fracturedMods", "fractured"),
         ("explicitMods", "explicit"),
         ("desecratedMods", "desecrated"),
         ("craftedMods", "crafted"),
+        ("veiledMods", ListedMod.VeiledCategory),
     ];
 
     private static readonly (string Property, string Category)[] TotalLists = [("pseudoMods", "pseudo")];
@@ -971,7 +1051,17 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     private const string BondedMark = "[ShamanOnlyMods";
 
     /// <summary>옵션 목록을 읽는다. 거래소는 옵션을 글자 하나로 주기도 하고 { description } 객체로 주기도 한다.</summary>
-    public static IReadOnlyList<ListedMod> ReadMods(JsonElement item) => ReadMods(item, ModLists);
+    public static IReadOnlyList<ListedMod> ReadMods(JsonElement item)
+    {
+        var mods = ReadMods(item, ModLists);
+        // 할당한 패시브의 효과는 그 이름이 적힌 인챈트 바로 뒤에 둔다. 모양: { name: "연마한 칼날", values: [["정확도 15% 증가", 0]] }.
+        mods.InsertRange(mods.FindLastIndex(mod => mod.Category == "enchant") + 1,
+            ReadValues(item, "notableProperties", null, separator: ": ").Select(text => new ListedMod(ListedMod.NotableCategory, text)));
+        return mods;
+    }
+
+    /// <summary>거래소가 explicitMods에 섞어 주는 옵션의 분류. 유물처럼 종류가 하나뿐이면 가릴 것이 없어 넣지 않는다.</summary>
+    private static readonly HashSet<string> MixedIntoExplicit = ["fractured", "desecrated", "crafted"];
 
     private static List<ListedMod> ReadMods(JsonElement item, (string Property, string Category)[] lists)
     {
@@ -993,8 +1083,14 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                     continue;
                 }
 
-                var line = new ListedMod(category, StripMarkup(text)) { Bonded = text.Contains(BondedMark, StringComparison.Ordinal) };
-                mods.Add(mod.ValueKind == JsonValueKind.Object ? WithDetail(line, mod) : line);
+                var isObject = mod.ValueKind == JsonValueKind.Object;
+                var own = isObject && category == "explicit" && Text(mod, "domain") is { } domain && MixedIntoExplicit.Contains(domain) ? domain : category;
+                var line = new ListedMod(own, StripMarkup(text))
+                {
+                    Bonded = text.Contains(BondedMark, StringComparison.Ordinal),
+                    Mutated = isObject && mod.TryGetProperty("flags", out var flags) && flags.ValueKind == JsonValueKind.Object && Is(flags, "mutated"),
+                };
+                mods.Add(isObject ? WithDetail(line, mod) : line);
             }
         }
 

@@ -70,9 +70,13 @@ public partial class BuildWindow
         AltNeedList.ItemsSource = needs.Select(need => new NoteRow(need.Name, need.Detail, null, null) { Prices = PricesOf(need.Prices, need.Item) }).ToList();
         AltNeedSection.Visibility = VisibleIf(needs.Count > 0);
 
-        var todos = stage.Todos.Select(todo => Checked(new TodoRow(todo, shown.TodoKey(stage, todo), false, null))).ToList();
+        var quests = StageBrief.QuestsIn(shown, stageIndex, Catalog.Quests);
+        var todos = TodosOf(shown, stage, quests);
         AltTodoList.ItemsSource = Unfinished(todos, row => row.Done, AltTodoHidden);
         AltTodoNote.Text = $"{todos.Count}개 중 {todos.Count(row => row.Done)}개 완료";
+        var missed = Enumerable.Range(0, stageIndex).Sum(index => MissedIn(shown, index));
+        AltQuestButton.Content = missed > 0 ? $"앞 막에서 받았다고 체크하지 않은 퀘스트 보상 {missed}개 보기 ›" : "퀘스트 보상 모두 보기 ›";
+        AltQuestButton.Visibility = VisibleIf(missed > 0 || quests.Count > 0);
 
         var skills = brief.ChangedSkills.Select(skill => SkillOf(shown, skill)).ToList();
         AltSkillList.ItemsSource = Unfinished(skills, row => row.AllDone, AltSkillHidden);
@@ -101,16 +105,6 @@ public partial class BuildWindow
         AltSameGearButton.Content = $"{Arrow(showSameGear)} 볼 옵션이 그대로인 부위 {brief.SameGear.Count}개: {string.Join(", ", brief.SameGear.Select(gear => gear.Slot))}";
         AltSameGearButton.Visibility = VisibleIf(brief.SameGear.Count > 0);
 
-        var quests = StageBrief.QuestsIn(shown, stageIndex, Catalog.Quests)
-            .Select(quest => Checked(new QuestRow(quest, shown.QuestPicks.GetValueOrDefault(quest.Id), shown.QuestKey(quest), false, null)))
-            .ToList();
-        AltQuestList.ItemsSource = Unfinished(quests, row => row.Done, AltQuestHidden);
-        AltQuestNote.Text = $"{quests.Count}개 중 {quests.Count(row => row.Done)}개 받음";
-        AltQuestSection.Visibility = VisibleIf(quests.Count > 0);
-        var missed = Enumerable.Range(0, stageIndex).SelectMany(index => StageBrief.QuestsIn(shown, index, Catalog.Quests)).Count(quest => !character.Done.Contains(shown.QuestKey(quest)));
-        AltMissedText.Text = $"앞에서 받았다고 체크하지 않은 퀘스트 보상이 {missed}개 있어요. 퀘스트 보상 탭에서 볼 수 있어요.";
-        AltMissedText.Visibility = VisibleIf(missed > 0);
-
         ShowAhead(brief);
         AltJumpList.ItemsSource = new List<AltJump>
         {
@@ -118,7 +112,6 @@ public partial class BuildWindow
             new("젬", skills.Sum(row => row.Left), AltSkillSection),
             new("패시브", passives.Count(row => !row.Done), AltPassiveSection),
             new("장비", null, AltGearSection),
-            new("퀘스트", quests.Count(row => !row.Done), AltQuestSection),
             new("다음", null, AltNextSection),
         }.Where(jump => jump.Section.Visibility == Visibility.Visible).ToList();
     }
@@ -184,6 +177,40 @@ public partial class BuildWindow
             .ToList();
     }
 
+    /// <summary>할 일에 퀘스트 보상을 합친 목록. 같은 일이 양쪽에 있으면 할 일 줄에 보상을 붙여 한 줄로 만든다.</summary>
+    private List<AltTodo> TodosOf(Build shown, BuildStage stage, IReadOnlyList<CampaignQuest> quests)
+    {
+        var left = quests.ToList();
+        var rows = new List<AltTodo>();
+        foreach (var todo in stage.Todos)
+        {
+            var quest = StageBrief.QuestOf(todo, left);
+            if (quest is not null)
+            {
+                left.Remove(quest);
+            }
+
+            rows.Add(Checked(new AltTodo(todo, shown.TodoKey(stage, todo), quest, quest is null ? null : shown.QuestKey(quest), PickOf(quest))));
+        }
+
+        rows.AddRange(left.Select(quest => Checked(new AltTodo(null, shown.QuestKey(quest), quest, null, PickOf(quest)))));
+        return rows;
+
+        string? PickOf(CampaignQuest? quest) => quest is null ? null : shown.QuestPicks.GetValueOrDefault(quest.Id);
+    }
+
+    /// <summary>그 구간에서 받았다고 체크하지 않은 퀘스트 보상의 수. 같은 할 일을 끝냈으면 받은 것으로 본다.</summary>
+    private int MissedIn(Build shown, int index)
+    {
+        var stage = shown.Stages[index];
+        var quests = StageBrief.QuestsIn(shown, index, Catalog.Quests);
+        var received = stage.Todos
+            .Where(todo => character!.Done.Contains(shown.TodoKey(stage, todo)))
+            .Select(todo => StageBrief.QuestOf(todo, quests))
+            .ToHashSet();
+        return quests.Count(quest => !received.Contains(quest) && !character!.Done.Contains(shown.QuestKey(quest)));
+    }
+
     private AltSkill SkillOf(Build shown, SkillBrief brief) => new(
         brief,
         brief.Skill.Supports.Select(name => Checked(new SupportChip(name, shown.SupportKey(brief.Skill, name), Catalog.SupportLevelOf(name))
@@ -214,6 +241,12 @@ public partial class BuildWindow
 
     private void OnAltCheckClick(object sender, RoutedEventArgs e)
     {
+        if ((sender as FrameworkElement)?.DataContext is AltTodo { QuestKey: { } questKey } todo && character is not null)
+        {
+            // 한 줄로 합친 퀘스트는 퀘스트 보상 탭에서도 함께 체크한다.
+            _ = todo.Done ? character.Done.Add(questKey) : character.Done.Remove(questKey);
+        }
+
         SaveCheck(sender);
         if (build is { } shown)
         {
@@ -482,6 +515,20 @@ public partial class BuildWindow
 
         private static readonly Brush LeftCount = Frozen(0xE7, 0xB4, 0x78);
         private static readonly Brush DoneCount = Frozen(0x4A, 0xDE, 0x80);
+    }
+
+    /// <summary>할 일 한 줄. 퀘스트 보상만 있는 줄이면 todo가 null이고, 할 일과 퀘스트를 합친 줄이면 questKey가 있다.</summary>
+    private sealed class AltTodo(BuildTodo? todo, string key, CampaignQuest? quest, string? questKey, string? pick) : CheckRow(key, false, null), IPricedRow
+    {
+        public string? QuestKey { get; } = questKey;
+        public string What { get; } = todo?.What ?? quest!.Todo;
+        public string? Why { get; } = todo?.Why ?? quest?.Tip;
+        public string Area { get; } = quest is null ? string.Empty : $"{quest.Area} · 지역 레벨 {quest.AreaLevel}";
+        public string Reward { get; } = quest?.Reward ?? string.Empty;
+        public string Pick { get; } = pick is null ? string.Empty : $"추천: {pick}";
+        public IReadOnlyList<BuildPrice> Prices { get; } = todo is null ? [] : PricesOf(todo.Prices, todo.Item);
+        public Visibility PriceVisibility => PriceChoice.VisibilityOf(Prices);
+        public string PriceTip => PriceChoice.TipOf(Prices);
     }
 
     private sealed class AltSkill(SkillBrief brief, IReadOnlyList<SupportChip> supports)

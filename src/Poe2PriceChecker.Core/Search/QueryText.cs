@@ -49,7 +49,7 @@ public static class QueryText
         parts.AddRange(target.HasMods ? query.StatGroups.Where(group => group.Stats.Count > 0).Select(GroupText) : []);
         parts.AddRange(query.Filters.Where(filter => !filter.IsEmpty).Select(filter => filter.Summary));
         parts.Add(query.Quantity > 1 ? $"{query.Quantity}개 이상" : null);
-        parts.Add(query.SortsByStats ? $"정렬: {string.Join(" → ", query.StatSorts.Select(sort => $"{sort.Stat.Name} {(sort.Descending ? "높은 순" : "낮은 순")}"))}"
+        parts.Add(query.SortsByStats ? $"정렬: {string.Join(" → ", query.StatSorts.Select(sort => sort.Label))}"
             : query.Sort switch
             {
                 SearchSort.PriceDescending => "가장 비싼 순",

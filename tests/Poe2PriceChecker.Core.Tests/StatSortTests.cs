@@ -193,6 +193,121 @@ public sealed class StatSortTests : IDisposable
         double? Value(params ListedMod[] mods) => ModCondition.ValueIn(new MarketListing(MarketVenue.Instant, 1, "exalted", "엑잘티드 오브") { Mods = mods }, life);
     }
 
+    // ---- 장비 수치 ----
+
+    private static readonly TradeFilter Armour = TradeFilters.All.Single(filter => filter.Id == "ar");
+
+    private ItemSearchQuery Chests => Rings with { Target = index.FindTarget(SearchTargetKind.ItemKind, "armour.chest")! };
+
+    [Fact]
+    public void EquipmentSortIsSentByItsFilterId()
+    {
+        Assert.Equal("""{"ar":"desc"}""", (Chests with { StatSorts = [StatSort.By(Armour), By(Life)] }).BuildSearch()["sort"]!.ToJsonString());
+        Assert.False(ItemSearchService.IsSame(Chests with { StatSorts = [StatSort.By(Armour)] }, Chests with { StatSorts = [StatSort.By(Armour, descending: false)] }));
+        Assert.Contains("정렬: 방어도 높은 순 → 생명력 최대치 낮은 순", QueryText.Conditions(Chests with { StatSorts = [StatSort.By(Armour), By(Life, descending: false)] }));
+        // 매물에서 값을 읽을 수 없는 수치로는 정렬하지 않는다.
+        Assert.False(TradeFilters.All.Single(filter => filter.Id == "rune_sockets").CanSort);
+    }
+
+    /// <summary>장비 수치와 옵션을 어느 순서로 섞어도 전체 매물을 정렬한 것의 앞부분과 같아야 한다.</summary>
+    [Theory]
+    [InlineData(0, 3)] // 방어도가 거의 같다.
+    [InlineData(1, 3)]
+    [InlineData(0, 300)]
+    [InlineData(1, 300)]
+    public async Task EquipmentAndStatSortsMatchTheWholeMarket(int armourAt, int armours)
+    {
+        var random = new Random(3);
+        Ring[] rings = [.. Many(400, 3, 40).Select(ring => ring with { Armour = 500 + random.Next(armours) })];
+        var (service, trade) = await StartAsync(rings);
+        var sorts = new List<StatSort> { By(Life), By(Fire) };
+        sorts.Insert(armourAt, StatSort.By(Armour));
+        // 순서를 가리려고 방어도를 좁혀도 원래 적은 최소는 지켜야 한다.
+        var query = Chests with { StatSorts = sorts, Filters = [new TradeFilterValue(Armour) { Min = 501 }] };
+        var result = await service.SearchAsync(query, "Standard");
+        while (result.HasMore)
+        {
+            await service.LoadMoreAsync(result);
+        }
+
+        var ordered = rings.Where(ring => ring.Armour >= 501)
+            .OrderByDescending(ring => armourAt == 0 ? ring.Armour : ring.Life).ThenByDescending(ring => armourAt == 0 ? ring.Life : ring.Armour)
+            .ThenByDescending(ring => ring.Fire).ThenBy(ring => ring.Price).ToList();
+        Assert.Equal(ordered.Count, result.Total);
+        Assert.InRange(result.Listings.Count, ItemSearchService.EnoughRanked, 100);
+        Assert.Equal(Text(ordered.Take(result.Listings.Count)), Text(result, rings));
+        Assert.InRange(trade.Searches, 1, 4);
+    }
+
+    [Fact]
+    public async Task FrontOnlySortsByEquipmentWithoutSearchingAgain()
+    {
+        Ring[] rings = [.. Many(400, 5, 40).Select((ring, at) => ring with { Armour = at * 37 % 101 })];
+        var (service, trade) = await StartAsync(rings);
+        await service.SearchAsync(Chests, "Standard");
+        var result = await service.SearchAsync(Chests with { StatSorts = [StatSort.By(Armour), By(Fire)], SortsFrontOnly = true }, "Standard");
+        Assert.Equal(Text(rings.OrderBy(ring => ring.Price).Take(50).OrderByDescending(ring => ring.Armour).ThenByDescending(ring => ring.Fire)), Text(result, rings));
+        Assert.Equal(1, trade.Searches);
+    }
+
+    [Fact]
+    public void FilterValuesAreWhatTheTradeSiteCompares()
+    {
+        // 2026-12-29 카카오 거래소의 매물 모양. 방어도는 화면에 3113이지만 거래소는 최대 퀄리티일 때의 3736으로 정렬한다.
+        var armour = Read("""
+            {"frameType":2,"sockets":[{"group":0},{"group":1}],"extended":{"ar":3736,"ar_aug":true},
+             "properties":[{"name":"갑옷","values":[],"type":109},{"name":"[Quality|퀄리티]","values":[["+8%",1]],"type":6},{"name":"[Armour|방어도]","values":[["3113",1]],"type":16}]}
+            """);
+        Assert.Equal((3736, 8, 2), (armour.Values["ar"], armour.Values["quality"], armour.Values["total_augment_sockets"]));
+        Assert.False(armour.Values.ContainsKey("es"));
+        Assert.Equal("퀄리티 +8% · 방어도 3113 (최대 퀄리티면 3736)", armour.Text);
+
+        var weapon = Read("""
+            {"frameType":2,"extended":{"dps":549.72,"pdps":549.72,"edps":0,"dps_aug":true},
+             "properties":[{"name":"물리 피해","values":[["541-732",1]],"type":9},{"name":"치명타 확률","values":[["5.00%",0]],"type":12},{"name":"초당 공격 횟수","values":[["0.72",1]],"type":13}]}
+            """);
+        Assert.Equal((763.5, 5, 0.72, 549.72), (weapon.Values["damage"], weapon.Values["crit"], weapon.Values["aps"], weapon.Values["dps"]));
+
+        // 지금 최대 퀄리티면 같은 값을 두 번 적지 않는다. extended가 빈 목록으로 오는 매물도 있다.
+        Assert.Equal("방어도 100", Read("""{"extended":{"ar":100},"properties":[{"name":"방어도","values":[["100",1]],"type":16}]}""").Text);
+        Assert.Equal(5, Read("""{"frameType":4,"extended":[],"sockets":[{},{},{},{},{}]}""").Values["gem_sockets"]);
+
+        static (IReadOnlyDictionary<string, double> Values, string? Text) Read(string json)
+        {
+            using var item = System.Text.Json.JsonDocument.Parse(json);
+            return (FilterValues.Read(item.RootElement), ItemSearchService.ReadProperties(item.RootElement));
+        }
+    }
+
+    [Fact]
+    public void OneOrderIsSharedByStatsAndEquipment()
+    {
+        var order = new SortOrder();
+        var changes = 0;
+        order.Changed += () => changes++;
+        order.Next("life", By(Life));
+        order.Next(Armour, StatSort.By(Armour));
+        order.Next("fire", By(Fire));
+        Assert.Equal((true, 1, 3), (order.IsFull, order.Find(Armour)!.Value.Place, changes));
+
+        // 높은 순, 낮은 순, 정렬 안 함.
+        order.Next("life", By(Life));
+        Assert.False(order.Sorts[0].Descending);
+        order.Next("life", By(Life));
+        Assert.Equal(["방어도 높은 순", "화염 저항 높은 순"], order.Sorts.Select(sort => sort.Label));
+
+        // 반지에는 방어도 필터가 없고, 젬에는 옵션이 없다. 되돌아오면 되살아난다.
+        order.Use(index.Find("반지")[0], "accessory.ring");
+        Assert.Equal((null, 0), (order.Find(Armour), order.Find("fire")!.Value.Place));
+        order.Use(new SearchTarget(SearchTargetKind.BaseType, "젬", "", "젬", "gem"), "gem");
+        Assert.Empty(order.Sorts);
+        order.Use(null, null);
+        Assert.Equal(2, order.Sorts.Count);
+
+        order.KeepStats(_ => false);
+        Assert.Equal(["방어도 높은 순"], order.Sorts.Select(sort => sort.Label));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(cacheRoot))
@@ -203,6 +318,8 @@ public sealed class StatSortTests : IDisposable
 
     private sealed record Ring(string Id, int Life, int Fire, int Cold, int Price)
     {
+        public int Armour { get; init; }
+
         public int Of(string stat) => stat switch { StatSortTests.Life or TotalLife => Life, StatSortTests.Fire => Fire, StatSortTests.Cold => Cold, _ => throw new ArgumentException(stat) };
     }
 
@@ -239,9 +356,11 @@ public sealed class StatSortTests : IDisposable
             var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
             var conditions = body["query"]!["stats"]!.AsArray().SelectMany(group => group!["filters"]!.AsArray()).ToList();
             var found = rings.Where(ring => conditions.All(one => ring.Of((string)one!["id"]!) >= ((double?)one["value"]?["min"] ?? 0) && ring.Of((string)one["id"]!) <= ((double?)one["value"]?["max"] ?? 1e9)));
+            var armour = body["query"]!["filters"]?["equipment_filters"]?["filters"]?["ar"];
+            found = found.Where(ring => ring.Armour >= ((double?)armour?["min"] ?? 0) && ring.Armour <= ((double?)armour?["max"] ?? 1e9));
             var (key, order) = body["sort"]!.AsObject().Single();
             var sign = (string?)order == "desc" ? -1 : 1;
-            var sorted = found.OrderBy(ring => sign * (key == "price" ? ring.Price : ring.Of(key["stat.".Length..]))).ThenBy(ring => ring.Price).ToList();
+            var sorted = found.OrderBy(ring => sign * (key == "price" ? ring.Price : key == "ar" ? ring.Armour : ring.Of(key["stat.".Length..]))).ThenBy(ring => ring.Price).ToList();
             return Json(new JsonObject { ["id"] = $"Q{Searches}", ["total"] = sorted.Count, ["result"] = new JsonArray([.. sorted.Take(50).Select(ring => (JsonNode)ring.Id)]) }.ToJsonString());
         }
 
@@ -252,6 +371,7 @@ public sealed class StatSortTests : IDisposable
                 ["name"] = "고리",
                 ["typeLine"] = "사파이어 반지",
                 ["rarity"] = "Rare",
+                ["extended"] = new JsonObject { ["ar"] = ring.Armour },
                 ["explicitMods"] = new JsonArray(Mod($"생명력 최대치 +{ring.Life}", Life), Mod($"화염 저항 +{ring.Fire}%", Fire), Mod($"냉기 저항 +{ring.Cold}%", Cold)),
             };
             if (totals)

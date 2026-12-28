@@ -22,11 +22,14 @@ public sealed class StatGroupPanel : StackPanel
 
     private readonly List<Group> groups = [];
 
-    /// <summary>정렬에 쓰는 줄. 앞의 것이 먼저다.</summary>
-    private readonly List<(Row Row, bool Descending)> sorts = [];
+    private SortOrder order = new();
     private Group active;
 
-    public StatGroupPanel() => active = Add(StatGroupKind.And);
+    public StatGroupPanel()
+    {
+        active = Add(StatGroupKind.And);
+        order.Changed += PaintSorts;
+    }
 
     public event Action? Edited;
     public event Action? Submitted;
@@ -34,8 +37,22 @@ public sealed class StatGroupPanel : StackPanel
     /// <summary>"정렬"을 눌러 옵션 정렬이 바뀌었다.</summary>
     public event Action? SortsChanged;
 
-    /// <summary>옵션 정렬. 먼저 누른 것이 앞이다.</summary>
-    public IReadOnlyList<StatSort> Sorts => [.. sorts.Select(sort => new StatSort(sort.Row.Stat, sort.Descending))];
+    /// <summary>장비 수치와 함께 쓰는 정렬 순서.</summary>
+    public SortOrder Order
+    {
+        get => order;
+        set
+        {
+            order.Changed -= PaintSorts;
+            order = value;
+            order.Changed += PaintSorts;
+            PaintSorts();
+        }
+    }
+
+    /// <summary>이 옵션의 줄. 정렬 순서를 채울 때 쓴다. 조건에 없으면 null.</summary>
+    public object? SortKey(string statId) =>
+        groups.Where(group => group.Kind != StatGroupKind.Not).SelectMany(group => group.Rows).FirstOrDefault(row => row.Stat.Is(statId));
 
     /// <summary>체크된 옵션 조건 수.</summary>
     public int Count => groups.Sum(group => group.Rows.Count(row => row.Use.IsChecked == true));
@@ -119,8 +136,7 @@ public sealed class StatGroupPanel : StackPanel
 
     /// <summary>조건을 모두 지우고 이 묶음들로 채운다. 입력 칸으로 포커스를 옮기지 않는다.</summary>
     /// <param name="find">옵션 번호로 옵션을 찾는다.</param>
-    /// <param name="order">옵션 정렬. 조건에 없는 옵션의 정렬은 건너뛴다.</param>
-    public void Fill(IReadOnlyList<StatGroup> wanted, Func<StatCondition, StatDefinition> find, IReadOnlyList<StatSort>? order = null)
+    public void Fill(IReadOnlyList<StatGroup> wanted, Func<StatCondition, StatDefinition> find)
     {
         groups.Clear();
         Children.Clear();
@@ -144,15 +160,6 @@ public sealed class StatGroupPanel : StackPanel
         }
 
         active = groups[0];
-        sorts.Clear();
-        foreach (var sort in order ?? [])
-        {
-            if (groups.Where(group => group.Kind != StatGroupKind.Not).SelectMany(group => group.Rows).FirstOrDefault(row => row.Stat.Is(sort.Stat.Id)) is { } row)
-            {
-                sorts.Add((row, sort.Descending));
-            }
-        }
-
         Refresh();
         OnEdited();
     }
@@ -164,8 +171,9 @@ public sealed class StatGroupPanel : StackPanel
         var remove = new Button { Content = "✕", Style = (Style)Application.Current.FindResource("IconButton"), ToolTip = "이 조건 빼기" };
         var range = SearchFields.RangeBoxes(text, "둘 다 비우면 수치와 상관없이 이 옵션이 붙었는지만 봅니다.", OnEdited, () => Submitted?.Invoke(), out var min, out var max);
         range.Margin = new Thickness(8, 0, 2, 0);
-        var sort = new Button { Style = (Style)Application.Current.FindResource("IconButton"), Width = 84, Padding = new Thickness(4, 2, 4, 2), Margin = new Thickness(8, 0, 0, 0), FontSize = 11.5 };
-        ToolTipService.SetShowOnDisabled(sort, true);
+        var sort = SortButton.Create();
+        sort.Width = 84;
+        sort.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(use, Dock.Left);
         DockPanel.SetDock(remove, Dock.Right);
         DockPanel.SetDock(range, Dock.Right);
@@ -190,8 +198,8 @@ public sealed class StatGroupPanel : StackPanel
         var row = new Row(stat, use, min, max, line, caption, sort);
         sort.Click += (_, _) =>
         {
-            NextSort(row);
-            RefreshSorts();
+            // 최대만 적은 옵션은 낮을수록 좋은 옵션이다. 예: 거래소가 -38로 다루는 "38% 감소".
+            order.Next(row, new StatSort(row.Stat, row.Min.Text.Trim().Length > 0 || row.Max.Text.Trim().Length == 0));
             SortsChanged?.Invoke();
         };
         use.Click += (_, _) =>
@@ -212,47 +220,25 @@ public sealed class StatGroupPanel : StackPanel
         return row;
     }
 
-    /// <summary>누를 때마다 좋은 쪽부터, 그 반대, 정렬 안 함으로 바뀐다.</summary>
-    private void NextSort(Row row)
-    {
-        // 최대만 적은 옵션은 낮을수록 좋은 옵션이다. 예: 거래소가 -38로 다루는 "38% 감소".
-        var first = row.Min.Text.Trim().Length > 0 || row.Max.Text.Trim().Length == 0;
-        var at = sorts.FindIndex(sort => sort.Row == row);
-        if (at < 0)
-        {
-            sorts.Add((row, first));
-        }
-        else if (sorts[at].Descending == first)
-        {
-            sorts[at] = (row, !first);
-        }
-        else
-        {
-            sorts.RemoveAt(at);
-        }
-    }
-
     /// <summary>찾는 데 쓰지 않는 조건의 정렬을 빼고, 줄마다 정렬 순서와 방향을 적는다.</summary>
     private void RefreshSorts()
     {
-        var usable = groups.Where(group => group.Kind != StatGroupKind.Not).SelectMany(group => group.Rows).Where(row => row.Use.IsChecked == true).ToHashSet();
-        sorts.RemoveAll(sort => !usable.Contains(sort.Row));
+        order.KeepStats(UsedRows().Contains);
+        PaintSorts();
+    }
+
+    private HashSet<object> UsedRows() =>
+        [.. groups.Where(group => group.Kind != StatGroupKind.Not).SelectMany(group => group.Rows).Where(row => row.Use.IsChecked == true)];
+
+    private void PaintSorts()
+    {
+        var used = UsedRows();
         foreach (var row in groups.SelectMany(group => group.Rows))
         {
-            var at = sorts.FindIndex(sort => sort.Row == row);
             // 같은 옵션을 두 묶음에 넣었으면 한 번만 정렬한다.
-            var repeated = at < 0 && sorts.Any(sort => sort.Row.Stat.Id == row.Stat.Id);
-            row.Sort.Visibility = usable.Contains(row) ? Visibility.Visible : Visibility.Hidden;
-            row.Sort.IsEnabled = at >= 0 || (sorts.Count < ItemSearchQuery.MaxStatSorts && !repeated);
-            row.Sort.Content = at < 0 ? "정렬" : $"{at + 1}. {(sorts[at].Descending ? "높은 순" : "낮은 순")}";
-            row.Sort.Foreground = SearchFields.Brush(at < 0 ? "Muted" : "Text");
-            row.Sort.Background = at < 0 ? System.Windows.Media.Brushes.Transparent : SearchFields.Brush("Accent");
-            row.Sort.BorderBrush = SearchFields.Brush(at < 0 ? "Line" : "AccentHover");
-            row.Sort.ToolTip = at >= 0 ? "숫자는 정렬 순서입니다. 앞의 옵션 수치가 같은 매물끼리 다음 옵션으로 정렬합니다.\n누르면 반대로 정렬하고, 한 번 더 누르면 정렬에서 뺍니다."
-                : repeated ? "이 옵션은 다른 묶음에서 이미 정렬에 쓰고 있습니다."
-                : row.Sort.IsEnabled ? $"이 옵션의 수치로 정렬합니다. {ItemSearchQuery.MaxStatSorts}개까지 겹쳐 쓸 수 있습니다."
-                : $"옵션 정렬은 {ItemSearchQuery.MaxStatSorts}개까지입니다. 다른 옵션의 정렬을 빼고 누르세요.";
-            System.Windows.Automation.AutomationProperties.SetName(row.Sort, $"{row.Stat.Text} 정렬");
+            var repeated = order.Find(row) is null && order.Sorts.Any(sort => sort.Id == row.Stat.Id);
+            row.Sort.Visibility = used.Contains(row) ? Visibility.Visible : Visibility.Hidden;
+            SortButton.Paint(row.Sort, order, row, row.Stat.Text, isRepeated: repeated);
         }
     }
 

@@ -196,16 +196,16 @@
         <StackPanel Margin="0,0,8,0">
           <TextBlock Text="정렬" Style="{StaticResource FieldLabel}" />
           <ComboBox x:Name="SortCombo" Width="118" SelectionChanged="OnSortChanged" AutomationProperties.Name="정렬"
-                    ToolTip="옵션 수치로도 정렬하려면 아래 옵션 조건 오른쪽의 '정렬'을 누르세요.">
+                    ToolTip="옵션 수치로도 정렬하려면 아래 옵션 조건 오른쪽의 '정렬'을 누르세요.&#10;방어도, 초당 피해 같은 장비 수치는 필터에 값을 적으면 그 아래에 정렬 버튼이 나옵니다.">
             <ComboBoxItem Content="가장 싼 순" Tag="PriceAscending" IsSelected="True" />
             <ComboBoxItem Content="가장 비싼 순" Tag="PriceDescending" />
             <ComboBoxItem Content="최근 올린 순" Tag="Newest" />
           </ComboBox>
         </StackPanel>
         <StackPanel x:Name="SortScopePanel" Margin="0,0,8,0" Visibility="Collapsed">
-          <TextBlock Text="옵션 정렬 범위" Style="{StaticResource FieldLabel}" />
-          <ComboBox x:Name="SortScopeCombo" Width="118" SelectionChanged="OnConditionChanged" AutomationProperties.Name="옵션 정렬 범위"
-                    ToolTip="앞쪽 50개만: '정렬'에서 고른 순서로 앞쪽 50개를 모은 뒤 그 안에서 옵션 수치로 정렬합니다. 정렬을 바꿔도 거래소 검색 횟수를 쓰지 않습니다.&#10;전체 매물: 조건에 맞는 모든 매물에서 옵션 수치가 좋은 것부터 봅니다. 아주 비싼 매물이 앞에 오기 쉬우니 가격 필터와 함께 쓰면 좋습니다.">
+          <TextBlock Text="수치 정렬 범위" Style="{StaticResource FieldLabel}" />
+          <ComboBox x:Name="SortScopeCombo" Width="118" SelectionChanged="OnConditionChanged" AutomationProperties.Name="수치 정렬 범위"
+                    ToolTip="앞쪽 50개만: '정렬'에서 고른 순서로 앞쪽 50개를 모은 뒤 그 안에서 옵션이나 장비 수치로 정렬합니다. 정렬을 바꿔도 거래소 검색 횟수를 쓰지 않습니다.&#10;전체 매물: 조건에 맞는 모든 매물에서 수치가 좋은 것부터 봅니다. 아주 비싼 매물이 앞에 오기 쉬우니 가격 필터와 함께 쓰면 좋습니다.">
             <ComboBoxItem x:Name="SortFrontItem" Content="가장 싼 50개만" Tag="front" IsSelected="True" />
             <ComboBoxItem Content="전체 매물" Tag="all" />
           </ComboBox>
@@ -328,6 +328,7 @@
         <Button x:Name="ClearButton" Content="모두 지우기" Style="{StaticResource IconButton}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,5,0"
                 Click="OnClearClick" ToolTip="필터와 옵션 조건을 모두 지웁니다." Visibility="Collapsed" />
       </Grid>
+      <views:FilterSortBar x:Name="FilterSorts" Margin="0,3,0,0" />
     </StackPanel>
 
     <!-- 결과 머리 -->
@@ -367,10 +368,41 @@
                          Visibility="{Binding HasIcon, Converter={StaticResource Visible}}" />
                   <StackPanel Grid.Column="1" Margin="0,0,12,0">
                     <TextBlock Text="{Binding Name}" Foreground="{Binding NameBrush}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Info}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,1,0,0"
-                               Visibility="{Binding HasInfo, Converter={StaticResource Visible}}" />
+                    <TextBlock FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,1,0,0"
+                               Visibility="{Binding HasInfo, Converter={StaticResource Visible}}"><Run Text="{Binding Info, Mode=OneWay}" /><Run Text="{Binding StatesGap, Mode=OneWay}" /><Run Text="{Binding States, Mode=OneWay}" Foreground="{StaticResource Warn}" /></TextBlock>
                     <TextBlock Text="{Binding Properties}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,1,0,0"
                                Visibility="{Binding HasProperties, Converter={StaticResource Visible}}" />
+                    <!-- 아이템이 주는 스킬. 이름을 누르면 조건에 더하고, "자세히"를 누르면 이 레벨의 수치까지 보인다. -->
+                    <ItemsControl ItemsSource="{Binding Skills}" Focusable="False" Visibility="{Binding HasSkills, Converter={StaticResource Visible}}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border Background="#FF1B2230" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,6,0,0">
+                            <DockPanel>
+                              <Image DockPanel.Dock="Left" Source="{Binding Icon}" Width="26" Height="26" Stretch="Uniform" VerticalAlignment="Top" Margin="0,0,6,0" />
+                              <StackPanel>
+                                <DockPanel>
+                                  <Button DockPanel.Dock="Right" Content="{Binding OpenLabel}" Click="OnSkillDetailClick" Focusable="False" Padding="7,1" FontSize="11" Margin="6,0,0,0" VerticalAlignment="Top"
+                                          ToolTip="이 스킬의 소모, 피해, 지속시간 같은 수치를 펼치거나 접습니다."
+                                          Visibility="{Binding CanOpen, Converter={StaticResource Visible}}" />
+                                  <WrapPanel>
+                                    <TextBlock Text="스킬 부여" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,2,0" />
+                                    <Button DataContext="{Binding Mod}" Style="{StaticResource ModButton}" FontWeight="SemiBold" Foreground="#FF93C5FD" IsEnabled="{Binding CanPick}" Click="OnModClick"
+                                            ToolTip="{Binding Help}" AutomationProperties.Name="{Binding Text}">
+                                      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                    </Button>
+                                    <TextBlock Text="{Binding Sockets}" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="2,0,0,0" />
+                                  </WrapPanel>
+                                </DockPanel>
+                                <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"
+                                           Visibility="{Binding HasDescription, Converter={StaticResource Visible}}" />
+                                <TextBlock Text="{Binding Details}" FontSize="11.5" TextWrapping="Wrap" LineHeight="17" Margin="0,4,0,0"
+                                           Visibility="{Binding HasDetails, Converter={StaticResource Visible}}" />
+                              </StackPanel>
+                            </DockPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <!-- 소켓과 박힌 룬. 룬마다 이름 오른쪽에 이 아이템에 준 효과를 적는다. -->
                     <Border Background="#FF231F1C" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="8,5" Margin="0,6,0,2"
                             Visibility="{Binding HasSockets, Converter={StaticResource Visible}}">

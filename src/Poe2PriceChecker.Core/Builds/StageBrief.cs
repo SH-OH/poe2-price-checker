@@ -78,6 +78,30 @@ public sealed partial class StageBrief
         }
     }
 
+    /// <summary>
+    /// 할 일이 퀘스트 보상을 받는 일과 같으면 그 퀘스트. "'까마귀종' 잡기"가 할 일과 퀘스트에 모두 있을 때 한 줄로 합치는 데 쓴다.
+    /// 이름만 같고 하는 일이 다르면("'강력한 은빛주먹' 길들이기") 합치지 않는다.
+    /// </summary>
+    public static CampaignQuest? QuestOf(BuildTodo todo, IEnumerable<CampaignQuest> quests)
+    {
+        var named = NamesIn(todo.What);
+        return quests.FirstOrDefault(quest =>
+            (NamesIn(quest.Todo).Any(name => todo.What.Contains(name) || named.Any(name.EndsWith))
+                && Deeds.Any(deed => todo.What.Contains(deed) && quest.Todo.Contains(deed)))
+            // "아자크 습지대에서 정신력 30 받기"처럼 곳과 보상으로 적은 할 일
+            || (todo.What.Contains(quest.Area) && Spirit().Match(quest.Reward) is { Success: true } spirit && todo.What.Contains($"정신력 {spirit.Groups[1].Value} 받")));
+    }
+
+    private static readonly string[] Deeds = ["잡", "누르", "찾"];
+
+    private static List<string> NamesIn(string text) => Quoted().Matches(text).Select(match => match.Groups[1].Value).ToList();
+
+    [GeneratedRegex(@"정신력 \+(\d+)")]
+    private static partial Regex Spirit();
+
+    [GeneratedRegex("'([^']+)'")]
+    private static partial Regex Quoted();
+
     /// <summary>"2막 끝~3막 초"는 2와 3, "4~5막"은 4와 5. 막이 적혀 있지 않으면 비어 있다.</summary>
     internal static IReadOnlySet<int> ActsOf(string stageName) => ActNumbers().Matches(stageName)
         .SelectMany(match =>

@@ -18,7 +18,7 @@ public sealed class SearchHistoryTests : IDisposable
     {
         Method = BuyMethod.Instant,
         Sort = SearchSort.Newest,
-        StatSorts = [new StatSort(Spell, Descending: false)],
+        StatSorts = [new StatSort(Spell, Descending: false), StatSort.By(TradeFilters.All.Single(filter => filter.Id == "es"))],
         SortsFrontOnly = true,
         Rarity = "rare",
         Corrupted = false,
@@ -108,7 +108,7 @@ public sealed class SearchHistoryTests : IDisposable
     {
         Assert.Equal(
             "즉시 구입만 · 희귀 · 타락 안 됨 · 아이템 레벨 80 이상 · 생명력 최대치 100 이상, 주문 피해 증폭 10~20.5 · 이 중 1개: 생명력 최대치"
-            + " · 가격 5 이하 (신성한 오브) · 판매자 계정 이름#1234 · 정렬: 주문 피해 증폭 낮은 순",
+            + " · 가격 5 이하 (신성한 오브) · 판매자 계정 이름#1234 · 정렬: 주문 피해 증폭 낮은 순 → 에너지 보호막 높은 순",
             QueryText.Conditions(Full));
         Assert.Equal(string.Empty, QueryText.Conditions(Term("분노")));
         Assert.Equal("장갑", QueryText.Title(new ItemSearchQuery(SearchTarget.Anything) { Category = "armour.gloves" }));

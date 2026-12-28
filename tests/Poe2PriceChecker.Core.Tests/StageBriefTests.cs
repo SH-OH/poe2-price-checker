@@ -77,4 +77,15 @@ public sealed class StageBriefTests
     [InlineData("2막 끝~3막 초", new[] { 2, 3 })]
     [InlineData("지도 10단계", new int[0])]
     public void ReadsActsFromTheStageName(string name, int[] acts) => Assert.Equal(acts, StageBrief.ActsOf(name).Order());
+
+    [Theory]
+    [InlineData("사냥터에서 '까마귀종' 잡기", "a1-crow")]
+    [InlineData("'이그나그두크' 잡고 압도적인 존재감 켜기", "a3-witch")]
+    [InlineData("거대한 백색 괴수를 잡고 '카옴의 가르침' 고르기", "a4-beast")]
+    [InlineData("'가루칸의 자매들' 석상 누르기", "a2-garukhan")]
+    [InlineData("아자크 습지대에서 정신력 30 받고 늑대 무리 배우기", "a3-witch")]
+    [InlineData("밀림 유적에서 '강력한 은빛주먹' 길들이기", null)]
+    [InlineData("혼돈의 시련 깨고 두 번째 전직 찍기", null)]
+    public void 할_일과_같은_퀘스트를_찾는다(string what, string? quest) =>
+        Assert.Equal(quest, StageBrief.QuestOf(new BuildTodo(what, string.Empty), Catalog.Quests)?.Id);
 }

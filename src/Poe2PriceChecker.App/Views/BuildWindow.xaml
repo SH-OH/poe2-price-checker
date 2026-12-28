@@ -836,7 +836,34 @@
                           <DockPanel>
                             <Button DockPanel.Dock="Right" Style="{StaticResource AltPriceButton}" />
                             <CheckBox Style="{StaticResource TodoCheck}" IsChecked="{Binding Done, Mode=TwoWay}" Click="OnAltCheckClick" ToolTip="{Binding Why}" AutomationProperties.Name="{Binding What}">
-                              <TextBlock Text="{Binding What}" Style="{StaticResource AltCheckText}" />
+                              <DockPanel>
+                                <StackPanel>
+                                  <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                      <Setter Property="DockPanel.Dock" Value="Right" />
+                                      <Setter Property="Width" Value="330" />
+                                      <Setter Property="Margin" Value="16,0,0,0" />
+                                      <Setter Property="VerticalAlignment" Value="Center" />
+                                      <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Reward}" Value="">
+                                          <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsSlim, RelativeSource={RelativeSource AncestorType=views:BuildWindow}}" Value="True">
+                                          <Setter Property="DockPanel.Dock" Value="Bottom" />
+                                          <Setter Property="Width" Value="NaN" />
+                                          <Setter Property="Margin" Value="0,2,0,0" />
+                                        </DataTrigger>
+                                      </Style.Triggers>
+                                    </Style>
+                                  </StackPanel.Style>
+                                  <TextBlock Text="{Binding Reward}" Foreground="{StaticResource Good}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                  <TextBlock Text="{Binding Pick}" Style="{StaticResource OptionalText}" FontSize="12.5" Foreground="{StaticResource Gold}" Margin="0,1,0,0" />
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding What}" Style="{StaticResource AltCheckText}" />
+                                  <TextBlock Text="{Binding Area}" Style="{StaticResource OptionalText}" FontSize="12.5" Margin="0" />
+                                </StackPanel>
+                              </DockPanel>
                             </CheckBox>
                           </DockPanel>
                         </Border>
@@ -844,6 +871,7 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <Button x:Name="AltTodoHidden" Style="{StaticResource AltFoldButton}" Click="OnAltShowDoneClick" />
+                  <Button x:Name="AltQuestButton" Style="{StaticResource AltFoldButton}" Click="OnAltMoreClick" Tag="Quest" ToolTip="퀘스트 보상 탭에서 모든 막의 보상을 봐요" />
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -940,54 +968,6 @@
                 </StackPanel>
               </Border>
             </StackPanel>
-
-            <StackPanel x:Name="AltQuestSection" Margin="0,0,0,20">
-              <DockPanel Margin="0,0,0,7">
-                <Button DockPanel.Dock="Right" Content="자세히 ›" Style="{StaticResource AltMoreButton}" Tag="Quest" ToolTip="퀘스트 보상 탭에서 모든 막의 보상을 봐요" AutomationProperties.Name="퀘스트 보상 자세히" />
-                <TextBlock TextWrapping="Wrap"><Run Text="퀘스트 보상" FontSize="16" FontWeight="SemiBold" /><Run Text=" " /><Run x:Name="AltQuestNote" Foreground="{StaticResource Muted}" /></TextBlock>
-              </DockPanel>
-              <Border Style="{StaticResource Card}" Padding="0">
-                <StackPanel Margin="0,0,0,-1">
-                  <ItemsControl x:Name="AltQuestList" Focusable="False">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate>
-                        <Border Style="{StaticResource AltRow}">
-                          <CheckBox Style="{StaticResource TodoCheck}" IsChecked="{Binding Done, Mode=TwoWay}" Click="OnAltCheckClick" AutomationProperties.Name="{Binding Todo}">
-                            <DockPanel>
-                              <StackPanel>
-                                <StackPanel.Style>
-                                  <Style TargetType="StackPanel">
-                                    <Setter Property="DockPanel.Dock" Value="Right" />
-                                    <Setter Property="Width" Value="330" />
-                                    <Setter Property="Margin" Value="16,0,0,0" />
-                                    <Setter Property="VerticalAlignment" Value="Center" />
-                                    <Style.Triggers>
-                                      <DataTrigger Binding="{Binding IsSlim, RelativeSource={RelativeSource AncestorType=views:BuildWindow}}" Value="True">
-                                        <Setter Property="DockPanel.Dock" Value="Bottom" />
-                                        <Setter Property="Width" Value="NaN" />
-                                        <Setter Property="Margin" Value="0,2,0,0" />
-                                      </DataTrigger>
-                                    </Style.Triggers>
-                                  </Style>
-                                </StackPanel.Style>
-                                <TextBlock Text="{Binding Reward}" Foreground="{StaticResource Good}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding Pick}" Style="{StaticResource OptionalText}" FontSize="12.5" Foreground="{StaticResource Gold}" Margin="0,1,0,0" />
-                              </StackPanel>
-                              <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Todo}" Style="{StaticResource AltCheckText}" />
-                                <TextBlock Text="{Binding Area}" Style="{StaticResource Sub}" FontSize="12.5" />
-                              </StackPanel>
-                            </DockPanel>
-                          </CheckBox>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <Button x:Name="AltQuestHidden" Style="{StaticResource AltFoldButton}" Click="OnAltShowDoneClick" />
-                </StackPanel>
-              </Border>
-            </StackPanel>
-            <TextBlock x:Name="AltMissedText" Style="{StaticResource Sub}" Margin="2,-12,0,20" />
 
             <StackPanel x:Name="AltNextSection" Margin="0,0,0,8">
               <TextBlock TextWrapping="Wrap" Margin="0,0,0,7"><Run Text="다음 구간 미리 준비" FontSize="16" FontWeight="SemiBold" /><Run Text=" " /><Run x:Name="AltNextNote" Foreground="{StaticResource Muted}" /></TextBlock>

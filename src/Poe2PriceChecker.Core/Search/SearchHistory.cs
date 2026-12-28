@@ -91,10 +91,17 @@ public sealed class SearchHistory(string path, Action<string>? log = null)
         {
             if (node.Deserialize<RecentSearch>(Options) is { Query: { Target.Value: not null, StatGroups: not null, StatSorts: not null, Filters: not null } query } entry
                 && query.StatGroups.All(group => group.Stats is { } stats && stats.All(stat => stat is { StatId: not null, SameIds: not null }))
-                && query.StatSorts.All(sort => sort.Stat is { Id: not null, SameIds: not null }))
+                && query.StatSorts.All(sort => sort.Stat is null or { Id: not null, SameIds: not null }))
             {
                 // 없어진 필터는 빼고 나머지 조건으로 찾는다.
-                return entry with { Query = query with { Filters = [.. query.Filters.Where(value => value.Filter is not null)] } };
+                return entry with
+                {
+                    Query = query with
+                    {
+                        Filters = [.. query.Filters.Where(value => value.Filter is not null)],
+                        StatSorts = [.. query.StatSorts.Where(sort => sort is { Stat: not null } or { Filter: not null })],
+                    },
+                };
             }
 
             log("[최근 검색] 내용이 빠진 줄을 버렸습니다.");
