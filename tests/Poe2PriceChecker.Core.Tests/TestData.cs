@@ -34,6 +34,9 @@ internal static class TestData
         ("explicit.stat_2886964002", "#% more Spell Damage", "주문 피해 #% 증폭"),
         ("explicit.stat_586295982", "#% more Spell Damage", "주문 피해 #% 증폭"),
         ("explicit.stat_3217704906", "#% more Spell Damage", "주문 피해 #% 증폭"),
+        ("explicit.stat_3981240776", "# to Spirit", "정신력 #"),
+        ("explicit.stat_1416406066", "#% increased Spirit", "정신력 #% 증가"),
+        ("implicit.stat_3981240776", "# to Spirit", "정신력 #"),
         ("pseudo.pseudo_total_life", "+# total maximum Life", "최대 생명력 총 +#"),
     ];
 

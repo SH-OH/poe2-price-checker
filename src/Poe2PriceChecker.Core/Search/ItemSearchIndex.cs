@@ -162,7 +162,7 @@ public sealed class ItemSearchIndex
             ? best
             : SearchTarget.ForTerm(text);
 
-    /// <summary>적은 글에 맞는 옵션을 찾는다. 합계(유사) 옵션과 일반 옵션이 앞에 온다.</summary>
+    /// <summary>적은 글에 맞는 옵션을 찾는다. 합계(유사) 옵션, 이름이 똑같은 옵션, 일반 옵션 순서로 앞에 온다.</summary>
     public IReadOnlyList<StatDefinition> FindStats(string text, int max = 30)
     {
         var whole = Normalize(text);
@@ -175,7 +175,9 @@ public sealed class ItemSearchIndex
         return stats
             .Select((entry, order) => (entry.Stat, order, Score: Score(entry.Key, whole, words), entry.Key.Length))
             .Where(entry => entry.Score < int.MaxValue)
-            .OrderBy(entry => CategoryRank(entry.Stat.Category))
+            // 이름이 똑같은 옵션은 "일반", "고정"처럼 분류가 달라도 붙여 둔다. 그래야 스크롤하지 않고 함께 고를 수 있다.
+            .OrderBy(entry => entry.Stat.Category == "pseudo" ? 0 : entry.Score == 0 ? 1 : 2)
+            .ThenBy(entry => CategoryRank(entry.Stat.Category))
             .ThenBy(entry => entry.Score)
             .ThenBy(entry => entry.Length)
             .ThenBy(entry => entry.order)

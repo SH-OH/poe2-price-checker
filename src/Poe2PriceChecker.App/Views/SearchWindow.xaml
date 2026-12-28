@@ -261,16 +261,51 @@
           <Popup x:Name="StatPopup" PlacementTarget="{Binding ElementName=StatBox}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
             <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="3" Margin="0,2,0,0"
                     Width="{Binding ActualWidth, ElementName=StatBox}">
-              <ListBox x:Name="StatList" Style="{StaticResource SuggestionList}" PreviewMouseLeftButtonUp="OnStatPicked">
-                <ListBox.ItemTemplate>
-                  <DataTemplate>
-                    <DockPanel>
-                      <TextBlock DockPanel.Dock="Left" Text="{Binding Label}" Width="48" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
-                      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
-                    </DockPanel>
-                  </DataTemplate>
-                </ListBox.ItemTemplate>
-              </ListBox>
+              <DockPanel>
+                <!-- 여러 개를 고르는 동안 목록이 조건 칸을 가리므로, 몇 개 골랐는지 여기에 적는다. 글 칸의 포커스를 빼앗으면 목록이 닫혀서 버튼은 포커스를 받지 않는다. -->
+                <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,3,0,0" Padding="7,4,3,2">
+                  <DockPanel>
+                    <Button x:Name="StatDoneButton" DockPanel.Dock="Right" Content="완료" Focusable="False" Padding="12,3" Margin="10,0,0,0" Click="OnStatDoneClick" />
+                    <TextBlock x:Name="StatPickText" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  </DockPanel>
+                </Border>
+                <ListBox x:Name="StatList" Style="{StaticResource SuggestionList}" PreviewMouseLeftButtonUp="OnStatPicked" AutomationProperties.Name="옵션 목록">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Background="Transparent">
+                        <Border DockPanel.Dock="Left" Width="15" Height="15" CornerRadius="3" BorderThickness="1" Margin="0,1,8,0" VerticalAlignment="Center">
+                          <Border.Style>
+                            <Style TargetType="Border">
+                              <Setter Property="BorderBrush" Value="{StaticResource Faint}" />
+                              <Setter Property="Background" Value="Transparent" />
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                                  <Setter Property="BorderBrush" Value="{StaticResource AccentHover}" />
+                                  <Setter Property="Background" Value="{StaticResource Accent}" />
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </Border.Style>
+                          <Path Data="M 0 4 L 3 7 L 9 0.5" Stroke="White" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Path.Style>
+                              <Style TargetType="Path">
+                                <Setter Property="Visibility" Value="Hidden" />
+                                <Style.Triggers>
+                                  <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                  </DataTrigger>
+                                </Style.Triggers>
+                              </Style>
+                            </Path.Style>
+                          </Path>
+                        </Border>
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding Label}" Width="48" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
             </Border>
           </Popup>
         </Grid>

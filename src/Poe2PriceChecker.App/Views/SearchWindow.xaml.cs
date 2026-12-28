@@ -34,6 +34,12 @@ public partial class SearchWindow : Window
     private readonly ObservableCollection<ListingRow> listings = [];
     private ItemSearchService? service;
     private ItemSearchIndex? index;
+
+    /// <summary>열려 있는 옵션 목록에서 마지막에 고른 옵션. 다 고르면 그 수치 칸으로 간다.</summary>
+    private string? lastPicked;
+
+    /// <summary>지금 글로 찾은 목록에서 고르거나 뺀 것이 있는지.</summary>
+    private bool statsTouched;
     private string server = string.Empty;
     private string league = string.Empty;
     private SearchTarget? target;
@@ -101,6 +107,12 @@ public partial class SearchWindow : Window
             if (!RecentButton.IsMouseOver && !RecentPopup.Child.IsMouseOver)
             {
                 RecentPopup.IsOpen = false;
+            }
+
+            // 옵션 목록은 골라도 열려 있으므로, 바깥 어디를 눌러도 닫히게 한다.
+            if (!StatBox.IsMouseOver && !StatPopup.Child.IsMouseOver)
+            {
+                CloseStats();
             }
         };
         IsVisibleChanged += (_, _) => OnShownOrHidden();
@@ -346,7 +358,11 @@ public partial class SearchWindow : Window
             return;
         }
 
-        if (NamePopup.IsOpen || StatPopup.IsOpen || RecentPopup.IsOpen)
+        if (StatPopup.IsOpen)
+        {
+            FinishStats();
+        }
+        else if (NamePopup.IsOpen || RecentPopup.IsOpen)
         {
             ClosePopups();
         }
@@ -367,11 +383,24 @@ public partial class SearchWindow : Window
 
         if (StatPopup.IsOpen)
         {
-            PickStat();
+            // 이미 고른 줄에서 한 번 더 누르면 다 고른 것이다. 빼지 않아야 Enter를 거듭 눌러도 고른 것이 사라지지 않는다.
+            if (StatList.SelectedItem is StatSuggestion { IsPicked: false } suggestion)
+            {
+                ToggleStat(suggestion);
+                return;
+            }
+
+            if (StatList.SelectedItem is StatSuggestion picked)
+            {
+                lastPicked = picked.Stat.Id;
+                statsTouched = true;
+            }
+
+            FinishStats();
         }
-        else if (NamePopup.IsOpen && NameList.SelectedItem is SearchTarget picked)
+        else if (NamePopup.IsOpen && NameList.SelectedItem is SearchTarget name)
         {
-            PickName(picked);
+            PickName(name);
         }
         else
         {
@@ -382,7 +411,7 @@ public partial class SearchWindow : Window
     private void ClosePopups()
     {
         NamePopup.IsOpen = false;
-        StatPopup.IsOpen = false;
+        CloseStats();
         RecentPopup.IsOpen = false;
     }
 
@@ -526,9 +555,13 @@ public partial class SearchWindow : Window
     private void OnStatTextChanged(object sender, TextChangedEventArgs e)
     {
         StatPlaceholder.Visibility = StatBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // 새로 적기 시작했으면, 목록이 닫혀도 적던 글을 지우지 않는다. 한글은 "ㅅ"처럼 맞는 옵션이 없는 글자를 거쳐 가며 닫힌다.
+        statsTouched = false;
+        lastPicked = null;
         var found = index?.FindStats(StatBox.Text) ?? [];
         StatList.ItemsSource = found.Select(stat => new StatSuggestion(stat)).ToList();
         StatList.SelectedIndex = found.Count > 0 ? 0 : -1;
+        MarkPickedStats();
         StatPopup.IsOpen = found.Count > 0;
     }
 
@@ -546,27 +579,73 @@ public partial class SearchWindow : Window
         }
     }
 
-    private void OnStatLostFocus(object sender, KeyboardFocusChangedEventArgs e) => StatPopup.IsOpen = false;
+    private void OnStatLostFocus(object sender, KeyboardFocusChangedEventArgs e) => CloseStats();
 
     private void OnStatPicked(object sender, MouseButtonEventArgs e)
     {
         if (ItemUnder<StatSuggestion>(e) is { } picked)
         {
             StatList.SelectedItem = picked;
-            PickStat();
+            ToggleStat(picked);
         }
     }
 
-    private void PickStat()
+    /// <summary>옵션을 조건에 넣거나 뺀다. 이어서 더 고를 수 있게 목록은 열어 두고 포커스도 글 칸에 둔다.</summary>
+    private void ToggleStat(StatSuggestion picked)
     {
-        if (StatList.SelectedItem is not StatSuggestion picked)
+        if (picked.IsPicked)
         {
-            return;
+            StatGroups.RemoveFromActive(picked.Stat.Id);
+            if (lastPicked == picked.Stat.Id)
+            {
+                lastPicked = null;
+            }
+        }
+        else
+        {
+            StatGroups.AddStat(picked.Stat, picked.Label, picked.Text, focus: false);
+            lastPicked = picked.Stat.Id;
         }
 
-        StatBox.Text = string.Empty;
+        statsTouched = true;
+        // 다른 옵션을 이어서 찾을 때 지우지 않고 바로 적을 수 있게 한다.
+        StatBox.SelectAll();
+    }
+
+    private void OnStatDoneClick(object sender, RoutedEventArgs e) => FinishStats();
+
+    /// <summary>다 골랐으니 목록을 닫고, 마지막에 고른 옵션의 수치를 적을 수 있게 한다.</summary>
+    private void FinishStats()
+    {
+        var last = lastPicked;
+        CloseStats();
+        if (last is not null)
+        {
+            StatGroups.FocusStat(last);
+        }
+    }
+
+    /// <summary>옵션 목록을 닫는다. 고른 것이 있으면 적은 글을 지워 다음 옵션을 찾을 수 있게 하고, 없으면 남겨 둔다.</summary>
+    private void CloseStats()
+    {
         StatPopup.IsOpen = false;
-        StatGroups.AddStat(picked.Stat, picked.Label, picked.Text);
+        if (statsTouched)
+        {
+            StatBox.Clear();
+        }
+    }
+
+    /// <summary>지금 옵션이 들어가는 묶음에 이미 있는 옵션을 목록에 표시한다.</summary>
+    private void MarkPickedStats()
+    {
+        var picked = 0;
+        foreach (var suggestion in StatList.Items.OfType<StatSuggestion>())
+        {
+            suggestion.IsPicked = StatGroups.IsInActive(suggestion.Stat.Id);
+            picked += suggestion.IsPicked ? 1 : 0;
+        }
+
+        StatPickText.Text = picked == 0 ? "여러 개를 이어서 고를 수 있습니다." : $"이 목록에서 {picked}개 고름 · 다시 누르면 뺍니다.";
     }
 
     private void OnAddGroupClick(object sender, RoutedEventArgs e)
@@ -593,6 +672,7 @@ public partial class SearchWindow : Window
     {
         ShowSortScope();
         MarkPickedMods();
+        MarkPickedStats();
         UpdateFilterHeader();
         MarkEdited();
     }
@@ -1167,10 +1247,29 @@ public partial class SearchWindow : Window
         (e.OriginalSource as FrameworkElement)?.DataContext as T;
 
     /// <summary>옵션 자동 완성 한 줄.</summary>
-    public sealed record StatSuggestion(StatDefinition Stat)
+    public sealed class StatSuggestion(StatDefinition stat) : INotifyPropertyChanged
     {
+        private bool isPicked;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public StatDefinition Stat { get; } = stat;
         public string Label => ItemSearchIndex.StatCategoryLabel(Stat.Category) ?? Stat.Category;
         public string Text => Stat.Text.ReplaceLineEndings(" ");
+
+        /// <summary>이미 조건에 넣은 옵션인지.</summary>
+        public bool IsPicked
+        {
+            get => isPicked;
+            set
+            {
+                if (isPicked != value)
+                {
+                    isPicked = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPicked)));
+                }
+            }
+        }
     }
 
     /// <summary>최근 검색 한 줄.</summary>
