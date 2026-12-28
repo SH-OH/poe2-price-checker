@@ -28,6 +28,12 @@ public sealed record TradeFilter(string Group, string Id, string Label, TradeFil
 
     public string? Help { get; init; }
 
+    /// <summary>거래소가 이 수치로도 정렬해 주고, 매물에서 그 값을 읽을 수 있는지.</summary>
+    public bool CanSort { get; init; }
+
+    /// <summary>낮을수록 좋은 수치인지. 정렬을 처음 눌렀을 때의 방향을 정한다.</summary>
+    public bool LowerIsBetter { get; init; }
+
     /// <param name="category">아이템 분류. 모르면 null이고, 그때는 모든 필터를 쓸 수 있다.</param>
     public bool Applies(string? category) =>
         category is null || AppliesTo.Length == 0 || AppliesTo.Any(area => Within(category, area) || Within(area, category));
@@ -166,23 +172,24 @@ public static class TradeFilters
         ]),
         new("장비 수치",
         [
-            Range(Equipment, "dps", "초당 피해", null, "weapon"),
-            Range(Equipment, "pdps", "초당 물리 피해", null, "weapon"),
-            Range(Equipment, "edps", "초당 원소 피해", null, "weapon"),
-            Range(Equipment, "damage", "피해", null, "weapon"),
-            Range(Equipment, "aps", "초당 공격 횟수", null, "weapon"),
-            Range(Equipment, "crit", "치명타 확률", null, "weapon"),
-            Range(Equipment, "reload_time", "재장전 시간", null, "weapon.crossbow"),
-            Range(Equipment, "ar", "방어도", DefenceHelp, "armour"),
-            Range(Equipment, "ev", "회피", DefenceHelp, "armour"),
-            Range(Equipment, "es", "에너지 보호막", DefenceHelp, "armour"),
-            Range(Equipment, "ward", "룬 수호", DefenceHelp, "armour"),
-            Range(Equipment, "block", "막기 확률", null, "armour.shield", "armour.towershield", "armour.crestshield", "armour.targe", "armour.buckler"),
-            Range(Equipment, "spirit", "정신력", DefenceHelp, "armour", "weapon"),
+            Number(Equipment, "dps", "초당 피해", null, "weapon"),
+            Number(Equipment, "pdps", "초당 물리 피해", null, "weapon"),
+            Number(Equipment, "edps", "초당 원소 피해", null, "weapon"),
+            Number(Equipment, "damage", "피해", null, "weapon"),
+            Number(Equipment, "aps", "초당 공격 횟수", null, "weapon"),
+            Number(Equipment, "crit", "치명타 확률", null, "weapon"),
+            Number(Equipment, "reload_time", "재장전 시간", null, "weapon.crossbow") with { LowerIsBetter = true },
+            Number(Equipment, "ar", "방어도", DefenceHelp, "armour"),
+            Number(Equipment, "ev", "회피", DefenceHelp, "armour"),
+            Number(Equipment, "es", "에너지 보호막", DefenceHelp, "armour"),
+            Number(Equipment, "ward", "룬 수호", DefenceHelp, "armour"),
+            Number(Equipment, "block", "막기 확률", null, "armour.shield", "armour.towershield", "armour.crestshield", "armour.targe", "armour.buckler"),
+            Number(Equipment, "spirit", "정신력", DefenceHelp, "armour", "weapon"),
+            // 바꿔 끼울 수 없는 증강물이 어느 것인지 매물에 적혀 있지 않아서 이 수치로는 정렬하지 못한다.
             Range(Equipment, "rune_sockets", "증강 가능한 홈", "비어 있거나 바꿔 끼울 수 있는 홈의 수입니다.", "armour", "weapon"),
-            Range(Equipment, "total_augment_sockets", "홈 총 개수", "이미 귀속된 증강물이 든 홈까지 셉니다.", "armour", "weapon"),
-            Range(Misc, "gem_sockets", "젬 홈", null, "gem"),
-            Range(Type, "quality", "퀄리티", null, "armour", "weapon", "flask", "gem", "accessory", "jewel", "map"),
+            Number(Equipment, "total_augment_sockets", "홈 총 개수", "이미 귀속된 증강물이 든 홈까지 셉니다.", "armour", "weapon"),
+            Number(Misc, "gem_sockets", "젬 홈", null, "gem"),
+            Number(Type, "quality", "퀄리티", null, "armour", "weapon", "flask", "gem", "accessory", "jewel", "map"),
         ]),
         new("착용 요구치",
         [
@@ -228,6 +235,9 @@ public static class TradeFilters
 
     private static TradeFilter Range(string group, string id, string label, string? help, params string[] appliesTo) =>
         new(group, id, label, TradeFilterKind.Range, appliesTo) { Help = help };
+
+    private static TradeFilter Number(string group, string id, string label, string? help, params string[] appliesTo) =>
+        Range(group, id, label, help, appliesTo) with { CanSort = true };
 
     private static TradeFilter Toggle(string id, string label) => new(Misc, id, label, TradeFilterKind.Option, Gear) { Options = YesNo };
 }

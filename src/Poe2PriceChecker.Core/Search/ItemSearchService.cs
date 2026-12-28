@@ -111,6 +111,9 @@ public sealed record MarketListing(
 
     public ListedStats Stats { get; init; } = new();
 
+    /// <summary>거래소가 장비 수치 필터에서 견주는 값. 열쇠는 필터 id다. 예: 방어도는 ar.</summary>
+    public IReadOnlyDictionary<string, double> FilterValues { get; init; } = new Dictionary<string, double>();
+
     /// <summary>증강물 홈과 박힌 룬. 홈이 없거나 젬이면 null.</summary>
     public ItemSockets? Sockets { get; init; }
 
@@ -345,10 +348,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         return result;
     }
 
-    /// <summary>옵션 정렬로 이만큼 순서를 가렸으면, 남은 매물의 순서를 가리려고 거래소에서 더 찾지 않는다.</summary>
+    /// <summary>수치 정렬로 이만큼 순서를 가렸으면, 남은 매물의 순서를 가리려고 거래소에서 더 찾지 않는다.</summary>
     public const int EnoughRanked = 20;
 
-    /// <summary>원래 순서로 찾은 앞쪽 매물을 모두 받아 그 안에서 옵션으로 정렬한다. 정렬만 바꾸면 거래소에서 다시 찾지 않는다.</summary>
+    /// <summary>원래 순서로 찾은 앞쪽 매물을 모두 받아 그 안에서 수치로 정렬한다. 정렬만 바꾸면 거래소에서 다시 찾지 않는다.</summary>
     private async Task<ItemSearchResult> SortFrontAsync(ItemSearchQuery query, string league, bool refresh, RequestWait wait, CancellationToken cancellationToken)
     {
         var front = await SearchAsync(query with { StatSorts = [], SortsFrontOnly = false }, league, cancellationToken, refresh, wait);
@@ -370,18 +373,18 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     }
 
     /// <summary>
-    /// 전체 매물을 옵션 수치로 정렬한다. 거래소는 옵션 id 하나로만 정렬하므로, 이름이 같은 옵션이 여럿이면 id마다 따로 정렬해 합친다.
+    /// 전체 매물을 수치로 정렬한다. 거래소는 옵션 id 하나로만 정렬하므로, 이름이 같은 옵션이 여럿이면 id마다 따로 정렬해 합친다.
     /// 대개 아이템 종류마다 한 가지 id만 붙어 있어서 나머지 검색은 비어 있다.
     /// </summary>
     private async Task<ItemSearchResult> RankSameNamesAsync(ItemSearchQuery query, string league, TradeCatalog catalog, RequestWait wait, CancellationToken cancellationToken)
     {
-        var at = query.StatSorts.TakeWhile(sort => sort.Stat.SameIds.Count == 0).Count();
+        var at = query.StatSorts.TakeWhile(sort => sort.SameIds.Count == 0).Count();
         if (at == query.StatSorts.Count)
         {
             return await RankAsync(query, league, catalog, wait, cancellationToken);
         }
 
-        var stat = query.StatSorts[at].Stat;
+        var stat = query.StatSorts[at].Stat!;
         // 이 옵션이 없는 매물도 맨 뒤에 나올 수 있게 첫 검색에는 조건을 더하지 않는다.
         var first = await RankSameNamesAsync(By(stat.Id), league, catalog, wait, cancellationToken);
         var warning = first.Warning;
@@ -489,7 +492,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
             catch (TradeApiException ex) when (ties is not null)
             {
-                result.Warning = $"옵션 수치가 같은 매물의 순서는 다 가리지 못했습니다. {ex.Message}";
+                result.Warning = $"수치가 같은 매물의 순서는 다 가리지 못했습니다. {ex.Message}";
                 ranked.AddRange(Order(ties));
                 break;
             }
@@ -521,7 +524,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                 break;
             }
 
-            var key = step.StatSorts[0].Stat;
+            var key = step.StatSorts[0];
             var found = await FetchNextAsync(result, catalog, wait, cancellationToken);
             if (!complete && result.PendingIds.Count > PageSize)
             {
@@ -529,7 +532,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                 var rest = result.PendingIds.ToList();
                 var tail = await FetchAsync(result, rest[^PageSize..], catalog, wait, cancellationToken);
                 result.PendingIds.Clear();
-                if (found.Count == 0 || tail.Count == 0 || ModCondition.ValueIn(found[0], key) != ModCondition.ValueIn(tail[^1], key))
+                if (found.Count == 0 || tail.Count == 0 || key.ValueIn(found[0]) != key.ValueIn(tail[^1]))
                 {
                     foreach (var id in rest[..^PageSize])
                     {
@@ -542,26 +545,20 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
 
             await FetchRestAsync();
-            if (complete || found.Count == 0 || ModCondition.ValueIn(found[^1], key) is not { } edge)
+            if (complete || found.Count == 0 || key.ValueIn(found[^1]) is not { } edge)
             {
                 ranked.AddRange(Order(found));
                 break;
             }
 
-            ranked.AddRange(Order(found.Where(listing => ModCondition.ValueIn(listing, key) != edge)));
+            ranked.AddRange(Order(found.Where(listing => key.ValueIn(listing) != edge)));
             if (ranked.Count >= EnoughRanked)
             {
                 break;
             }
 
-            ties = found.Where(listing => ModCondition.ValueIn(listing, key) == edge).ToList();
-            // 매물에는 소수 첫째 자리까지만 적히고, 거래소는 그보다 자세한 수치로 찾는다.
-            const double margin = 0.05;
-            step = step with
-            {
-                StatSorts = [.. step.StatSorts.Skip(1)],
-                StatGroups = [.. step.StatGroups, new StatGroup(StatGroupKind.And, [new StatCondition(key.Id, edge - margin, edge + margin)])],
-            };
+            ties = found.Where(listing => key.ValueIn(listing) == edge).ToList();
+            step = key.Narrow(step, edge) with { StatSorts = [.. step.StatSorts.Skip(1)] };
 
             async Task FetchRestAsync()
             {
@@ -578,13 +575,13 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         IEnumerable<MarketListing> Order(IEnumerable<MarketListing> listings) => SortByStats(Sort([.. listings], query.Sort), query.StatSorts);
     }
 
-    /// <summary>옵션 수치로 정렬한다. 수치가 모두 같으면 원래 순서를 지키고, 그 옵션이 없는 매물은 맨 뒤에 둔다.</summary>
+    /// <summary>수치로 정렬한다. 수치가 모두 같으면 원래 순서를 지키고, 그 수치가 없는 매물은 맨 뒤에 둔다.</summary>
     private static List<MarketListing> SortByStats(IReadOnlyList<MarketListing> listings, IReadOnlyList<StatSort> sorts)
     {
         var ordered = listings.OrderBy(_ => 0);
         foreach (var sort in sorts)
         {
-            ordered = ordered.ThenBy(listing => ModCondition.ValueIn(listing, sort.Stat) is { } value ? (sort.Descending ? -value : value) : double.PositiveInfinity);
+            ordered = ordered.ThenBy(listing => sort.ValueIn(listing) is { } value ? (sort.Descending ? -value : value) : double.PositiveInfinity);
         }
 
         return [.. ordered];
@@ -664,7 +661,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     /// <summary>리그와 요청 본문이 같으면 같은 검색이다.</summary>
     private static string Key(ItemSearchQuery query, string league) =>
         string.Join('|', league, query.Target.Kind, query.Target.Value, query.Method, query.Sort, query.Quantity,
-            query.SortsByStats ? $"{query.SortsFrontOnly}:{string.Join(',', query.StatSorts.Select(sort => $"{sort.Stat.Id} {sort.Descending}"))}" : null,
+            query.SortsByStats ? $"{query.SortsFrontOnly}:{string.Join(',', query.StatSorts.Select(sort => $"{sort.Id} {sort.Descending}"))}" : null,
             query.UsesItemSearch ? query.BuildSearch().ToJsonString() : null, query.UsesExchange ? query.BuildExchange().ToJsonString() : null);
 
     /// <summary>같은 검색의 다음 매물을 받아 목록에 더한다.</summary>
@@ -861,6 +858,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             BaseType = Text(item, "baseType"),
             Slot = ItemSlots.FromIcon(Text(item, "icon")),
             Stats = ReadStats(item),
+            FilterValues = FilterValues.Read(item),
             Sockets = ItemSockets.Read(item, mods),
             Properties = ReadProperties(item),
             Icon = Text(item, "icon"),
@@ -946,9 +944,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
 
             name = StripMarkup(name);
-            lines.Add(name.Contains("{0}", StringComparison.Ordinal)
+            var atMax = entry.TryGetProperty("type", out var kind) && kind.ValueKind == JsonValueKind.Number && kind.TryGetInt32(out var kindId) ? FilterValues.AtMaxQualityText(item, kindId) : null;
+            lines.Add((name.Contains("{0}", StringComparison.Ordinal)
                 ? texts.Select((text, index) => (text, index)).Aggregate(name, (line, value) => line.Replace($"{{{value.index}}}", value.text, StringComparison.Ordinal))
-                : $"{name} {string.Join(", ", texts)}");
+                : $"{name} {string.Join(", ", texts)}") + atMax);
         }
 
         return lines;

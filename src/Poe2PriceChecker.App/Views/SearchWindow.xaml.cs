@@ -58,6 +58,9 @@ public partial class SearchWindow : Window
     /// <summary>시세 창에서 넘겨받았지만 아이템 목록이 아직 없어 보여 주지 못한 것.</summary>
     private (PriceCheckPlan Plan, EarlierSearch? Earlier)? handed;
 
+    /// <summary>옵션 조건과 장비 수치 필터가 함께 쓰는 정렬 순서.</summary>
+    private readonly SortOrder sorts = new();
+
     /// <summary>코드가 이름 칸을 채우는 동안에는 자동 완성을 띄우지 않는다.</summary>
     private bool settingText;
 
@@ -71,8 +74,11 @@ public partial class SearchWindow : Window
             CategoryCombo.Items.Add(new ComboBoxItem { Content = kind.Korean, Tag = kind.Id });
         }
 
+        StatGroups.Order = sorts;
+        FilterSorts.Use(sorts);
         StatGroups.Edited += OnFiltersEdited;
         StatGroups.SortsChanged += OnStatSortsChanged;
+        FilterSorts.SortsChanged += OnStatSortsChanged;
         StatGroups.Submitted += () => _ = SearchAsync();
         FilterPanel.Edited += OnFiltersEdited;
         FilterPanel.Submitted += () => _ = SearchAsync();
@@ -290,8 +296,10 @@ public partial class SearchWindow : Window
         SearchFields.Write(LevelBox, query.MinLevel);
         SearchFields.Write(MaxLevelBox, query.MaxLevel);
         SearchFields.Write(QuantityBox, query.Quantity > 1 ? query.Quantity : null);
-        StatGroups.Fill(query.StatGroups, find, query.StatSorts);
+        StatGroups.Fill(query.StatGroups, find);
         FilterPanel.Fill(query.Filters);
+        // 조건에 없는 옵션의 정렬은 건너뛴다.
+        sorts.Fill(query.StatSorts.Select(sort => (Key: sort.Filter ?? StatGroups.SortKey(sort.Id), Sort: sort)).Where(entry => entry.Key is not null).Select(entry => (entry.Key!, entry.Sort)));
         UpdateConditions();
     }
 
@@ -543,7 +551,10 @@ public partial class SearchWindow : Window
         LevelLabel.Text = current?.IsGem == true ? "젬 레벨" : "아이템 레벨";
         QuantityPanel.Visibility = Show(current?.Kind == SearchTargetKind.Exchange);
         FilterArea.Visibility = Show(current?.HasFilters ?? true);
-        FilterPanel.UseCategory(CategoryPanel.Visibility == Visibility.Visible ? SearchFields.Tag(CategoryCombo) : current?.Category);
+        var category = CategoryPanel.Visibility == Visibility.Visible ? SearchFields.Tag(CategoryCombo) : current?.Category;
+        FilterPanel.UseCategory(category);
+        sorts.Use(current, category);
+        FilterSorts.Show(FilterPanel.Sortable);
         ShowSortScope();
         UpdateFilterHeader();
 
@@ -670,6 +681,7 @@ public partial class SearchWindow : Window
 
     private void OnFiltersEdited()
     {
+        FilterSorts.Show(FilterPanel.Sortable);
         ShowSortScope();
         MarkPickedMods();
         MarkPickedStats();
@@ -688,6 +700,7 @@ public partial class SearchWindow : Window
 
     private void OnClearClick(object sender, RoutedEventArgs e)
     {
+        sorts.Fill([]);
         FilterPanel.Clear();
         StatGroups.Clear();
     }
@@ -698,7 +711,7 @@ public partial class SearchWindow : Window
         var active = FilterPanel.Summaries();
         FilterHeader.Text = active.Count == 0 ? "필터 더 보기 (가격, 장비 수치, 요구치, 판매자, 상태)" : $"필터 {active.Count}개: {string.Join(" · ", active)}";
         FilterHeader.ToolTip = active.Count == 0 ? null : string.Join("\n", active);
-        ClearButton.Visibility = active.Count > 0 || StatGroups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearButton.Visibility = active.Count > 0 || StatGroups.Count > 0 || sorts.Sorts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---- 검색 ----
@@ -739,11 +752,12 @@ public partial class SearchWindow : Window
     private void OnStatSortsChanged()
     {
         ShowSortScope();
+        UpdateFilterHeader();
         SearchSoon();
     }
 
-    /// <summary>옵션 정렬을 쓸 때만 어디까지 정렬할지 고르게 한다.</summary>
-    private void ShowSortScope() => SortScopePanel.Visibility = StatGroups.Sorts.Count > 0 && StatPanel.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>수치 정렬을 쓸 때만 어디까지 정렬할지 고르게 한다.</summary>
+    private void ShowSortScope() => SortScopePanel.Visibility = sorts.Sorts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     private static string FrontOf(SearchSort sort) => sort switch
     {
@@ -805,7 +819,7 @@ public partial class SearchWindow : Window
         {
             var watch = Stopwatch.StartNew();
             var found = await current.SearchAsync(query, league, cancel.Token, refresh, wait, earlier);
-            Log.Write($"[거래소 검색] {query.Target.Kind} '{query.Target.Text}', {query.Method}, {query.Sort}, 옵션 정렬 {query.StatSorts.Count}개{(query is { SortsByStats: true, SortsFrontOnly: true } ? "(앞쪽만)" : string.Empty)}, 옵션 묶음 {query.StatGroups.Count}개, 필터 {string.Join(", ", query.Filters.Where(value => value.Filter.Id != "account").Select(value => value.Summary))}: {found.Total}개 ({watch.ElapsedMilliseconds}ms)");
+            Log.Write($"[거래소 검색] {query.Target.Kind} '{query.Target.Text}', {query.Method}, {query.Sort}, 수치 정렬 {query.StatSorts.Count}개{(query is { SortsByStats: true, SortsFrontOnly: true } ? "(앞쪽만)" : string.Empty)}, 옵션 묶음 {query.StatGroups.Count}개, 필터 {string.Join(", ", query.Filters.Where(value => value.Filter.Id != "account").Select(value => value.Summary))}: {found.Total}개 ({watch.ElapsedMilliseconds}ms)");
             if (!cancel.IsCancellationRequested)
             {
                 result = found;
@@ -853,7 +867,7 @@ public partial class SearchWindow : Window
             {
                 Method = Enum.Parse<BuyMethod>(Tag(MethodCombo)),
                 Sort = Enum.Parse<SearchSort>(Tag(SortCombo)),
-                StatSorts = wanted.HasMods ? StatGroups.Sorts : [],
+                StatSorts = sorts.Sorts,
                 SortsFrontOnly = Tag(SortScopeCombo) == "front",
                 Rarity = Tag(RarityCombo) is { Length: > 0 } rarity ? rarity : null,
                 Corrupted = Tag(CorruptedCombo) is { Length: > 0 } corrupted ? corrupted == "true" : null,
@@ -1000,11 +1014,11 @@ public partial class SearchWindow : Window
         return listings.Any(row => row.AllMods.Any(mod => mod.CanPick)) ? text + "\n옵션을 누르면 검색 조건에 추가됩니다." : text;
     }
 
-    /// <summary>옵션 정렬을 어떻게 했는지. 예: "모든 소환수 스킬 레벨 높은 순입니다. 수치가 같으면 싼 것이 위입니다."</summary>
+    /// <summary>수치 정렬을 어떻게 했는지. 예: "모든 소환수 스킬 레벨 높은 순입니다. 수치가 같으면 싼 것이 위입니다."</summary>
     private static string StatOrderText(ItemSearchResult found)
     {
         var query = found.Query;
-        var keys = string.Join(" → ", query.StatSorts.Select(sort => $"{sort.Stat.Name} {(sort.Descending ? "높은 순" : "낮은 순")}"));
+        var keys = string.Join(" → ", query.StatSorts.Select(sort => sort.Label));
         var tie = query.Sort switch
         {
             SearchSort.PriceDescending => "비싼 것",

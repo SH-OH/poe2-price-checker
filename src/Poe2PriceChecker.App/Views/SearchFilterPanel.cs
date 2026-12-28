@@ -54,6 +54,9 @@ public sealed class SearchFilterPanel : StackPanel
     public IReadOnlyList<TradeFilterValue> Read() =>
         VisibleFields.Select(field => field.Read()).Where(value => !value.IsEmpty).ToList();
 
+    /// <summary>값이 적혀 있고 정렬에도 쓸 수 있는 장비 수치.</summary>
+    public IReadOnlyList<TradeFilter> Sortable => [.. VisibleFields.Where(entry => entry.Filter.CanSort && entry.HasRange).Select(entry => entry.Filter)];
+
     /// <summary>적힌 필터를 한 줄로 이은 글. 적는 중이라 숫자가 아닌 칸은 건너뛴다.</summary>
     public IReadOnlyList<string> Summaries()
     {
@@ -152,6 +155,9 @@ public sealed class SearchFilterPanel : StackPanel
         public TradeFilter Filter { get; }
 
         public FrameworkElement Root { get; }
+
+        /// <summary>최소나 최대가 적혀 있는지. 적는 중이라 숫자가 아니어도 된다.</summary>
+        public bool HasRange => !string.IsNullOrWhiteSpace(min?.Text) || !string.IsNullOrWhiteSpace(max?.Text);
 
         public TradeFilterValue Read() => new(Filter)
         {

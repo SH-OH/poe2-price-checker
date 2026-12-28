@@ -196,16 +196,16 @@
         <StackPanel Margin="0,0,8,0">
           <TextBlock Text="정렬" Style="{StaticResource FieldLabel}" />
           <ComboBox x:Name="SortCombo" Width="118" SelectionChanged="OnSortChanged" AutomationProperties.Name="정렬"
-                    ToolTip="옵션 수치로도 정렬하려면 아래 옵션 조건 오른쪽의 '정렬'을 누르세요.">
+                    ToolTip="옵션 수치로도 정렬하려면 아래 옵션 조건 오른쪽의 '정렬'을 누르세요.&#10;방어도, 초당 피해 같은 장비 수치는 필터에 값을 적으면 그 아래에 정렬 버튼이 나옵니다.">
             <ComboBoxItem Content="가장 싼 순" Tag="PriceAscending" IsSelected="True" />
             <ComboBoxItem Content="가장 비싼 순" Tag="PriceDescending" />
             <ComboBoxItem Content="최근 올린 순" Tag="Newest" />
           </ComboBox>
         </StackPanel>
         <StackPanel x:Name="SortScopePanel" Margin="0,0,8,0" Visibility="Collapsed">
-          <TextBlock Text="옵션 정렬 범위" Style="{StaticResource FieldLabel}" />
-          <ComboBox x:Name="SortScopeCombo" Width="118" SelectionChanged="OnConditionChanged" AutomationProperties.Name="옵션 정렬 범위"
-                    ToolTip="앞쪽 50개만: '정렬'에서 고른 순서로 앞쪽 50개를 모은 뒤 그 안에서 옵션 수치로 정렬합니다. 정렬을 바꿔도 거래소 검색 횟수를 쓰지 않습니다.&#10;전체 매물: 조건에 맞는 모든 매물에서 옵션 수치가 좋은 것부터 봅니다. 아주 비싼 매물이 앞에 오기 쉬우니 가격 필터와 함께 쓰면 좋습니다.">
+          <TextBlock Text="수치 정렬 범위" Style="{StaticResource FieldLabel}" />
+          <ComboBox x:Name="SortScopeCombo" Width="118" SelectionChanged="OnConditionChanged" AutomationProperties.Name="수치 정렬 범위"
+                    ToolTip="앞쪽 50개만: '정렬'에서 고른 순서로 앞쪽 50개를 모은 뒤 그 안에서 옵션이나 장비 수치로 정렬합니다. 정렬을 바꿔도 거래소 검색 횟수를 쓰지 않습니다.&#10;전체 매물: 조건에 맞는 모든 매물에서 수치가 좋은 것부터 봅니다. 아주 비싼 매물이 앞에 오기 쉬우니 가격 필터와 함께 쓰면 좋습니다.">
             <ComboBoxItem x:Name="SortFrontItem" Content="가장 싼 50개만" Tag="front" IsSelected="True" />
             <ComboBoxItem Content="전체 매물" Tag="all" />
           </ComboBox>
@@ -328,6 +328,7 @@
         <Button x:Name="ClearButton" Content="모두 지우기" Style="{StaticResource IconButton}" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,5,0"
                 Click="OnClearClick" ToolTip="필터와 옵션 조건을 모두 지웁니다." Visibility="Collapsed" />
       </Grid>
+      <views:FilterSortBar x:Name="FilterSorts" Margin="0,3,0,0" />
     </StackPanel>
 
     <!-- 결과 머리 -->

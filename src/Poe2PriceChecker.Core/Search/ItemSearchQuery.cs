@@ -72,9 +72,43 @@ public enum StatGroupKind
 /// <param name="Min">Count일 때 맞아야 하는 조건 수.</param>
 public sealed record StatGroup(StatGroupKind Kind, IReadOnlyList<StatCondition> Stats, int? Min = null, int? Max = null);
 
-/// <summary>옵션 수치로 하는 정렬 하나.</summary>
+/// <summary>옵션 수치나 장비 수치로 하는 정렬 하나. Stat과 Filter 가운데 하나만 있다.</summary>
 /// <param name="Descending">수치가 높은 것부터인지. 거래소는 "38% 감소"를 -38로 다루므로 많이 줄어드는 것부터 보려면 false다.</param>
-public sealed record StatSort(StatDefinition Stat, bool Descending = true);
+public sealed record StatSort(StatDefinition? Stat, bool Descending = true)
+{
+    /// <summary>방어도, 초당 피해 같은 장비 수치. 옵션으로 정렬하면 null.</summary>
+    public TradeFilter? Filter { get; init; }
+
+    public static StatSort By(TradeFilter filter, bool descending = true) => new(null, descending) { Filter = filter };
+
+    public string Id => Filter?.Id ?? Stat!.Id;
+
+    public string Name => Filter?.Label ?? Stat!.Name;
+
+    /// <summary>예: "방어도 높은 순".</summary>
+    public string Label => $"{Name} {(Descending ? "높은 순" : "낮은 순")}";
+
+    /// <summary>거래소에 보내는 정렬 기준.</summary>
+    internal string TradeKey => Filter?.Id ?? $"stat.{Stat!.Id}";
+
+    internal IReadOnlyList<string> SameIds => Stat?.SameIds ?? [];
+
+    /// <summary>거래소가 견주는 이 매물의 수치. 옵션이 붙지 않은 매물이면 null이고, 장비 수치가 없는 매물은 거래소처럼 0으로 본다.</summary>
+    internal double? ValueIn(MarketListing listing) =>
+        Filter is null ? ModCondition.ValueIn(listing, Stat!) : listing.FilterValues.GetValueOrDefault(Filter.Id);
+
+    /// <summary>이 수치가 value인 매물만 남긴다.</summary>
+    internal ItemSearchQuery Narrow(ItemSearchQuery query, double value)
+    {
+        // 옵션 수치는 매물에 소수 첫째 자리까지만 적히고, 거래소는 그보다 자세한 수치로 찾는다. 장비 수치는 적힌 값으로 찾는데,
+        // 홈 수처럼 정수인 수치에 4.996을 보내면 4로 내려 버리므로 정수는 그대로 보낸다.
+        var margin = Filter is null ? 0.05 : value == Math.Round(value) ? 0 : 0.004;
+        var (min, max) = (Math.Round(value - margin, 4), Math.Round(value + margin, 4));
+        return Filter is null
+            ? query with { StatGroups = [.. query.StatGroups, new StatGroup(StatGroupKind.And, [new StatCondition(Stat!.Id, min, max)])] }
+            : query with { Filters = [.. query.Filters.Where(entry => entry.Filter != Filter), new TradeFilterValue(Filter) { Min = min, Max = max }] };
+    }
+}
 
 /// <summary>거래소 검색 한 번의 조건.</summary>
 public sealed record ItemSearchQuery(SearchTarget Target)
@@ -82,24 +116,24 @@ public sealed record ItemSearchQuery(SearchTarget Target)
     public BuyMethod Method { get; init; } = BuyMethod.All;
     public SearchSort Sort { get; init; } = SearchSort.PriceAscending;
 
-    /// <summary>옵션 정렬은 이만큼까지 겹쳐 쓴다.</summary>
+    /// <summary>수치 정렬은 이만큼까지 겹쳐 쓴다.</summary>
     public const int MaxStatSorts = 3;
 
-    /// <summary>옵션 수치 정렬. 앞의 것이 먼저고, 모두 같으면 <see cref="Sort"/> 순서다.</summary>
+    /// <summary>옵션 수치나 장비 수치로 하는 정렬. 앞의 것이 먼저고, 모두 같으면 <see cref="Sort"/> 순서다.</summary>
     public IReadOnlyList<StatSort> StatSorts { get; init; } = [];
 
-    /// <summary>전체 매물이 아니라 <see cref="Sort"/> 순서로 앞쪽 50개 안에서만 옵션으로 정렬할지.</summary>
+    /// <summary>전체 매물이 아니라 <see cref="Sort"/> 순서로 앞쪽 50개 안에서만 수치로 정렬할지.</summary>
     public bool SortsFrontOnly { get; init; }
 
-    /// <summary>옵션 정렬이 있고, 찾는 대상에 옵션이 붙는지.</summary>
-    public bool SortsByStats => StatSorts.Count > 0 && Target.HasMods;
+    /// <summary>수치 정렬이 있고, 찾는 대상에 옵션이나 장비 수치가 있는지.</summary>
+    public bool SortsByStats => StatSorts.Count > 0 && Target.HasFilters;
 
-    /// <summary>거래소에 보내는 정렬 하나로 순서가 모두 정해지는지. 거래소는 옵션 수치가 같으면 싼 것부터 준다(2026-12-28 확인).</summary>
-    internal bool IsSortedByTrade => !SortsByStats || (!SortsFrontOnly && StatSorts is [{ Stat.SameIds.Count: 0 }] && Sort == SearchSort.PriceAscending);
+    /// <summary>거래소에 보내는 정렬 하나로 순서가 모두 정해지는지. 거래소는 수치가 같으면 싼 것부터 준다(2026-12-28 확인).</summary>
+    internal bool IsSortedByTrade => !SortsByStats || (!SortsFrontOnly && StatSorts is [{ SameIds.Count: 0 }] && Sort == SearchSort.PriceAscending);
 
     /// <summary>매물에 함께 적어 달라고 할 합계 옵션. 달라고 하지 않으면 거래소가 합계를 알려 주지 않는다.</summary>
     internal IReadOnlyList<string> TotalIds => !Target.HasMods ? [] :
-        [.. StatGroups.SelectMany(group => group.Stats).Select(stat => stat.StatId).Concat(StatSorts.Select(sort => sort.Stat.Id))
+        [.. StatGroups.SelectMany(group => group.Stats).Select(stat => stat.StatId).Concat(StatSorts.Select(sort => sort.Id))
             .Where(id => id.StartsWith("pseudo.", StringComparison.Ordinal)).Distinct()];
 
     /// <summary>거래소 희귀도 값(normal, magic, rare, unique, nonunique). null이면 모두.</summary>
@@ -282,7 +316,7 @@ public sealed record ItemSearchQuery(SearchTarget Target)
             // 거래소는 정렬 기준을 하나만 받는다. 나머지 기준은 ItemSearchService가 맞춘다.
             ["sort"] = Sort switch
             {
-                _ when SortsByStats && !SortsFrontOnly => new JsonObject { [$"stat.{StatSorts[0].Stat.Id}"] = StatSorts[0].Descending ? "desc" : "asc" },
+                _ when SortsByStats && !SortsFrontOnly => new JsonObject { [StatSorts[0].TradeKey] = StatSorts[0].Descending ? "desc" : "asc" },
                 SearchSort.PriceDescending => new JsonObject { ["price"] = "desc" },
                 SearchSort.Newest => new JsonObject { ["indexed"] = "desc" },
                 _ => new JsonObject { ["price"] = "asc" },
