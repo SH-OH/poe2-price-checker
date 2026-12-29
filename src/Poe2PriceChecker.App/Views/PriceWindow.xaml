@@ -176,7 +176,7 @@
         <Button x:Name="OpenTradeButton" Content="웹 거래소에서 보기" Click="OnOpenTradeClick" IsEnabled="False"
                 ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 매물을 사려면 여기서 판매자에게 연락하세요." />
         <Button x:Name="CurrencyTableButton" Content="화폐 시세표" Margin="0,0,0,6" Click="OnCurrencyTableClick"
-                ToolTip="화폐, 룬, 에센스 등의 시세를 표로 봅니다. 카카오 서버는 직접 모은 카카오 시세와 해외 평균(poe.ninja) 중에서 고를 수 있습니다." />
+                ToolTip="화폐, 룬, 에센스 등의 시세를 표로 봅니다. poe.ninja 시세입니다." />
       </WrapPanel>
 
       <!-- 매물 목록 -->

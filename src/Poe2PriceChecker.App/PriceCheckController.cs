@@ -16,11 +16,11 @@ using Forms = System.Windows.Forms;
 namespace Poe2PriceChecker.App;
 
 /// <summary>단축키 → 아이템 복사 → 검색 → 시세 창 표시를 잇는다.</summary>
-/// <param name="updateSettings">설정 하나를 바꿔 저장한다 (시세표 정렬, 고른 서버).</param>
+/// <param name="updateSettings">설정 하나를 바꿔 저장한다 (시세표 정렬, 창 자리 등).</param>
 internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action<Action<AppSettings>> updateSettings) : IDisposable
 {
-    /// <summary>"카카오 시세 받기"를 다시 누를 수 있기까지의 시간. 거래소 요청 제한을 아끼려는 것.</summary>
-    private static readonly TimeSpan CollectCooldown = TimeSpan.FromMinutes(5);
+    /// <summary>비싼 아이템의 "시세 새로 받기"를 다시 누를 수 있기까지의 시간. 거래소 요청 제한을 아끼려는 것.</summary>
+    private static readonly TimeSpan ValuingCooldown = TimeSpan.FromMinutes(5);
 
     private CurrencyTableWindow? tableWindow;
     private SearchWindow? searchWindow;
@@ -33,12 +33,6 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
     private ValuableProgress? valueProgress;
     private string? valueMessage;
     private DateTimeOffset lastValuing = DateTimeOffset.MinValue;
-    private KakaoPriceBook? kakaoBook;
-    private CancellationTokenSource? collecting;
-    private KakaoCollectProgress? collectProgress;
-    private string? collectMessage;
-    private DateTimeOffset collectStarted;
-    private DateTimeOffset lastCollect = DateTimeOffset.MinValue;
     private AppSettings settings = new();
     private TradeApiClient? api;
     private NinjaPriceClient? ninja;
@@ -73,7 +67,6 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
     public void Apply(AppSettings newSettings)
     {
         settings = newSettings.Clone();
-        collecting?.Cancel();
         valuing?.Cancel();
         api?.Dispose();
         ninja?.Dispose();
@@ -91,25 +84,11 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         ninja = new NinjaPriceClient(userAgent, AppPaths.CacheDirectory, log: Log.Write);
         ninja.Use(settings.ToOptions().League);
 
-        // 카카오 서버 화폐 시세는 직접 모은다 (버튼으로 받기 + 평소 시세 확인 결과).
-        if (kakaoBook is not null)
-        {
-            kakaoBook.Changed -= OnKakaoPricesChanged;
-        }
-
-        kakaoBook = null;
-        if (server.Server == GameServer.Kakao)
-        {
-            kakaoBook = new KakaoPriceBook(AppPaths.CacheDirectory, log: Log.Write);
-            kakaoBook.Use(settings.ToOptions().League);
-            kakaoBook.Changed += OnKakaoPricesChanged;
-        }
-
         store = new TradeDataStore(api, AppPaths.CacheDirectory, log: Log.Write);
         valuables ??= new ValuableCatalogClient(userAgent, AppPaths.CacheDirectory, log: Log.Write);
         valuableBook = new ValuablePriceBook(AppPaths.CacheDirectory, log: Log.Write);
         valuableBook.Use(server.Server, settings.ToOptions().League);
-        service = new PriceCheckService(api, store, ninja, kakaoPrices: kakaoBook, valuables: () => valuables.Current);
+        service = new PriceCheckService(api, store, ninja, valuables: () => valuables.Current);
         search = new ItemSearchService(api, store, ninja, Log.Write, saved: new SavedResults(AppPaths.SavedResultsDirectory(server.Server), Log.Write));
         if (tableWindow is not null)
         {
@@ -205,13 +184,6 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
                     saved.CurrencyTableDescending = descending;
                 });
             };
-            tableWindow.SourceChanged += kakao =>
-            {
-                settings.CurrencyTableShowKakao = kakao;
-                updateSettings(saved => saved.CurrencyTableShowKakao = kakao);
-                _ = RefreshTableAsync();
-            };
-            tableWindow.CollectRequested += () => _ = CollectKakaoAsync();
             tableWindow.Closed += (_, _) => tableWindow = null;
             WindowMemory.Attach(tableWindow, "CurrencyTable", settings, updateSettings);
             tableWindow.Show();
@@ -321,7 +293,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         }
     }
 
-    /// <summary>시세표 창 내용을 지금 고른 서버로 다시 채운다. 해외 시세표가 오래됐으면 새로 받은 뒤 한 번 더 채운다.</summary>
+    /// <summary>시세표 창 내용을 다시 채운다. 시세표가 오래됐으면 새로 받은 뒤 한 번 더 채운다.</summary>
     private async Task RefreshTableAsync()
     {
         if (tableWindow is not { } table || ninja is not { } client || store is null)
@@ -339,7 +311,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         string Name(string id) => catalog?.CurrencyName(id) ?? id;
         var stale = client.FetchedAt is not { } at || DateTimeOffset.UtcNow - at >= NinjaPriceClient.RefreshAfter;
 
-        Fill(table, catalog, Name, league, loading: stale);
+        Fill(table, Name, league, loading: stale);
         if (!stale)
         {
             return;
@@ -356,192 +328,25 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
 
         if (table.IsLoaded)
         {
-            Fill(table, catalog, Name, league, loading: false);
+            Fill(table, Name, league, loading: false);
         }
     }
 
-    private void Fill(CurrencyTableWindow table, TradeCatalog? catalog, Func<string, string> name, string league, bool loading)
+    /// <summary>두 서버 모두 poe.ninja 시세를 보여 준다. 카카오와 해외 판매자가 같은 매물 목록을 써서 시세를 나눌 까닭이 없다.</summary>
+    private void Fill(CurrencyTableWindow table, Func<string, string> name, string league, bool loading)
     {
-        var kakaoServer = settings.Server == GameServer.Kakao;
-        var ninjaRows = ninja?.CurrencyRows() ?? [];
-        if (kakaoServer && settings.CurrencyTableShowKakao && kakaoBook is { } book)
-        {
-            table.SetContent(KakaoContent(book, ninjaRows, catalog, name, league));
-        }
-        else
-        {
-            var rows = ninjaRows.Select(row => CurrencyTableWindow.Row.International(row, KoreanOrEnglish(name(row.Id), row))).ToList();
-            var age = ninja?.FetchedAt is { } at ? CurrencyTableWindow.Age(DateTimeOffset.UtcNow - at) + " 기준" : null;
-            table.SetContent(new TableContent(
-                rows,
-                string.Join(" · ", new[] { "poe.ninja 해외 서버 평균", age, league, loading ? "새 시세 받는 중..." : null }.Where(part => part is not null)),
-                KakaoMode: false,
-                ShowSourceToggle: kakaoServer,
-                InternationalNotice: kakaoServer,
-                loading
-                    ? "시세표를 받는 중입니다. 잠시만 기다려 주세요."
-                    : $"시세표를 받지 못했습니다. 인터넷 연결을 확인하거나, poe.ninja에 이 리그({league})의 시세가 있는지 확인해 주세요.",
-                "7일 변동"));
-        }
-
-        table.SetCollectState(collecting is not null, CollectStatus());
-    }
-
-    private static TableContent KakaoContent(KakaoPriceBook book, IReadOnlyList<CurrencyRow> ninjaRows, TradeCatalog? catalog, Func<string, string> name, string league)
-    {
-        // 아이콘, 영어 이름, 종류는 해외 시세표(poe.ninja)에서 빌려 온다. 가격은 모두 카카오 거래소 값이다.
-        var byId = ninjaRows.GroupBy(row => row.Id).ToDictionary(group => group.Key, group => group.First());
-        var prices = book.All;
-        var divine = book.ExaltedPerUnit("divine");
-        var now = DateTimeOffset.UtcNow;
-        var rows = new List<CurrencyTableWindow.Row>();
-
-        foreach (var (id, price) in prices)
-        {
-            byId.TryGetValue(id, out var info);
-            var type = info?.Type ?? catalog?.FindExchangeById(id)?.Category ?? "Currency";
-            var age = now - price.CheckedAt;
-            var how = price.Source == KakaoPriceBook.FromButton ? "'카카오 시세 받기'로 받음" : "단축키로 확인한 값";
-            rows.Add(new CurrencyTableWindow.Row(
-                KoreanOrEnglish(name(id), info) is var shown && shown != id ? shown : info?.EnglishName ?? id,
-                info?.EnglishName ?? id,
-                CurrencyTableWindow.TypeLabel(type),
-                info?.Icon,
-                price.ExaltedValue,
-                divine is > 0 ? price.ExaltedValue / divine.Value : null,
-                new CurrencyTableWindow.LastCell(
-                    CurrencyTableWindow.Age(age),
-                    -age.TotalMinutes,
-                    0,
-                    $"{price.CheckedAt.ToLocalTime():M월 d일 HH:mm} · {how} · 매물 {price.SampleSize}개 기준"),
-                info?.Trend));
-        }
-
-        // 기준 화폐인 엑잘티드도 넣어 디바인과의 비율을 볼 수 있게 한다.
-        if (divine is > 0 && rows.Count > 0)
-        {
-            byId.TryGetValue("exalted", out var exalted);
-            rows.Add(new CurrencyTableWindow.Row(
-                KoreanOrEnglish(name("exalted"), exalted),
-                exalted?.EnglishName ?? "Exalted Orb",
-                CurrencyTableWindow.TypeLabel("Currency"),
-                exalted?.Icon,
-                1,
-                1 / divine.Value,
-                new CurrencyTableWindow.LastCell("기준", 0, 0, "모든 가격은 엑잘티드 오브 1개 기준입니다."),
-                exalted?.Trend));
-        }
-
-        var newest = prices.Count == 0 ? (DateTimeOffset?)null : prices.Values.Max(price => price.CheckedAt);
-        return new TableContent(
+        var rows = (ninja?.CurrencyRows() ?? []).Select(row => new CurrencyTableWindow.Row(row, KoreanOrEnglish(name(row.Id), row))).ToList();
+        var age = ninja?.FetchedAt is { } at ? CurrencyTableWindow.Age(DateTimeOffset.UtcNow - at) + " 기준" : null;
+        table.SetContent(
             rows,
-            string.Join(" · ", new[]
-            {
-                "카카오 거래소 직접 확인",
-                prices.Count == 0 ? null : $"{prices.Count}개",
-                newest is { } at ? "마지막 " + CurrencyTableWindow.Age(now - at) : null,
-                league,
-            }.Where(part => part is not null)),
-            KakaoMode: true,
-            ShowSourceToggle: true,
-            InternationalNotice: false,
-            "아직 모은 카카오 시세가 없습니다.\n위의 '카카오 시세 받기'를 누르거나, 게임에서 화폐에 단축키를 쓰면 여기에 쌓입니다.",
-            "받은 때");
+            string.Join(" · ", new[] { "poe.ninja 시세", age, league, loading ? "새 시세 받는 중..." : null }.Where(part => part is not null)),
+            loading
+                ? "시세표를 받는 중입니다. 잠시만 기다려 주세요."
+                : $"시세표를 받지 못했습니다. 인터넷 연결을 확인하거나, poe.ninja에 이 리그({league})의 시세가 있는지 확인해 주세요.");
     }
 
     private static string KoreanOrEnglish(string name, CurrencyRow? row) =>
         string.IsNullOrWhiteSpace(name) || (row is not null && name == row.Id) ? row?.EnglishName ?? name : name;
-
-    /// <summary>카카오 거래소에서 주요 화폐 시세를 차례로 받는다. 창을 닫아도 계속 받는다.</summary>
-    private async Task CollectKakaoAsync()
-    {
-        if (collecting is not null || api is not { } client || store is not { } dataStore || kakaoBook is not { } book)
-        {
-            return;
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        if (now - lastCollect < CollectCooldown)
-        {
-            var left = Math.Max(1, (int)Math.Ceiling((CollectCooldown - (now - lastCollect)).TotalMinutes));
-            collectMessage = $"방금 받았습니다. 거래소 요청 제한을 아끼려고 {left}분 뒤에 다시 받을 수 있어요.";
-            UpdateCollectState();
-            return;
-        }
-
-        collecting = new CancellationTokenSource();
-        lastCollect = now;
-        collectStarted = now;
-        collectMessage = null;
-        collectProgress = null;
-        UpdateCollectState();
-
-        var league = settings.ToOptions().League;
-        var progress = new Progress<KakaoCollectProgress>(report =>
-        {
-            collectProgress = report;
-            UpdateCollectState();
-        });
-        try
-        {
-            var catalog = await dataStore.GetCatalogAsync(cancellationToken: collecting.Token);
-            var guide = (ninja?.CurrencyRows() ?? []).GroupBy(row => row.Id).ToDictionary(group => group.Key, group => group.First().ExaltedValue);
-            var saved = await KakaoPriceCollector.CollectAsync(
-                client, catalog, book, league, id => guide.TryGetValue(id, out var value) ? value : null,
-                progress, Log.Write, cancellationToken: collecting.Token);
-            var took = DateTimeOffset.UtcNow - collectStarted;
-            collectMessage = $"다 받았습니다. {saved}개 저장 ({(int)took.TotalMinutes}분 {took.Seconds}초 걸림)";
-        }
-        catch (RateLimitedException ex)
-        {
-            collectMessage = $"거래소 요청 제한 때문에 멈췄습니다. 받은 것까지는 저장됐어요. {Math.Ceiling(ex.RetryAfter.TotalMinutes):0}분 뒤에 다시 눌러 주세요.";
-        }
-        catch (OperationCanceledException)
-        {
-            collectMessage = "받기를 멈췄습니다. 받은 것까지는 저장됐어요.";
-        }
-        catch (Exception ex)
-        {
-            Log.Write($"[카카오 시세] 받기 실패: {ex}");
-            collectMessage = $"받지 못했습니다: {ex.Message}";
-        }
-        finally
-        {
-            collecting = null;
-            collectProgress = null;
-            UpdateCollectState();
-        }
-    }
-
-    private string? CollectStatus()
-    {
-        if (collecting is not null)
-        {
-            if (collectProgress is not { } progress)
-            {
-                return "카카오 시세 받기 준비 중...";
-            }
-
-            // 지금은 카카오 거래소가 요청마다 15~19초 걸리고, 요청 사이를 6초 띄운다.
-            var left = Math.Max(1, (int)Math.Ceiling((progress.Total - progress.Done) * 23 / 60.0));
-            return $"받는 중 {Math.Min(progress.Done + 1, progress.Total)}/{progress.Total} · {progress.Current} · 남은 시간 약 {left}분 · 그동안 게임과 시세 확인은 그대로 쓸 수 있어요";
-        }
-
-        return collectMessage;
-    }
-
-    private void UpdateCollectState() => tableWindow?.SetCollectState(collecting is not null, CollectStatus());
-
-    private void OnKakaoPricesChanged()
-    {
-        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
-        {
-            if (tableWindow is not null)
-            {
-                _ = RefreshTableAsync();
-            }
-        });
-    }
 
     /// <summary>거래소 데이터(화폐 이름, 카카오는 한글). 못 받았으면 null이고 영어 이름을 쓴다.</summary>
     private static async Task<TradeCatalog?> CatalogOrNullAsync(TradeDataStore dataStore)
@@ -905,9 +710,9 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             return;
         }
 
-        if (now - lastValuing < CollectCooldown)
+        if (now - lastValuing < ValuingCooldown)
         {
-            var left = Math.Max(1, (int)Math.Ceiling((CollectCooldown - (now - lastValuing)).TotalMinutes));
+            var left = Math.Max(1, (int)Math.Ceiling((ValuingCooldown - (now - lastValuing)).TotalMinutes));
             valueMessage = $"방금 받았습니다. 거래소 검색 횟수를 아끼려고 {left}분 뒤에 다시 받을 수 있어요.";
             UpdateValueState();
             return;
@@ -1307,7 +1112,6 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         DisposeRewards();
         UnregisterEscape();
         UnregisterEnter();
-        collecting?.Cancel();
         tableWindow?.Close();
         searchWindow?.Close();
         valuing?.Cancel();
