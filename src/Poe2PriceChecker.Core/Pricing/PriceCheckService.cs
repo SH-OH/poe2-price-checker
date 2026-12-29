@@ -41,6 +41,9 @@ public sealed class PriceCheckResult
     /// <summary>최근 같은 검색 결과를 다시 쓴 경우, 그 검색을 한 시각.</summary>
     public DateTimeOffset? CachedAt { get; init; }
 
+    /// <summary>거래소가 로그인하지 않은 사람에게 매물을 보여 주지 않아 시세표 값(Reference)만 있는지.</summary>
+    public bool NeedsLogin { get; init; }
+
     /// <summary>검색한 매물 종류(securable, online, any).</summary>
     public string Status { get; init; } = ListingStatus.Securable;
 
@@ -166,7 +169,28 @@ public sealed class PriceCheckService(
         SellPrice? sell = null;
         if (plan.Mode == PriceCheckMode.Exchange)
         {
-            var response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken, wait);
+            ExchangeResponse response;
+            try
+            {
+                response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken, wait);
+            }
+            catch (LoginRequiredException) when (ninja is not null)
+            {
+                // 매물은 볼 수 없어도 시세표에 있으면 그 값으로 답한다. 시세표를 아직 못 받았으면 받고 다시 찾는다.
+                if (reference is null)
+                {
+                    await ninja.EnsureFreshAsync(cancellationToken);
+                    reference = FindReference(plan, catalog);
+                }
+
+                if (reference is null)
+                {
+                    throw;
+                }
+
+                return ReferenceOnly(reference);
+            }
+
             Keep(new EarlierSearch(clock.GetUtcNow(), Exchange: response));
             listings = ExchangeListings(response, catalog, ListingsToShow, ninja is null ? null : ninja.ExaltedPerUnit);
             total = response.Total;
@@ -230,6 +254,26 @@ public sealed class PriceCheckService(
             {
                 searches[key] = search;
             }
+        }
+
+        PriceCheckResult ReferenceOnly(NinjaReference known)
+        {
+            var only = new PriceCheckResult
+            {
+                Mode = plan.Mode,
+                Total = 0,
+                Listings = [],
+                Reference = known,
+                ReferenceCurrencyName = catalog.CurrencyName(known.CurrencyId),
+                Status = ListingStatus.Online,
+                NeedsLogin = true,
+            };
+            lock (resultsGate)
+            {
+                results[key] = (clock.GetUtcNow(), only);
+            }
+
+            return only;
         }
 
         PriceCheckResult Build(bool sellPending)
@@ -415,6 +459,7 @@ public sealed class PriceCheckService(
                 Reference = entry.Result.Reference,
                 ReferenceCurrencyName = entry.Result.ReferenceCurrencyName,
                 CachedAt = entry.At,
+                NeedsLogin = entry.Result.NeedsLogin,
                 Status = entry.Result.Status,
                 Summary = entry.Result.Summary,
                 SummaryCurrencyName = entry.Result.SummaryCurrencyName,

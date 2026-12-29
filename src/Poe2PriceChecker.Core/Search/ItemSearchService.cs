@@ -362,6 +362,12 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                 result.HasEveryId &= response.GetResults().Count >= response.Total;
                 result.ExchangePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.ExchangePage(league, response.Id);
             }
+            catch (LoginRequiredException ex) when (query.UsesItemSearch || listings.Count > 0)
+            {
+                // 묶음 매물은 볼 수 없어도 시세표 값은 보여 준다. 안내를 남기면 이 결과는 저장하지 않아 다음에 다시 물어본다.
+                failure = ex;
+                result.Warning = "판매자와 직접 거래하는 묶음 매물은 거래소가 로그인 없이는 보여 주지 않아 뺐습니다.";
+            }
             catch (TradeApiException ex) when (query.UsesItemSearch)
             {
                 failure = ex;
