@@ -160,6 +160,12 @@ internal sealed class TradeError
 /// <summary>거래소 응답이 실패했을 때. 메시지는 화면에 그대로 보여 준다.</summary>
 public class TradeApiException(string message, Exception? inner = null) : Exception(message, inner);
 
+/// <summary>
+/// 거래소가 로그인하지 않은 요청을 받지 않을 때. 2026-12-29에 카카오 화폐 거래소(묶음 매물)가 이렇게 답했다.
+/// 이 프로그램은 거래소에 로그인하지 않으므로, 시세표에 있는 것은 poe.ninja 시세로 대신 보여 준다.
+/// </summary>
+public sealed class LoginRequiredException() : TradeApiException("거래소가 로그인 없이는 이 매물을 보여 주지 않습니다.");
+
 /// <summary>요청 제한에 걸렸을 때. 몇 초 뒤에 다시 하면 되는지 알려 준다.</summary>
 public sealed class RateLimitedException(TimeSpan retryAfter)
     : TradeApiException($"거래소에서 찾을 수 있는 횟수를 다 썼습니다. {Describe(retryAfter)} 뒤에 다시 시도하세요.")

@@ -278,7 +278,8 @@ public partial class PriceWindow : Window
 
     /// <summary>한 줄로 줄인 결론. 예: "7 카오스".</summary>
     private static string ResultPrice(PriceCheckResult result, PriceCheckPlan plan) =>
-        result.Summary is not { } summary ? "매물 없음"
+        result is { NeedsLogin: true, Reference: { } reference } ? ReferencePrice(reference, result.ReferenceCurrencyName)
+        : result.Summary is not { } summary ? "매물 없음"
         : SellsAtReference(result, plan) ? ReferencePrice(result.Reference!, result.ReferenceCurrencyName)
         : result.Sell is { } sell ? $"{FormatNumber(sell.Amount)} {CurrencyLabel(sell.CurrencyId, result.SellCurrencyName)}"
         : $"{FormatNumber(summary.TypicalAmount)} {CurrencyLabel(summary.TypicalCurrencyId, result.SummaryCurrencyName)}";
@@ -442,7 +443,17 @@ public partial class PriceWindow : Window
         var totalText = result.TotalIsCapped ? $"{PriceCheckResult.TotalCap:N0}개 이상" : $"{result.Total:N0}개";
         var cached = result.CachedAt is { } cachedAt ? $" · {FormatAgo(cachedAt)} 검색한 결과를 다시 보여 줌" : string.Empty;
 
-        if (result.Summary is not { } summary)
+        if (result is { NeedsLogin: true, Reference: { } known })
+        {
+            SetVerdict(
+                plan?.Item.RawText.Length > 0 ? "추천 판매가 (게임 안 화폐 거래소 평균)" : "게임 안 화폐 거래소 평균",
+                ReferencePrice(known, result.ReferenceCurrencyName),
+                $"{FormatAgo(known.FetchedAt)} 받은 poe.ninja 시세입니다.",
+                "판매자와 직접 거래하는 매물은 거래소가 로그인 없이는 보여 주지 않아 뺐습니다.",
+                big: true);
+            ListingsPanel.Visibility = Visibility.Collapsed;
+        }
+        else if (result.Summary is not { } summary)
         {
             SetVerdict(
                 "예상 시세",
@@ -469,7 +480,7 @@ public partial class PriceWindow : Window
 
         LoosenButton.Visibility = plan?.CanLoosen(result.Total) == true ? Visibility.Visible : Visibility.Collapsed;
         ShowWarning(result);
-        ShowReference(plan is not null && SellsAtReference(result, plan) ? null : result.Reference, result.ReferenceCurrencyName);
+        ShowReference(result.NeedsLogin || (plan is not null && SellsAtReference(result, plan)) ? null : result.Reference, result.ReferenceCurrencyName);
     }
 
     /// <summary>쌓이는 아이템은 게임 안 화폐 거래소에서 파는 것이 보통이라, 그 평균가를 추천 판매가로 쓴다.</summary>

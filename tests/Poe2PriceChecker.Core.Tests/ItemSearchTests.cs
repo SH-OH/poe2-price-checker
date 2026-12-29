@@ -352,6 +352,32 @@ public sealed class ItemSearchTests : IDisposable
     }
 
     [Fact]
+    public async Task CurrencyShowsAverageWhenBulkListingsNeedLogin()
+    {
+        using var ninja = new NinjaPriceClient("test", cacheRoot, new FakeHandler().On(HttpMethod.Get, "type=Currency", NinjaJson), periodicRefresh: false);
+        ninja.Use("Standard");
+        var handler = Routes().On(HttpMethod.Post, "exchange/", LoginJson, HttpStatusCode.Unauthorized);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler);
+        var service = new ItemSearchService(api, new TradeDataStore(api, cacheRoot), ninja);
+        var query = new ItemSearchQuery(Pick("카오스 오브"));
+
+        var result = await service.SearchAsync(query, "Standard");
+
+        Assert.Equal(MarketVenue.InGameExchange, Assert.Single(result.Listings).Venue);
+        Assert.Contains("로그인", result.Warning);
+
+        // 다시 열리면 매물이 바로 보이게, 이 결과는 기억하지 않는다.
+        await service.SearchAsync(query, "Standard");
+        Assert.Equal(2, handler.Requests.Count(request => request.Method == HttpMethod.Post));
+
+        // 시세표도 없으면 오류로 알린다.
+        var alone = new ItemSearchService(api, new TradeDataStore(api, cacheRoot));
+        await Assert.ThrowsAsync<LoginRequiredException>(() => alone.SearchAsync(query, "Standard"));
+    }
+
+    private const string LoginJson = """{"error":{"code":8,"message":"Unauthorized"}}""";
+
+    [Fact]
     public async Task ExchangeItemsAlsoSoldInShopsKeepWorkingWhenOneMarketFails()
     {
         var handler = Routes()

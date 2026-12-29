@@ -948,8 +948,10 @@ public partial class SearchWindow : Window
         ResultWarning.Visibility = found.Warning is null ? Visibility.Collapsed : Visibility.Visible;
 
         var total = found.Total >= PriceCheckResult.TotalCap ? $"{PriceCheckResult.TotalCap:N0}개 이상" : $"{found.Total:N0}개";
-        ResultTitle.Text = $"{QueryText.Title(query)} · 매물 {total}";
-        ResultDetail.Visibility = found.Listings.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        // 묶음 매물을 볼 수 없어 시세표 값만 있을 때는 "매물 0개"라고 쓰지 않는다.
+        var onlyAverage = found.Total == 0 && found.Listings.Count > 0;
+        ResultTitle.Text = $"{QueryText.Title(query)} · {(onlyAverage ? "poe.ninja 시세" : $"매물 {total}")}";
+        ResultDetail.Visibility = found.Listings.Count == 0 || onlyAverage ? Visibility.Collapsed : Visibility.Visible;
 
         if (found.Listings.Count == 0)
         {
