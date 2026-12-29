@@ -224,14 +224,25 @@ public sealed class ItemSearchResult
 
     internal string QueryId { get; set; } = string.Empty;
     internal Queue<string> PendingIds { get; } = new();
+
+    /// <summary>다시 쓰려고 기억해 둔 결과의 열쇠. 매물을 더 받으면 저장한 것도 고쳐 쓴다. 기억하지 않는 결과면 null.</summary>
+    internal string? Key { get; set; }
+
+    internal void Show(IReadOnlyList<MarketListing> all)
+    {
+        All = all;
+        var bulk = 0;
+        Listings = all.Where(listing => listing.Venue != MarketVenue.Bulk || ++bulk <= ItemSearchService.MaxBulkListings).ToList();
+    }
 }
 
 /// <summary>
 /// 이름이나 종류로 거래소 매물을 찾는다. 장비는 아이템 거래소(즉시 구입 + 직접 거래)에서,
 /// 화폐류는 화폐 거래소와 즉시 구입, 게임 안 화폐 거래소 평균까지 모아 한 목록으로 보여 준다.
-/// 거래소는 검색을 5분에 30번까지만 받으므로, 5분 안에 받은 매물로 답할 수 있으면 거래소에 묻지 않는다.
+/// 거래소는 검색을 5분에 30번까지만 받으므로, 똑같은 검색은 새로 찾아 달라고 할 때까지 받아 둔 매물을 보여 준다.
 /// </summary>
-public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore store, NinjaPriceClient? rates = null, Action<string>? log = null, TimeProvider? clock = null)
+/// <param name="saved">받은 매물을 남길 곳. 없으면 프로그램을 끌 때 사라진다.</param>
+public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore store, NinjaPriceClient? rates = null, Action<string>? log = null, TimeProvider? clock = null, SavedResults? saved = null)
 {
     /// <summary>거래소가 한 번에 자세히 알려 주는 매물 수.</summary>
     public const int PageSize = 10;
@@ -241,7 +252,10 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
     private readonly TimeProvider clock = clock ?? TimeProvider.System;
 
-    /// <summary>받은 매물을 다시 쓰는 시간.</summary>
+    /// <summary>
+    /// 받은 매물을 새것으로 치는 시간. 이 안에는 정렬이나 조건을 바꾼 다른 검색에도 받은 매물로 답한다.
+    /// 똑같은 검색은 이 시간이 지나도 받아 둔 매물을 보여 준다.
+    /// </summary>
     public static readonly TimeSpan ReuseFor = PriceCheckService.ResultCacheDuration;
 
     /// <summary>방금 받은 것과 똑같은 검색은 새로 찾아 달라고 해도 이 시간 동안은 받은 것을 쓴다.</summary>
@@ -271,8 +285,11 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     public Uri? ListingPage(MarketListing listing, string league) =>
         ListingSearch.For(listing) is { } search ? api.Server.SearchPage(league, search) : null;
 
-    /// <summary>5분 안에 받은 매물로 이 검색에 답할 수 있는지.</summary>
-    public bool CanReuse(ItemSearchQuery query, string league) => FindExact(query, league) is not null || FindBase(query, league) is not null;
+    /// <summary>받아 둔 매물로 이 검색에 답할 수 있는지.</summary>
+    /// <param name="fresh">5분 안에 받은 매물만 칠지.</param>
+    public bool CanReuse(ItemSearchQuery query, string league, bool fresh = false) =>
+        (FindExact(query, league) is { } exact && (!fresh || IsFresh(exact))) || FindBase(query, league) is not null
+        || (query is { SortsByStats: true, SortsFrontOnly: true } && CanReuse(FrontOf(query), league, fresh));
 
     /// <summary>자동 완성에 쓸 목록을 만든다.</summary>
     public async Task<ItemSearchIndex> CreateIndexAsync(CancellationToken cancellationToken = default)
@@ -289,8 +306,9 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         ItemSearchQuery query, string league, CancellationToken cancellationToken = default, bool refresh = false, RequestWait? wait = null, EarlierSearch? earlier = null)
     {
         wait ??= new RequestWait();
-        var exact = FindExact(query, league);
-        if (exact is not null && (!refresh || clock.GetUtcNow() - exact.FoundAt < MinRefresh))
+        // 받은 지 오래된 매물은 더 새것으로 답할 수 없을 때만 쓴다.
+        if (FindExact(query, league) is { } exact
+            && (IsFresh(exact) ? !refresh || clock.GetUtcNow() - exact.FoundAt < MinRefresh : !refresh && earlier is null && FindBase(query, league) is null))
         {
             log("[거래소 검색] 받아 둔 결과를 다시 씀");
             return exact;
@@ -373,7 +391,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
         }
 
-        Show(result, Arrange(listings, query));
+        result.Show(Arrange(listings, query));
         if (result.Warning is null)
         {
             Remember(result, league);
@@ -385,10 +403,13 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     /// <summary>수치 정렬로 이만큼 순서를 가렸으면, 남은 매물의 순서를 가리려고 거래소에서 더 찾지 않는다.</summary>
     public const int EnoughRanked = 20;
 
+    /// <summary>수치 정렬을 뺀 원래 순서의 검색.</summary>
+    private static ItemSearchQuery FrontOf(ItemSearchQuery query) => query with { StatSorts = [], SortsFrontOnly = false };
+
     /// <summary>원래 순서로 찾은 앞쪽 매물을 모두 받아 그 안에서 수치로 정렬한다. 정렬만 바꾸면 거래소에서 다시 찾지 않는다.</summary>
     private async Task<ItemSearchResult> SortFrontAsync(ItemSearchQuery query, string league, bool refresh, RequestWait wait, CancellationToken cancellationToken)
     {
-        var front = await SearchAsync(query with { StatSorts = [], SortsFrontOnly = false }, league, cancellationToken, refresh, wait);
+        var front = await SearchAsync(FrontOf(query), league, cancellationToken, refresh, wait);
         while (front.HasMore)
         {
             await LoadMoreAsync(front, cancellationToken, wait);
@@ -402,7 +423,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             SearchPage = front.SearchPage,
             Warning = front.Warning,
         };
-        Show(result, SortByStats(front.All, query.StatSorts));
+        result.Show(SortByStats(front.All, query.StatSorts));
         return result;
     }
 
@@ -460,7 +481,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
                 same.PendingIds.Enqueue(id);
             }
 
-            Show(same, whole.All);
+            same.Show(whole.All);
             return same;
         }
 
@@ -487,7 +508,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         }
 
         var result = Copy(first);
-        Show(result, all);
+        result.Show(all);
         return result;
 
         StatDefinition Single(string id) => stat with { Id = id, SameIds = [] };
@@ -603,7 +624,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             }
         }
 
-        Show(result, ranked);
+        result.Show(ranked);
         return result;
 
         IEnumerable<MarketListing> Order(IEnumerable<MarketListing> listings) => SortByStats(Sort([.. listings], query.Sort), query.StatSorts);
@@ -621,29 +642,42 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         return [.. ordered];
     }
 
-    private static void Show(ItemSearchResult result, IReadOnlyList<MarketListing> all)
-    {
-        result.All = all;
-        var bulk = 0;
-        result.Listings = all.Where(listing => listing.Venue != MarketVenue.Bulk || ++bulk <= MaxBulkListings).ToList();
-    }
-
     private void Remember(ItemSearchResult result, string league)
     {
         var key = Key(result.Query, league);
+        result.Key = key;
+        Keep(key, result);
+        Save(result);
+    }
+
+    private void Keep(string key, ItemSearchResult result)
+    {
         lock (recent)
         {
             recent.RemoveAll(entry => entry.Key == key);
             recent.Add((key, result));
+            if (recent.Count > SavedResults.Max)
+            {
+                recent.RemoveAt(0);
+            }
         }
     }
+
+    private void Save(ItemSearchResult result)
+    {
+        if (result.Key is { } key)
+        {
+            saved?.Save(key, result);
+        }
+    }
+
+    private bool IsFresh(ItemSearchResult result) => clock.GetUtcNow() - result.FoundAt < ReuseFor;
 
     private List<(string Key, ItemSearchResult Result)> Recent()
     {
         lock (recent)
         {
-            var now = clock.GetUtcNow();
-            recent.RemoveAll(entry => now - entry.Result.FoundAt >= ReuseFor);
+            recent.RemoveAll(entry => entry.Result.All.Count == 0 && !IsFresh(entry.Result));
             return [.. recent];
         }
     }
@@ -651,14 +685,26 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     private ItemSearchResult? FindExact(ItemSearchQuery query, string league)
     {
         var key = Key(query, league);
-        return Recent().LastOrDefault(entry => entry.Key == key).Result;
+        if (Recent().LastOrDefault(entry => entry.Key == key).Result is { } known)
+        {
+            return known;
+        }
+
+        if (saved?.Load(key, query) is not { } loaded)
+        {
+            return null;
+        }
+
+        loaded.Key = key;
+        Keep(key, loaded);
+        return loaded;
     }
 
     /// <summary>
     /// 정렬만 다르거나 이 검색보다 넓은 조건으로 받아 둔, 빠진 매물이 없는 결과. 덜 받은 매물은 한 번만 더 받으면 되는 것까지 쓴다.
     /// </summary>
     private ItemSearchResult? FindBase(ItemSearchQuery query, string league) =>
-        Recent().LastOrDefault(entry => entry.Result is { HasEveryId: true, PendingIds.Count: <= PageSize }
+        Recent().LastOrDefault(entry => entry.Result is { HasEveryId: true, PendingIds.Count: <= PageSize } && IsFresh(entry.Result)
             && query.IsWithin(entry.Result.Query)
             && Key(query.Like(entry.Result.Query), league) == entry.Key
             && Reuse(entry.Result, query, league) is not null).Result;
@@ -685,7 +731,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             ExchangePage = query.UsesExchange ? known.ExchangePage : null,
         };
         var ordered = resort ? Sort(kept, query.Sort) : kept;
-        Show(result, query.SortsByStats && (resort || !sameStats) ? SortByStats(ordered, query.StatSorts) : ordered);
+        result.Show(query.SortsByStats && (resort || !sameStats) ? SortByStats(ordered, query.StatSorts) : ordered);
         return result;
     }
 
@@ -708,7 +754,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
         var next = await FetchNextAsync(result, catalog, wait ?? new RequestWait(), cancellationToken);
-        Show(result, Arrange([.. result.All, .. next], result.Query));
+        result.Show(Arrange([.. result.All, .. next], result.Query));
+        Save(result);
     }
 
     /// <summary>같은 검색의 매물을 count개가 될 때까지 이어서 받는다. 검색은 다시 하지 않는다. 묶음 판매는 이미 다 받았으므로 세지 않는다.</summary>

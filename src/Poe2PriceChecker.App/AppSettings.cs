@@ -121,6 +121,10 @@ internal static class AppPaths
     public static string SettingsFile => Path.Combine(SettingsDirectory, "settings.json");
     public static string CacheDirectory => Path.Combine(DataDirectory, "cache");
     public static string SearchHistoryFile => Path.Combine(DataDirectory, "recent-searches.json");
+
+    /// <summary>거래소 검색에서 받은 매물을 남기는 곳.</summary>
+    public static string SavedResultsDirectory(GameServer server) => Path.Combine(DataDirectory, "saved-searches", server.ToString().ToLowerInvariant());
+
     public static string LogFile => Path.Combine(DataDirectory, "log.txt");
 }
 

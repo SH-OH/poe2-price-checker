@@ -111,7 +111,9 @@ public sealed class GrantedSkillTests
             .On(HttpMethod.Post, "search/", """{"id":"Q","total":2,"result":["a","b"]}""")
             .On(HttpMethod.Get, "fetch/", $$"""{"result":[{"id":"a","listing":{"fee":1},"item":{{Ligurium}}},{"id":"b","listing":{"fee":1},"item":{{other}}}]}"""));
         var folder = Directory.CreateTempSubdirectory("poe2pc-skill").FullName;
-        var result = await new ItemSearchService(api, new TradeDataStore(api, folder)).SearchAsync(new ItemSearchQuery(SearchTarget.ForTerm("부적")), "Standard");
+        var query = new ItemSearchQuery(SearchTarget.ForTerm("부적"));
+        var saved = new SavedResults(Path.Combine(folder, "saved"));
+        var result = await new ItemSearchService(api, new TradeDataStore(api, folder), saved: saved).SearchAsync(query, "Standard");
 
         var first = result.Listings[0];
         Assert.Equal("18레벨 자기 희생", Assert.Single(first.Skills).Name);
@@ -119,5 +121,10 @@ public sealed class GrantedSkillTests
         Assert.Equal(["두 번 타락", "함양된 바알 고유"], first.States);
         Assert.Equal(["미확인 (등급 2)", "타락", "복제됨", "축성됨", "예견"], result.Listings[1].States);
         Assert.True(result.Listings[1] is { Mirrored: true, Sanctified: true, Corrupted: true, Unidentified: true });
+
+        // 파일에 남겼다가 다시 읽어도 빠지는 것이 없다.
+        var again = await new ItemSearchService(api, new TradeDataStore(api, folder), saved: saved).SearchAsync(query, "Standard");
+        Assert.NotSame(result, again);
+        Assert.Equivalent(result.Listings, again.Listings, strict: true);
     }
 }

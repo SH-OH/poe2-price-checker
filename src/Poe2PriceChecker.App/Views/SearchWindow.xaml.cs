@@ -135,8 +135,8 @@ public partial class SearchWindow : Window
         allowanceTimer.Tick += (_, _) => UpdateAllowance();
     }
 
-    /// <summary>거래소에서 찾아 결과를 받았을 때. 최근 검색에 남긴다.</summary>
-    public event Action<ItemSearchQuery>? Searched;
+    /// <summary>찾은 결과를 보여 줬을 때. 검색과 매물을 받은 때를 최근 검색에 남긴다.</summary>
+    public event Action<ItemSearchQuery, DateTimeOffset>? Searched;
 
     /// <summary>닫으면 숨기기만 한다. 그래야 다시 열었을 때 적어 둔 조건과 매물, 보던 자리가 그대로 있다. 프로그램을 끌 때는 취소를 무시하고 닫힌다.</summary>
     protected override void OnClosing(CancelEventArgs e)
@@ -160,7 +160,7 @@ public partial class SearchWindow : Window
         // 숨겨 둔 동안 시간이 흘렀으므로 "3분 전" 같은 글을 고친다.
         if (result is { } shown && ResultHeader.Visibility == Visibility.Visible)
         {
-            ResultDetail.Text = DetailText(shown);
+            ShowAge(shown);
         }
 
         foreach (var row in listings)
@@ -194,6 +194,7 @@ public partial class SearchWindow : Window
         result = null;
         ServerText.Text = $"{serverName} · {leagueName}";
         SearchButton.IsEnabled = false;
+        SearchButton.Content = "검색";
         ShowMessage("거래소의 아이템 목록을 받는 중입니다...");
         try
         {
@@ -214,6 +215,10 @@ public partial class SearchWindow : Window
             {
                 SuggestNames();
             }
+            else
+            {
+                ShowLastSearch(newService);
+            }
 
             // 환율과 함께 화폐의 영어 이름도 받으므로, 받은 뒤에 목록을 한 번 더 만든다.
             await newService.WarmUpAsync();
@@ -226,6 +231,17 @@ public partial class SearchWindow : Window
         catch (TradeApiException ex) when (service == newService)
         {
             ShowMessage($"거래소의 아이템 목록을 받지 못했습니다. 창을 닫았다가 다시 열어 주세요.\n{ex.Message}");
+        }
+    }
+
+    /// <summary>프로그램을 켜고 처음 열면 마지막으로 보던 검색을 남겨 둔 매물로 다시 보여 준다. 매물이 남아 있지 않으면 거래소에 묻지 않고 처음 안내를 둔다.</summary>
+    private void ShowLastSearch(ItemSearchService current)
+    {
+        var blank = NameBox.Text.Length == 0 && StatGroups.Count == 0 && FilterPanel.Summaries().Count == 0;
+        if (blank && RecentList.Items.Count > 0 && RecentList.Items[0] is RecentRow last && current.CanReuse(last.Search.Query, league))
+        {
+            Restore(last.Search);
+            NameBox.SelectAll();
         }
     }
 
@@ -326,14 +342,23 @@ public partial class SearchWindow : Window
 
     private void OnRecentPicked(object sender, MouseButtonEventArgs e)
     {
-        if (ItemUnder<RecentRow>(e) is not { } picked || index is not { } names)
+        if (ItemUnder<RecentRow>(e) is { } picked)
+        {
+            Restore(picked.Search);
+        }
+    }
+
+    /// <summary>찾았던 조건을 모두 채우고 그때 받은 매물을 보여 준다. 남아 있지 않으면 새로 찾는다.</summary>
+    private void Restore(RecentSearch search)
+    {
+        if (index is not { } names)
         {
             return;
         }
 
         ClosePopups();
         StopSearch();
-        var query = picked.Search.Query;
+        var query = search.Query;
         Fill(query with { Target = names.FindTarget(query.Target.Kind, query.Target.Value) ?? query.Target },
             condition => names.FindStat(condition.StatId) ?? condition.Stat ?? new StatDefinition(condition.StatId, condition.StatId.Split('.')[0], condition.StatId));
         _ = SearchAsync(reuse: true);
@@ -487,7 +512,7 @@ public partial class SearchWindow : Window
             return;
         }
 
-        var instant = query.IsPlain && !current.CanReuse(query, league) ? await current.GetReferenceAsync(picked) : null;
+        var instant = query.IsPlain && !current.CanReuse(query, league, fresh: true) ? await current.GetReferenceAsync(picked) : null;
         if (target != picked || service != current)
         {
             return;
@@ -506,7 +531,7 @@ public partial class SearchWindow : Window
         shownReference = (picked, instant);
         ShowReferenceDetail();
         ReferenceCard.Visibility = Visibility.Visible;
-        Searched?.Invoke(query);
+        Searched?.Invoke(query, DateTimeOffset.UtcNow);
     }
 
     private void ShowReferenceDetail()
@@ -526,6 +551,7 @@ public partial class SearchWindow : Window
         waitTimer.Stop();
         conditionTimer.Stop();
         result = null;
+        SearchButton.Content = "검색";
     }
 
     private void SetName(SearchTarget picked)
@@ -825,7 +851,7 @@ public partial class SearchWindow : Window
                 result = found;
                 FilterExpander.IsExpanded = false;
                 ShowResult(found);
-                Searched?.Invoke(query);
+                Searched?.Invoke(query, found.FoundAt);
             }
         }
         catch (OperationCanceledException)
@@ -985,12 +1011,24 @@ public partial class SearchWindow : Window
         }
 
         MarkPickedMods();
-        ResultDetail.Text = DetailText(found);
+        ShowAge(found);
         MoreButton.Visibility = found.HasMore ? Visibility.Visible : Visibility.Collapsed;
         MoreButton.Content = "10개 더 보기";
         MoreButton.IsEnabled = true;
         ResultPanel.Visibility = Visibility.Visible;
     }
+
+    /// <summary>매물을 언제 받았는지 알리고, 오래됐으면 "검색" 버튼을 "새로 찾기"로 바꾼다.</summary>
+    private void ShowAge(ItemSearchResult found)
+    {
+        ResultDetail.Text = DetailText(found);
+        if (IsOld(found) && SearchButton.Content as string == "검색")
+        {
+            SearchButton.Content = "새로 찾기";
+        }
+    }
+
+    private static bool IsOld(ItemSearchResult found) => DateTimeOffset.UtcNow - found.FoundAt >= TimeSpan.FromMinutes(1);
 
     /// <summary>매물이 어떤 순서인지와 언제 받은 것인지.</summary>
     private string DetailText(ItemSearchResult found)
@@ -1006,9 +1044,10 @@ public partial class SearchWindow : Window
             ? $"1개 값 기준으로 {order}."
             : query.SortsByStats ? StatOrderText(found)
             : $"{order}. 화폐가 섞여 있으면 {(found.SortedHere ? "poe.ninja 환율로" : "거래소가")} 환산한 순서입니다.";
-        if (DateTimeOffset.UtcNow - found.FoundAt >= TimeSpan.FromMinutes(1))
+        if (IsOld(found))
         {
-            text += $" {PriceWindow.FormatAgo(found.FoundAt)}에 받은 매물이며, '검색'을 누르면 새로 찾습니다.";
+            var sold = DateTimeOffset.UtcNow - found.FoundAt >= ItemSearchService.ReuseFor ? " 그 사이 팔렸거나 값이 바뀌었을 수 있습니다." : string.Empty;
+            text = $"{PriceWindow.FormatAgo(found.FoundAt)}에 받은 매물입니다.{sold}\n{text}";
         }
 
         return listings.Any(row => row.AllMods.Any(mod => mod.CanPick)) ? text + "\n옵션을 누르면 검색 조건에 추가됩니다." : text;

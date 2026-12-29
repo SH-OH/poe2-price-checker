@@ -138,7 +138,7 @@
       <!-- 이름 -->
       <DockPanel>
         <Button x:Name="SearchButton" DockPanel.Dock="Right" Content="검색" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Padding="20,6" Click="OnSearchClick" />
-        <Button x:Name="RecentButton" DockPanel.Dock="Right" Content="최근 검색" Margin="8,0,0,0" Click="OnRecentClick" ToolTip="최근에 찾은 것 10개까지 봅니다. 누르면 그때 조건으로 다시 찾습니다." />
+        <Button x:Name="RecentButton" DockPanel.Dock="Right" Content="최근 검색" Margin="8,0,0,0" Click="OnRecentClick" ToolTip="최근에 찾은 것 10개까지 봅니다. 누르면 그때 조건과 매물을 다시 보여 줍니다." />
         <Popup x:Name="RecentPopup" PlacementTarget="{Binding ElementName=SearchButton}" Placement="Left" VerticalOffset="36" HorizontalOffset="{Binding ActualWidth, ElementName=SearchButton}" AllowsTransparency="True" Focusable="False">
           <Border Background="{StaticResource PanelRaised}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6" Padding="3" Width="460">
             <StackPanel>

@@ -110,7 +110,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         valuableBook = new ValuablePriceBook(AppPaths.CacheDirectory, log: Log.Write);
         valuableBook.Use(server.Server, settings.ToOptions().League);
         service = new PriceCheckService(api, store, ninja, kakaoPrices: kakaoBook, valuables: () => valuables.Current);
-        search = new ItemSearchService(api, store, ninja, Log.Write);
+        search = new ItemSearchService(api, store, ninja, Log.Write, saved: new SavedResults(AppPaths.SavedResultsDirectory(server.Server), Log.Write));
         if (tableWindow is not null)
         {
             _ = RefreshTableAsync();
@@ -288,9 +288,9 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         }
     }
 
-    private void OnSearched(ItemSearchQuery query)
+    private void OnSearched(ItemSearchQuery query, DateTimeOffset foundAt)
     {
-        searchHistory.Add(new RecentSearch(settings.Server, DateTimeOffset.UtcNow, query));
+        searchHistory.Add(new RecentSearch(settings.Server, foundAt, query));
         searchWindow?.UseRecent(searchHistory.For(settings.Server));
     }
 
