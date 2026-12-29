@@ -66,6 +66,11 @@ public partial class BuildWindow
         AltNextText.Text = brief.Next is { } after ? $"'{after.Name}'까지 {stage.To - level + 1}레벨" : "마지막 구간이에요";
         AltLevelBar.Value = (double)(level - stage.From + 1) / (stage.To - stage.From + 1);
 
+        // "무리", "보스전"처럼 이름이 짧은 빌드는 이름 칸을 좁혀서 설명과 가깝게 둔다.
+        AltFightList.Tag = stage.Fight.Any(step => step.Name.Length > 11) ? 230d : 136d;
+        AltFightList.ItemsSource = stage.Fight;
+        AltFightNote.Text = $"{Levels(stage)}에서 스킬을 쓰는 순서예요";
+
         var needs = brief.IsFirst ? shown.Start.Needs ?? [] : [];
         AltNeedList.ItemsSource = needs.Select(need => new NoteRow(need.Name, need.Detail, null, null) { Prices = PricesOf(need.Prices, need.Item) }).ToList();
         AltNeedSection.Visibility = VisibleIf(needs.Count > 0);
@@ -80,14 +85,16 @@ public partial class BuildWindow
 
         var skills = brief.ChangedSkills.Select(skill => SkillOf(shown, skill)).ToList();
         AltSkillList.ItemsSource = Unfinished(skills, row => row.AllDone, AltSkillHidden);
-        AltSkillNote.Text = brief.IsFirst ? "처음에 쓰는 것이에요" : brief.ChangedSkills.Count == 0 ? "달라진 스킬이 없어요" : "노란 테두리가 새 젬";
+        AltSkillNote.Text = brief.IsFirst ? "처음에 쓰는 것이에요" : brief.ChangedSkills.Count == 0 ? "달라진 스킬이 없어요" : "노란색이 새 젬";
         var sameSkills = brief.SameSkills.Select(skill => SkillOf(shown, skill)).ToList();
         AltSameSkillList.ItemsSource = sameSkills;
         AltSameSkillList.Visibility = VisibleIf(showSameSkills);
         AltSameSkillButton.Content = $"{Arrow(showSameSkills)} 그대로 쓰는 스킬 {sameSkills.Count}개: {string.Join(", ", sameSkills.Select(row => row.Ko))}";
         AltSameSkillButton.Visibility = VisibleIf(sameSkills.Count > 0);
-        AltDroppedText.Text = $"이제 빼는 스킬: {string.Join(", ", brief.DroppedSkills.Select(skill => skill.Ko))}";
-        AltDroppedBox.Visibility = VisibleIf(brief.DroppedSkills.Count > 0);
+        var dropped = DropsOf(brief);
+        AltDroppedList.ItemsSource = dropped;
+        AltDroppedNote.Text = dropped.Count > 0 ? $" · 빼기 {dropped.Count}개" : string.Empty;
+        AltDroppedGuess.Visibility = VisibleIf(dropped.Any(row => row.Guess));
 
         var passives = PassivesOf(shown, stage);
         AltPassiveList.ItemsSource = Unfinished(passives, row => row.Done, AltPassiveHidden);
@@ -108,6 +115,7 @@ public partial class BuildWindow
         ShowAhead(brief);
         AltJumpList.ItemsSource = new List<AltJump>
         {
+            new("딜", null, AltFightSection),
             new("할 일", todos.Count(row => !row.Done), AltTodoSection),
             new("젬", skills.Sum(row => row.Left), AltSkillSection),
             new("패시브", passives.Count(row => !row.Done), AltPassiveSection),
@@ -144,6 +152,8 @@ public partial class BuildWindow
         var count = stage.Passives.Sum(group => group.Refund?.Count ?? 0);
         return count == 0 ? string.Empty : $"{when} 패시브를 {count}칸 되돌려요.";
     }
+
+    private static List<DropRow> DropsOf(StageBrief brief) => brief.DroppedSkills.Select(drop => new DropRow(drop)).ToList();
 
     private static List<string> AscendancyNotes(Build shown, BuildStage stage)
     {
@@ -319,6 +329,9 @@ public partial class BuildWindow
     {
         if ((sender as FrameworkElement)?.DataContext is AltJump jump)
         {
+            // 접어 둔 칸으로 가면 펴서 보여 준다. 위의 칸은 그대로 두므로 옮길 자리는 달라지지 않는다.
+            jump.Section.IsExpanded = true;
+            UpdateLayout();
             Scroll.ScrollToVerticalOffset(jump.Section.TranslatePoint(new Point(0, -10), (UIElement)Scroll.Content).Y);
         }
     }
@@ -506,12 +519,12 @@ public partial class BuildWindow
     }
 
     /// <summary>칸으로 바로 가는 버튼. Left는 남은 개수이고, 셀 것이 없는 칸이면 null이다.</summary>
-    private sealed class AltJump(string name, int? left, FrameworkElement section)
+    private sealed class AltJump(string name, int? left, Expander section)
     {
         public string Name { get; } = name;
         public string Count { get; } = left switch { null => string.Empty, 0 => " ✓", _ => $" {left}" };
         public Brush Brush { get; } = left == 0 ? DoneCount : LeftCount;
-        public FrameworkElement Section { get; } = section;
+        public Expander Section { get; } = section;
 
         private static readonly Brush LeftCount = Frozen(0xE7, 0xB4, 0x78);
         private static readonly Brush DoneCount = Frozen(0x4A, 0xDE, 0x80);
@@ -550,6 +563,16 @@ public partial class BuildWindow
         public string Note { get; } = brief.OldSupports.Count > 0 ? $"빼는 젬: {string.Join(", ", brief.OldSupports)}"
             : supports.Count == 0 && !brief.Skill.FromItem ? "보조 젬 없이 써도 돼요"
             : string.Empty;
+    }
+
+    /// <summary>이제 빼는 스킬 한 줄. 스킬 탭에서도 쓴다.</summary>
+    private sealed class DropRow(SkillDrop drop)
+    {
+        public string Ko { get; } = drop.Skill.Ko;
+        public string Instead { get; } = drop.Reason?.Instead is { } skill ? $"대신 {skill}  " : string.Empty;
+        public bool Guess { get; } = drop.Reason is { Guess: true };
+        public string Why { get; } = drop.Reason is { } reason ? reason.Guess ? $"{reason.Why} (추정)" : reason.Why : string.Empty;
+        public string Again { get; } = drop.AgainFrom is { } level ? $"레벨 {level}부터 다시 써요. 젬은 버리지 마세요" : string.Empty;
     }
 
     private sealed class AltBuy(BuyAhead buy, BuildStage stage) : IPricedRow

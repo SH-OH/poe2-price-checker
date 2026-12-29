@@ -5,6 +5,9 @@ namespace Poe2PriceChecker.Core.Builds;
 /// <summary>앞 구간과 달라진 스킬. NewSupports는 새로 끼울 젬, OldSupports는 빼는 젬이다(같은 젬의 등급만 오른 것은 뺀다).</summary>
 public sealed record SkillBrief(BuildSkill Skill, bool IsNew, IReadOnlyList<string> NewSupports, IReadOnlyList<string> OldSupports);
 
+/// <summary>앞 구간까지 쓰다가 이제 빼는 스킬. AgainFrom은 나중에 다시 쓰기 시작하는 레벨이고, Reason은 옛 빌드 목록이면 null이다.</summary>
+public sealed record SkillDrop(BuildSkill Skill, BuildDrop? Reason, int? AgainFrom);
+
 /// <summary>다음 구간 전에 미리 구해 둘 아이템.</summary>
 public sealed record BuyAhead(string Slot, BuildPrice Price);
 
@@ -24,7 +27,13 @@ public sealed partial class StageBrief
         var skills = Stage.Skills.Select(skill => Compare(skill, before)).ToList();
         ChangedSkills = skills.Where(brief => IsFirst || brief.IsNew || brief.NewSupports.Count > 0 || brief.OldSupports.Count > 0).ToList();
         SameSkills = skills.Except(ChangedSkills).ToList();
-        DroppedSkills = before?.Skills.Where(old => Stage.Skills.All(skill => skill.Ko != old.Ko)).ToList() ?? [];
+        DroppedSkills = before?.Skills
+            .Where(old => Stage.Skills.All(skill => skill.Ko != old.Ko))
+            .Select(old => new SkillDrop(
+                old,
+                Stage.Drops?.FirstOrDefault(drop => drop.Ko == old.Ko),
+                build.Stages.Skip(index + 1).FirstOrDefault(later => later.Skills.Any(skill => skill.Ko == old.Ko))?.From))
+            .ToList() ?? [];
 
         ChangedGear = Stage.Gear.Where(gear => before?.Gear.FirstOrDefault(old => old.Slot == gear.Slot) is not { } old || !old.Stats.SequenceEqual(gear.Stats)).ToList();
         SameGear = Stage.Gear.Except(ChangedGear).ToList();
@@ -48,7 +57,7 @@ public sealed partial class StageBrief
 
     public IReadOnlyList<SkillBrief> SameSkills { get; }
 
-    public IReadOnlyList<BuildSkill> DroppedSkills { get; }
+    public IReadOnlyList<SkillDrop> DroppedSkills { get; }
 
     /// <summary>볼 옵션이 달라졌거나 새로 생긴 부위.</summary>
     public IReadOnlyList<BuildGear> ChangedGear { get; }
