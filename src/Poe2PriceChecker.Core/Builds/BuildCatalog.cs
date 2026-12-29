@@ -105,7 +105,14 @@ public sealed record BuildStage(
     IReadOnlyList<BuildNote> Fight,
     IReadOnlyList<BuildSkill> Skills,
     IReadOnlyList<BuildPassives> Passives,
-    IReadOnlyList<BuildGear> Gear);
+    IReadOnlyList<BuildGear> Gear,
+    IReadOnlyList<BuildDrop>? Drops = null);
+
+/// <summary>
+/// 앞 구간까지 쓰다가 이 구간에서 빼는 스킬의 까닭. Instead는 대신 쓰는 스킬이고,
+/// Guess는 따라가는 가이드에 까닭이 없어서 짐작해 적었다는 뜻이다.
+/// </summary>
+public sealed record BuildDrop(string Ko, string Why, string? Instead = null, bool Guess = false);
 
 /// <summary>미리 준비해야 하는 것.</summary>
 public sealed record BuildNeed(string Name, string Detail, BuildItem? Item = null, IReadOnlyList<BuildPrice>? Prices = null);

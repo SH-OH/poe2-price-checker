@@ -30,6 +30,42 @@ public sealed class StageBriefTests
     }
 
     [Fact]
+    public void TellsWhyASkillIsDroppedAndWhenItComesBack()
+    {
+        var dropped = new StageBrief(Titan, Titan.StageIndexFor(67)).DroppedSkills;
+
+        var sunder = dropped.Single(drop => drop.Skill.Ko == "산산조각");
+        Assert.Equal("지면 분쇄", sunder.Reason!.Instead);
+        Assert.Null(sunder.AgainFrom);
+        Assert.Equal(75, dropped.Single(drop => drop.Skill.Ko == "긴요한 시기").AgainFrom);
+        // 마지막으로 빼는 구간에서는 다시 쓴다고 하지 않는다.
+        Assert.Null(Assert.Single(new StageBrief(Titan, Titan.StageIndexFor(91)).DroppedSkills).AgainFrom);
+    }
+
+    [Fact]
+    public void AnOlderListWithoutReasonsStillNamesTheDroppedSkills()
+    {
+        var old = Titan with { Stages = Titan.Stages.Select(stage => stage with { Drops = null }).ToList() };
+
+        Assert.All(new StageBrief(old, old.StageIndexFor(67)).DroppedSkills, drop => Assert.Null(drop.Reason));
+    }
+
+    [Theory]
+    [MemberData(nameof(BuildIds))]
+    public void EveryDroppedSkillHasAReason(string id)
+    {
+        var build = Catalog.Builds.First(item => item.Id == id);
+        for (var index = 0; index < build.Stages.Count; index++)
+        {
+            var brief = new StageBrief(build, index);
+            Assert.All(brief.DroppedSkills, drop => Assert.False(string.IsNullOrWhiteSpace(drop.Reason?.Why), $"{brief.Stage.From} {drop.Skill.Ko}: 까닭이 없음"));
+            // 쓰는 스킬을 빼라고 하거나, 없는 스킬을 대신 쓰라고 하지 않는다.
+            Assert.Equal(brief.DroppedSkills.Select(drop => drop.Skill.Ko).Order(), (brief.Stage.Drops ?? []).Select(drop => drop.Ko).Order());
+            Assert.All(brief.Stage.Drops ?? [], drop => Assert.True(drop.Instead is null || brief.Stage.Skills.Any(skill => skill.Ko == drop.Instead), $"{brief.Stage.From} {drop.Instead}"));
+        }
+    }
+
+    [Fact]
     public void FirstStageShowsEverythingButMarksNothingAsNew()
     {
         var brief = new StageBrief(Titan, 0);

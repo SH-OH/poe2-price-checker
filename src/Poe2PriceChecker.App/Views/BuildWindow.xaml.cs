@@ -342,6 +342,11 @@ public partial class BuildWindow : Window
             skill,
             skill.Supports.Select(name => new SupportChip(name, shown.SupportKey(skill, name), Catalog.SupportLevelOf(name)) { Done = character.Done.Contains(shown.SupportKey(skill, name)) }).ToList(),
             MarkOf(BuildSection.Skill, skill.Ko, selected.From))).ToList();
+        var dropped = DropsOf(new StageBrief(shown, stageIndex));
+        DroppedTitle.Text = $"이제 빼는 스킬 {dropped.Count}개";
+        DroppedList.ItemsSource = dropped;
+        DroppedGuess.Visibility = VisibleIf(dropped.Any(row => row.Guess));
+        DroppedSection.Visibility = VisibleIf(dropped.Count > 0);
         GearList.ItemsSource = selected.Gear.Select(gear => new GearRow(gear, MarkOf(BuildSection.Gear, gear.Slot, selected.From))).ToList();
         ShowPassives(shown, selected);
         ShowProgress();
