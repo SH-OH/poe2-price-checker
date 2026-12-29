@@ -166,7 +166,7 @@ public sealed class RewardTests : IDisposable
 
         // 1, 2, 4, 5, 1000 디바인의 아래쪽 4분의 1은 2 디바인이다. 허리띠인 헤드헌터는 세지 않는다.
         Assert.Equal(400, value.Exalted!.Value, 6);
-        Assert.Equal("무작위, 흔한 값", value.Note);
+        Assert.Equal("무작위, 흔한 것 기준", value.Note);
     }
 
     [Fact]

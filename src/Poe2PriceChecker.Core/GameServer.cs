@@ -22,15 +22,21 @@ public enum GameLanguage
 }
 
 /// <summary>서버별 거래소 주소와 언어.</summary>
-public sealed record ServerInfo(GameServer Server, string Host, GameLanguage Language, string DisplayName)
+public sealed record ServerInfo(GameServer Server, string Host, GameLanguage Language, string MarketName)
 {
     public static ServerInfo Kakao { get; } =
-        new(GameServer.Kakao, "poe.kakaogames.com", GameLanguage.Korean, "카카오 서버 (poe.kakaogames.com)");
+        new(GameServer.Kakao, "poe.kakaogames.com", GameLanguage.Korean, "카카오 거래소");
 
     public static ServerInfo International { get; } =
-        new(GameServer.International, "www.pathofexile.com", GameLanguage.English, "해외 서버 (pathofexile.com)");
+        new(GameServer.International, "www.pathofexile.com", GameLanguage.English, "해외 거래소");
 
     public static ServerInfo For(GameServer server) => server == GameServer.Kakao ? Kakao : International;
+
+    /// <summary>
+    /// 거래소 검색 창 제목 아래에 적는 말. 카카오 거래소에도 해외 판매자의 매물이 함께 나오는 것은 직접 확인했다(2026-12-26).
+    /// 해외 거래소는 확인하지 못해 적지 않는다.
+    /// </summary>
+    public string MarketText => $"{MarketName}에서 검색" + (Server == GameServer.Kakao ? " · 한국·해외 매물 모두 표시" : string.Empty);
 
     /// <summary>거래소 API 기본 주소. 예: https://poe.kakaogames.com/api/trade2/</summary>
     public Uri ApiBase => new($"https://{Host}/api/trade2/");

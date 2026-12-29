@@ -268,6 +268,35 @@ public sealed class PriceSpeedTests : IDisposable
     }
 
     [Fact]
+    public async Task CurrencyUsesPriceTableWhenListingsNeedLogin()
+    {
+        // 시세표를 아직 받지 않은 채로 시작한다. 막히면 그때 받아서 답한다.
+        using var ninja = new NinjaPriceClient("test", cacheRoot, NinjaRoutes(), clock, periodicRefresh: false);
+        ninja.Use("Standard");
+        var trade = TradeRoutes(korean: true).On(HttpMethod.Post, "exchange/", """{"error":{"code":8,"message":"Unauthorized"}}""", HttpStatusCode.Unauthorized);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", trade, clock: clock);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot, clock), ninja, clock);
+        var plan = await service.PlanAsync(TestData.KoreanCurrency, new PriceCheckOptions("Standard"));
+
+        var result = await service.RunAsync(plan);
+
+        Assert.True(result.NeedsLogin);
+        Assert.Equal((250, "exalted"), (result.Reference!.Value, result.Reference.CurrencyId));
+        Assert.Empty(result.Listings);
+        Assert.Null(result.Summary);
+
+        // 5분 안에 또 누르면 거래소에 다시 묻지 않는다.
+        var again = await service.RunAsync(plan);
+        Assert.NotNull(again.CachedAt);
+        Assert.True(again.NeedsLogin);
+        Assert.Single(trade.Requests, request => request.Method == HttpMethod.Post);
+
+        // 시세표가 없으면 오류로 알린다.
+        var alone = new PriceCheckService(api, new TradeDataStore(api, cacheRoot, clock), clock: clock);
+        await Assert.ThrowsAsync<LoginRequiredException>(() => alone.RunAsync(plan));
+    }
+
+    [Fact]
     public async Task ResultExpiresAfterFiveMinutes()
     {
         var handler = TradeRoutes(korean: true);

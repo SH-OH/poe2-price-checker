@@ -7,7 +7,7 @@ using Poe2PriceChecker.Core.Trade;
 
 namespace Poe2PriceChecker.Core.Tests;
 
-/// <summary>"인게임 거래소에서 보기": 시세 창의 조건을 거래소 검색 창으로 옮기기.</summary>
+/// <summary>"거래소 검색 창에서 보기": 시세 창의 조건을 거래소 검색 창으로 옮기기.</summary>
 public sealed class PlanSearchTests : IDisposable
 {
     private static readonly PriceCheckOptions Options = new("Standard");

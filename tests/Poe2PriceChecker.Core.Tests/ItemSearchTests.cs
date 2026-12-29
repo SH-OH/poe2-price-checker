@@ -352,6 +352,32 @@ public sealed class ItemSearchTests : IDisposable
     }
 
     [Fact]
+    public async Task CurrencyShowsAverageWhenBulkListingsNeedLogin()
+    {
+        using var ninja = new NinjaPriceClient("test", cacheRoot, new FakeHandler().On(HttpMethod.Get, "type=Currency", NinjaJson), periodicRefresh: false);
+        ninja.Use("Standard");
+        var handler = Routes().On(HttpMethod.Post, "exchange/", LoginJson, HttpStatusCode.Unauthorized);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler);
+        var service = new ItemSearchService(api, new TradeDataStore(api, cacheRoot), ninja);
+        var query = new ItemSearchQuery(Pick("카오스 오브"));
+
+        var result = await service.SearchAsync(query, "Standard");
+
+        Assert.Equal(MarketVenue.InGameExchange, Assert.Single(result.Listings).Venue);
+        Assert.Contains("로그인", result.Warning);
+
+        // 다시 열리면 매물이 바로 보이게, 이 결과는 기억하지 않는다.
+        await service.SearchAsync(query, "Standard");
+        Assert.Equal(2, handler.Requests.Count(request => request.Method == HttpMethod.Post));
+
+        // 시세표도 없으면 오류로 알린다.
+        var alone = new ItemSearchService(api, new TradeDataStore(api, cacheRoot));
+        await Assert.ThrowsAsync<LoginRequiredException>(() => alone.SearchAsync(query, "Standard"));
+    }
+
+    private const string LoginJson = """{"error":{"code":8,"message":"Unauthorized"}}""";
+
+    [Fact]
     public async Task ExchangeItemsAlsoSoldInShopsKeepWorkingWhenOneMarketFails()
     {
         var handler = Routes()
@@ -359,12 +385,12 @@ public sealed class ItemSearchTests : IDisposable
             .On(HttpMethod.Get, "fetch/", FetchJson);
         using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler);
         var service = new ItemSearchService(api, new TradeDataStore(api, cacheRoot));
-        var target = new SearchTarget(SearchTargetKind.Exchange, "경로석 (15등급)", "화폐 거래소", "waystone-15", AlsoInItemSearch: true);
+        var target = new SearchTarget(SearchTargetKind.Exchange, "경로석 (15등급)", "묶음 판매", "waystone-15", AlsoInItemSearch: true);
 
         // 화폐 거래소 주소는 404로 답한다.
         var result = await service.SearchAsync(new ItemSearchQuery(target), "Standard");
         Assert.NotEmpty(result.Listings);
-        Assert.Contains("화폐 거래소", result.Warning);
+        Assert.Contains("묶음 판매", result.Warning);
         var search = handler.Requests.Single(request => request.Url.Contains("search/"));
         using var body = JsonDocument.Parse(search.Body!);
         Assert.Equal("securable", body.RootElement.GetProperty("query").GetProperty("status").GetProperty("option").GetString());
@@ -464,10 +490,114 @@ public sealed class ItemSearchTests : IDisposable
         await service.SearchAsync(query, "Standard", refresh: true);
         Assert.Equal(5, Searches());
 
-        // 5분이 지나면 다시 찾는다.
+        // 5분이 지나면 똑같은 검색만 받아 둔 매물을 쓰고, 조건을 바꾼 검색은 새로 찾는다.
         clock.Advance(TimeSpan.FromMinutes(5));
         await Sellers(query with { Sort = SearchSort.Newest });
+        Assert.Equal(5, Searches());
+        await Sellers(query with { MinLevel = 81 });
         Assert.Equal(6, Searches());
+    }
+
+    /// <summary>찾은 매물은 새로 찾아 달라고 할 때까지 남는다. 프로그램을 껐다 켜도(새 ItemSearchService) 그대로다.</summary>
+    [Fact]
+    public async Task ResultsStayUntilSearchedAgain()
+    {
+        var clock = new ManualClock(new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero));
+        var foundAt = clock.GetUtcNow();
+        using var ninja = await RatesAsync(clock);
+        var handler = Routes().On(HttpMethod.Post, "search/", """{"id":"Q1","result":["a","b","c"],"total":3}""").On(HttpMethod.Get, "fetch/", ThreeBelts);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler, FastLimiter(), clock);
+        var folder = Path.Combine(cacheRoot, "saved");
+        ItemSearchService Start() => new(api, new TradeDataStore(api, cacheRoot), ninja, clock: clock, saved: new SavedResults(folder));
+        int Searches() => handler.Requests.Count(request => request.Method == HttpMethod.Post);
+        var query = new ItemSearchQuery(Pick("반지")) { StatGroups = [new StatGroup(StatGroupKind.And, [new StatCondition("explicit.stat_3299347043", 50)])] };
+
+        var first = await Start().SearchAsync(query, "Standard");
+        clock.Advance(TimeSpan.FromDays(3));
+        var service = Start();
+        Assert.True(service.CanReuse(query, "Standard"));
+        Assert.False(service.CanReuse(query, "Standard", fresh: true));
+        var again = await service.SearchAsync(query, "Standard");
+        Assert.Equal((1, foundAt, 3, first.SearchPage), (Searches(), again.FoundAt, again.Total, again.SearchPage));
+        Assert.Equivalent(first.Listings, again.Listings, strict: true);
+
+        // 리그가 다르거나 조건이 바뀌면 남은 매물을 쓰지 않는다.
+        Assert.False(service.CanReuse(query, "Hardcore"));
+        Assert.False(service.CanReuse(query with { MinLevel = 80 }, "Standard"));
+
+        // 새로 찾으면 새 매물로 바뀌어 남는다.
+        await service.SearchAsync(query, "Standard", refresh: true);
+        Assert.Equal((2, clock.GetUtcNow()), (Searches(), (await Start().SearchAsync(query, "Standard")).FoundAt));
+
+        // 파일이 망가졌으면 새로 찾는다.
+        File.WriteAllText(Assert.Single(Directory.GetFiles(folder)), "{");
+        Assert.False(Start().CanReuse(query, "Standard"));
+    }
+
+    /// <summary>"10개 더 보기"로 받은 매물도 남고, 껐다 켠 뒤에도 이어서 더 볼 수 있다.</summary>
+    [Fact]
+    public async Task MoreListingsAreSavedToo()
+    {
+        var ids = Enumerable.Range(0, 25).Select(number => $"id{number}").ToArray();
+        var handler = Routes().On(HttpMethod.Post, "search/", $$"""{"id":"Q1","result":[{{string.Join(',', ids.Select(id => $"\"{id}\""))}}],"total":25}""");
+        for (var page = 0; page < 3; page++)
+        {
+            var rows = ids.Skip(page * 10).Take(10).Select(id => $$$"""{"id":"{{{id}}}","listing":{"account":{"name":"{{{id}}}"},"fee":1,"price":{"amount":1,"currency":"divine"}},"item":{"typeLine":"반지"}}""");
+            handler.On(HttpMethod.Get, $"fetch/id{page * 10},", $$"""{"result":[{{string.Join(',', rows)}}]}""");
+        }
+
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler, FastLimiter());
+        var folder = Path.Combine(cacheRoot, "saved");
+        ItemSearchService Start() => new(api, new TradeDataStore(api, cacheRoot), saved: new SavedResults(folder));
+        var query = new ItemSearchQuery(Pick("반지"));
+
+        var first = Start();
+        await first.LoadMoreAsync(await first.SearchAsync(query, "Standard"));
+        var second = Start();
+        var again = await second.SearchAsync(query, "Standard");
+        Assert.Equal((20, true), (again.Listings.Count, again.HasMore));
+        await second.LoadMoreAsync(again);
+        Assert.Equal((ids.Length, false), (again.Listings.Count, again.HasMore));
+        Assert.Equal(ids, (await Start().SearchAsync(query, "Standard")).Listings.Select(listing => listing.Seller));
+        Assert.Equal(1, handler.Requests.Count(request => request.Method == HttpMethod.Post));
+    }
+
+    /// <summary>새로 찾았더니 매물이 없으면 예전 매물을 다시 보여 주지 않는다. 그리고 오래된 것부터 지워 50개만 남긴다.</summary>
+    [Fact]
+    public void SavedResultsStayTidy()
+    {
+        var folder = Path.Combine(cacheRoot, "saved");
+        var saved = new SavedResults(folder);
+        var query = new ItemSearchQuery(Pick("반지"));
+        ItemSearchResult Result(params MarketListing[] listings)
+        {
+            var result = new ItemSearchResult(query, DateTimeOffset.UtcNow);
+            result.Show(listings);
+            return result;
+        }
+
+        var listing = new MarketListing(MarketVenue.Instant, 1, "divine", "a", 0);
+        saved.Save("a", Result(listing));
+        Assert.NotNull(saved.Load("a", query));
+        saved.Save("a", Result());
+        Assert.Null(saved.Load("a", query));
+
+        for (var number = 0; number < SavedResults.Max; number++)
+        {
+            saved.Save($"{number}", Result(listing));
+        }
+
+        foreach (var file in Directory.GetFiles(folder))
+        {
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddHours(-1));
+        }
+
+        Assert.NotNull(saved.Load("0", query));
+        saved.Save("new", Result(listing));
+        saved.Save("newer", Result(listing));
+        Assert.Equal(SavedResults.Max, Directory.GetFiles(folder).Length);
+        Assert.NotNull(saved.Load("0", query));
+        Assert.NotNull(saved.Load("new", query));
     }
 
     /// <summary>싼 것 몇 개만 받은 결과를 비싼 순으로 뒤집으면 틀린 답이 된다. 이때는 새로 찾는다.</summary>

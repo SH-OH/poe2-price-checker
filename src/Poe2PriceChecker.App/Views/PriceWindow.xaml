@@ -171,12 +171,12 @@
           </Style>
         </WrapPanel.Resources>
         <Button x:Name="SearchButton" Style="{StaticResource PrimaryButton}" Margin="0,0,6,6" Padding="10,5" Content="거래소에서 찾기 (Enter)" Click="OnSearchClick" IsDefault="True" />
-        <Button x:Name="OpenSearchButton" Content="인게임 거래소에서 보기" Click="OnOpenSearchClick" IsEnabled="False"
+        <Button x:Name="OpenSearchButton" Content="거래소 검색 창에서 보기" Click="OnOpenSearchClick" IsEnabled="False"
                 ToolTip="같은 아이템과 조건을 이 프로그램의 거래소 검색 창에서 엽니다. 매물마다 옵션 범위와 소켓을 보고, 조건을 바꾸거나 구매 추천을 받을 수 있습니다. 방금 찾은 결과가 있으면 거래소 검색 횟수를 쓰지 않습니다." />
         <Button x:Name="OpenTradeButton" Content="웹 거래소에서 보기" Click="OnOpenTradeClick" IsEnabled="False"
                 ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 매물을 사려면 여기서 판매자에게 연락하세요." />
         <Button x:Name="CurrencyTableButton" Content="화폐 시세표" Margin="0,0,0,6" Click="OnCurrencyTableClick"
-                ToolTip="화폐, 룬, 에센스 등의 시세를 표로 봅니다. 카카오 서버는 직접 모은 카카오 시세와 해외 평균(poe.ninja) 중에서 고를 수 있습니다." />
+                ToolTip="화폐, 룬, 에센스 등의 시세를 표로 봅니다. poe.ninja 시세입니다." />
       </WrapPanel>
 
       <!-- 매물 목록 -->
@@ -191,7 +191,7 @@
           <ListView.View>
             <GridView>
               <GridViewColumn x:Name="PriceColumn" Header="가격" Width="190" DisplayMemberBinding="{Binding Price}" />
-              <GridViewColumn x:Name="BuyColumn" Header="구매" Width="96" DisplayMemberBinding="{Binding Note}" />
+              <GridViewColumn x:Name="BuyColumn" Header="상태" Width="96" DisplayMemberBinding="{Binding Note}" />
               <GridViewColumn x:Name="AgeColumn" Header="올린 때" Width="80" DisplayMemberBinding="{Binding Age}" />
             </GridView>
           </ListView.View>

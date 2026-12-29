@@ -62,12 +62,6 @@ public sealed class AppSettings
 
     public bool CurrencyTableDescending { get; set; } = true;
 
-    /// <summary>
-    /// 카카오 서버 설정에서 화폐 시세표가 직접 받은 카카오 시세(true)를 보여 줄지, 해외 평균(false)을 보여 줄지.
-    /// v1.20.0까지는 이름이 CurrencyTableKakao이고 처음 값이 true라, 받아 둔 것이 없으면 빈 표가 열렸다. 그 값은 이어받지 않는다.
-    /// </summary>
-    public bool CurrencyTableShowKakao { get; set; }
-
     /// <summary>창마다 마지막으로 닫은 자리와 크기.</summary>
     public Dictionary<string, WindowPlace> WindowPlaces { get; set; } = [];
 
@@ -121,6 +115,10 @@ internal static class AppPaths
     public static string SettingsFile => Path.Combine(SettingsDirectory, "settings.json");
     public static string CacheDirectory => Path.Combine(DataDirectory, "cache");
     public static string SearchHistoryFile => Path.Combine(DataDirectory, "recent-searches.json");
+
+    /// <summary>거래소 검색에서 받은 매물을 남기는 곳.</summary>
+    public static string SavedResultsDirectory(GameServer server) => Path.Combine(DataDirectory, "saved-searches", server.ToString().ToLowerInvariant());
+
     public static string LogFile => Path.Combine(DataDirectory, "log.txt");
 }
 

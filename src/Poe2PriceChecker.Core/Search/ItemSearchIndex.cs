@@ -91,7 +91,7 @@ public sealed class ItemSearchIndex
         foreach (var item in catalog.ExchangeItems)
         {
             exchangeNames.Add(item.Text);
-            var target = new SearchTarget(SearchTargetKind.Exchange, item.Text, "화폐 거래소", item.Id, AlsoInItemSearch: ShopCategories.Contains(item.Category) && catalog.BaseTypes.ContainsKey(item.Text));
+            var target = new SearchTarget(SearchTargetKind.Exchange, item.Text, "묶음 판매", item.Id, AlsoInItemSearch: ShopCategories.Contains(item.Category) && catalog.BaseTypes.ContainsKey(item.Text));
             if (englishNames?.GetValueOrDefault(item.Id) is { } english)
             {
                 Add(target, item.Text, english);

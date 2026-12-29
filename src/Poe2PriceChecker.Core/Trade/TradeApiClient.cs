@@ -283,7 +283,7 @@ public sealed class TradeApiClient : IDisposable
     {
         SearchKey => "검색",
         FetchKey => "매물 조회",
-        ExchangeKey => "화폐 거래소",
+        ExchangeKey => "묶음 판매",
         _ => "기준 데이터",
     };
 
@@ -327,7 +327,7 @@ public sealed class TradeApiClient : IDisposable
         {
             HttpStatusCode.Forbidden => new TradeApiException(
                 $"거래소({Server.Host})가 요청을 막았습니다 (403). 브라우저에서 거래소 페이지를 한 번 열어 보안 확인을 통과한 뒤 다시 시도하세요."),
-            HttpStatusCode.Unauthorized => new TradeApiException("거래소 로그인이 필요합니다 (401)."),
+            HttpStatusCode.Unauthorized => new LoginRequiredException(),
             _ when message?.Contains("복잡", StringComparison.Ordinal) == true || message?.Contains("too complex", StringComparison.OrdinalIgnoreCase) == true =>
                 new TradeApiException("조건이 너무 많아 거래소가 받지 않았습니다. 필터나 옵션 조건을 줄여 주세요."),
             _ => new TradeApiException(message is null

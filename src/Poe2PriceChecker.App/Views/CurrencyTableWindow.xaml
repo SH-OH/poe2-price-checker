@@ -52,7 +52,7 @@
     <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource ColumnHeader}" />
     <Style x:Key="TrendHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource ColumnHeader}">
       <Setter Property="Cursor" Value="Arrow" />
-      <Setter Property="ToolTip" Value="최근 7일 동안의 가격 흐름입니다. 점선은 7일 전 가격이고, 네모가 지금입니다. poe.ninja 해외 서버 평균입니다." />
+      <Setter Property="ToolTip" Value="최근 7일 동안의 가격 흐름입니다. 점선은 7일 전 가격이고, 네모가 지금입니다. poe.ninja 시세입니다." />
     </Style>
     <Style TargetType="DataGridCell">
       <Setter Property="BorderThickness" Value="0" />
@@ -107,32 +107,6 @@
     </Border>
 
     <StackPanel DockPanel.Dock="Top" Margin="14,10,14,8">
-      <!-- 카카오 서버에서만: 어느 서버 시세를 볼지 고른다 -->
-      <DockPanel x:Name="SourcePanel" Margin="0,0,0,8" Visibility="Collapsed">
-        <Button x:Name="CollectButton" DockPanel.Dock="Right" Content="카카오 시세 받기" Margin="0" Click="OnCollectClick"
-                Style="{StaticResource PrimaryButton}" Visibility="Collapsed"
-                ToolTip="카카오 거래소 화폐 교환에서 주요 화폐 15개의 시세를 차례로 받습니다. 지금은 4~5분쯤 걸리고, 받는 동안에도 게임과 시세 확인을 쓸 수 있습니다." />
-        <StackPanel Orientation="Horizontal">
-          <Button x:Name="KakaoSourceButton" Content="카카오 서버" Margin="0" Click="OnKakaoSourceClick" Padding="14,5" />
-          <Button x:Name="InternationalSourceButton" Content="해외 서버 (poe.ninja)" Margin="4,0,0,0" Click="OnInternationalSourceClick" Padding="14,5" />
-        </StackPanel>
-      </DockPanel>
-
-      <!-- 카카오 시세 안내와 받기 진행 상황 -->
-      <Border x:Name="KakaoInfo" Background="#FF1E1736" BorderBrush="#FF4C1D95" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,8" Visibility="Collapsed">
-        <StackPanel>
-          <TextBlock x:Name="CollectStatus" Foreground="{StaticResource Text}" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Visibility="Collapsed" Margin="0,0,0,4" />
-          <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
-                     Text="카카오 거래소 화폐 교환 매물(접속 중인 판매자)의 싼 매물 5개 가운데 값입니다. '카카오 시세 받기'는 주요 화폐 15개를 받고(지금은 4~5분), 평소 단축키로 확인한 화폐도 여기에 저절로 쌓입니다." />
-        </StackPanel>
-      </Border>
-
-      <!-- 카카오 서버 안내 -->
-      <Border x:Name="KakaoNotice" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,8" Visibility="Collapsed">
-        <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
-                   Text="해외 서버(poe.ninja) 평균이라 카카오 서버의 실제 가격과 조금 다를 수 있습니다. 카카오 거래소 값은 위에서 '카카오 서버'를 고르면 볼 수 있습니다." />
-      </Border>
-
       <!-- 검색과 종류 -->
       <DockPanel>
         <ComboBox x:Name="TypeCombo" DockPanel.Dock="Right" Width="130" Margin="8,0,0,0" SelectionChanged="OnTypeChanged" />
@@ -168,14 +142,14 @@
           <DataGridTextColumn Header="종류" Width="86" Binding="{Binding TypeLabel}" SortMemberPath="TypeLabel" Foreground="{StaticResource Muted}" />
           <DataGridTextColumn Header="엑잘티드" Width="96" Binding="{Binding ExaltedText}" SortMemberPath="Exalted" ElementStyle="{StaticResource Right}" />
           <DataGridTextColumn Header="디바인" Width="86" Binding="{Binding DivineText}" SortMemberPath="Divine" ElementStyle="{StaticResource Right}" />
-          <DataGridTemplateColumn x:Name="TrendColumn" Header="7일 흐름" Width="132" CanUserSort="False" HeaderStyle="{StaticResource TrendHeader}">
+          <DataGridTemplateColumn Header="7일 흐름" Width="132" CanUserSort="False" HeaderStyle="{StaticResource TrendHeader}">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate>
                 <views:TrendLine Values="{Binding Trend}" Stroke="{Binding TrendBrush}" Height="28" ToolTip="{Binding TrendTip}" />
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTemplateColumn x:Name="LastColumn" Header="7일 변동" Width="96" SortMemberPath="ChangeSort" CanUserSort="True">
+          <DataGridTemplateColumn Header="7일 변동" Width="96" SortMemberPath="ChangeSort" CanUserSort="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate>
                 <TextBlock Text="{Binding ChangeText}" Foreground="{Binding ChangeBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTip="{Binding ChangeTip}" />

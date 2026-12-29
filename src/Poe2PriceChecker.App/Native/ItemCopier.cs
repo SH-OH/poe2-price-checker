@@ -91,7 +91,7 @@ internal static class ItemCopier
             return "게임이 관리자 권한으로 실행 중이면 이 프로그램의 키 입력이 막힙니다. 이 프로그램도 관리자 권한으로 실행해 보세요.";
         }
 
-        return "게임 안에서 아이템에 마우스를 올린 채로 단축키를 눌러 주세요. 계속 안 되면 트레이 메뉴의 '기록 폴더 열기'에서 log.txt를 보내 주세요.";
+        return "게임 안에서 아이템에 마우스를 올린 채로 단축키를 눌러 주세요. 계속 안 되면 트레이 메뉴의 '오류 기록 폴더 열기'에서 log.txt를 보내 주세요.";
     }
 
     private static async Task<bool> SendCopyKeysAsync(bool advanced, StringBuilder log)

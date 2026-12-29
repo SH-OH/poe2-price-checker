@@ -7,6 +7,7 @@ using Poe2PriceChecker.Core.Trade;
 namespace Poe2PriceChecker.Core.Search;
 
 /// <summary>거래소 검색에서 찾았던 것 하나. 조건을 모두 갖고 있어서 그대로 다시 찾을 수 있다.</summary>
+/// <param name="At">매물을 받은 때. 받아 둔 매물을 다시 본 것이면 처음 받은 때다.</param>
 /// <param name="Server">아이템 이름의 언어가 서버마다 달라서, 찾은 서버에서만 다시 쓴다.</param>
 public sealed record RecentSearch(GameServer Server, DateTimeOffset At, ItemSearchQuery Query)
 {

@@ -40,7 +40,7 @@ public static class RewardAdvisor
 
             case RewardKind.Unique:
                 return Typical(match.Reward, prices, catalog) is { } typical
-                    ? new RewardValue(line, typical * match.Count, "무작위, 흔한 값", false)
+                    ? new RewardValue(line, typical * match.Count, "무작위, 흔한 것 기준", false)
                     : new RewardValue(line, null, "무작위, 시세 없음", false);
 
             case RewardKind.Skill:
