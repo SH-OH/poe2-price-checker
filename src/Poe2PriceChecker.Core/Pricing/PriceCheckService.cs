@@ -83,13 +83,11 @@ public sealed record InstantPrice(NinjaReference? Reference, string? ReferenceCu
 public sealed record EarlierSearch(DateTimeOffset At, SearchResponse? Items = null, ExchangeResponse? Exchange = null);
 
 /// <summary>클립보드 텍스트를 받아 검색 계획을 세우고 거래소에서 시세를 가져온다.</summary>
-/// <remarks>kakaoPrices가 있으면 카카오 서버에서 확인한 화폐 시세를 화폐 시세표용으로 모아 둔다(요청을 더 하지 않는다).</remarks>
 public sealed class PriceCheckService(
     TradeApiClient api,
     TradeDataStore store,
     NinjaPriceClient? ninja = null,
     TimeProvider? clock = null,
-    KakaoPriceBook? kakaoPrices = null,
     Func<ValuableCatalog>? valuables = null)
 {
     public const int ListingsToShow = 10;
@@ -171,12 +169,6 @@ public sealed class PriceCheckService(
             var response = await api.ExchangeAsync(plan.League, TradeQueryBuilder.BuildExchange(plan), cancellationToken, wait);
             Keep(new EarlierSearch(clock.GetUtcNow(), Exchange: response));
             listings = ExchangeListings(response, catalog, ListingsToShow, ninja is null ? null : ninja.ExaltedPerUnit);
-            if (kakaoPrices is not null && api.Server.Server == GameServer.Kakao
-                && plan.ExchangeWant is { } want && kakaoPrices.Estimate(listings) is { } estimate)
-            {
-                kakaoPrices.Record(want.Id, estimate.Value, KakaoPriceBook.FromCheck, estimate.SampleSize);
-            }
-
             total = response.Total;
             tradePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.ExchangePage(plan.League, response.Id);
         }
