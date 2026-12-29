@@ -176,7 +176,7 @@ public partial class SearchWindow : Window
     /// <summary>서버나 리그가 바뀌었을 때도 부른다. 그때는 이전 결과를 지우고, 그대로면 보던 화면을 둔다.</summary>
     public async Task UseAsync(ItemSearchService newService, string marketText, string leagueName)
     {
-        if (index is not null && server == serverName && league == leagueName)
+        if (index is not null && server == marketText && league == leagueName)
         {
             await KeepAsync(newService);
             return;
@@ -187,7 +187,7 @@ public partial class SearchWindow : Window
         waitTimer.Stop();
         conditionTimer.Stop();
         service = newService;
-        server = serverName;
+        server = marketText;
         league = leagueName;
         index = null;
         target = null;
