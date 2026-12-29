@@ -365,7 +365,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             catch (TradeApiException ex) when (query.UsesItemSearch)
             {
                 failure = ex;
-                result.Warning = $"화폐 거래소 매물은 받지 못했습니다. {ex.Message}";
+                result.Warning = $"묶음 판매 매물은 받지 못했습니다. {ex.Message}";
             }
         }
 

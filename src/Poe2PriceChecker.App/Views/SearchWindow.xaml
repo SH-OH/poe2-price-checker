@@ -335,11 +335,11 @@
     <DockPanel x:Name="ResultHeader" DockPanel.Dock="Top" Margin="14,0,14,6" Visibility="Collapsed">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
         <Button x:Name="PickButton" Content="구매 추천" Style="{StaticResource PrimaryButton}" Margin="6,0,0,0" Click="OnPickClick"
-                ToolTip="검색 결과 앞쪽 50개의 즉시 구입 매물을 가격과 옵션으로 견줘 살 만한 것을 1~3위로 보여 줍니다. 거래소 검색 횟수는 쓰지 않습니다." />
+                ToolTip="검색 결과 앞쪽 50개의 즉시 구입 매물을 가격과 옵션으로 비교해 살 만한 것을 1~3위로 보여 줍니다. 거래소 검색 횟수는 쓰지 않습니다." />
         <Button x:Name="OpenSearchPageButton" Content="웹 거래소에서 전체 보기" Margin="6,0,0,0" Click="OnOpenSearchPageClick"
                 ToolTip="같은 조건과 정렬로 찾은 결과를 브라우저의 거래소에서 엽니다. 매물 하나만 보려면 그 매물의 '웹 거래소에서 사기'를 누르세요." />
-        <Button x:Name="OpenExchangePageButton" Content="웹 화폐 거래소" Margin="6,0,0,0" Click="OnOpenExchangePageClick"
-                ToolTip="같은 검색을 브라우저의 대량 거래 페이지에서 엽니다." />
+        <Button x:Name="OpenExchangePageButton" Content="웹 거래소에서 묶음 판매 보기" Margin="6,0,0,0" Click="OnOpenExchangePageClick"
+                ToolTip="판매자가 여러 개를 묶어 파는 매물을 브라우저의 거래소에서 봅니다. 게임 안 화폐 거래소와는 다른 곳입니다." />
       </StackPanel>
       <StackPanel VerticalAlignment="Center">
         <TextBlock x:Name="ResultTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />

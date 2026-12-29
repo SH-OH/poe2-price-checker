@@ -359,7 +359,7 @@ public partial class PriceWindow : Window
 
         OpenSearchButton.IsEnabled = true;
         SetVerdict(
-            "poe.ninja 시세 (해외 서버 평균)",
+            "poe.ninja 시세",
             ReferencePrice(reference, instant.ReferenceCurrencyName),
             $"{FormatAgo(reference.FetchedAt)} 받은 시세표입니다. 거래소 검색 횟수는 쓰지 않았습니다.",
             (plan.Item.Rarity == ItemRarity.Unique ? "옵션 수치에 따라 실제 값은 꽤 다를 수 있습니다. " : string.Empty)
@@ -449,7 +449,7 @@ public partial class PriceWindow : Window
                 "매물 없음",
                 $"{StatusLabel(result.Status)} 매물이 하나도 없습니다{cached}.",
                 plan?.CanLoosen(result.Total) == true
-                    ? "옵션이 모두 맞는 매물이 없습니다. 아래 단추로 하나가 빠진 매물까지 찾거나, '검색 조건'에서 체크를 줄여 보세요."
+                    ? "옵션이 모두 맞는 매물이 없습니다. 아래 버튼으로 하나가 빠진 매물까지 찾거나, '검색 조건'에서 체크를 줄여 보세요."
                     : "조건이 너무 좁을 수 있습니다. 아래 '검색 조건'에서 체크를 줄이거나 최솟값을 낮춘 뒤 '다시 검색'을 누르세요.",
                 big: true);
             FilterExpander.IsExpanded = FilterExpander.Visibility == Visibility.Visible;
@@ -461,7 +461,7 @@ public partial class PriceWindow : Window
 
             ListingsTitle.Text = $"가장 싼 매물 {result.Listings.Count}개";
             ListingsHelp.Visibility = result.Listings.Any(listing => listing.Item is { Options.Count: > 0 }) ? Visibility.Visible : Visibility.Collapsed;
-            BuyColumn.Header = result.Status == ListingStatus.Securable ? string.Empty : "구매";
+            BuyColumn.Header = result.Status == ListingStatus.Securable ? string.Empty : "상태";
             var recommended = RecommendedRow(result);
             ResultList.ItemsSource = result.Listings.Select((listing, index) => new ResultRow(listing, result.Mode, result.Status, index == recommended)).ToList();
             ListingsPanel.Visibility = Visibility.Visible;
@@ -510,7 +510,7 @@ public partial class PriceWindow : Window
                 $"직접 거래 매물 중 가장 싼 것 {cheapest} · {count}",
                 null,
                 big: true);
-            ShowReason($"게임 안 화폐 거래소에서 이 비율로 팔면 됩니다. poe.ninja가 {FormatAgo(result.Reference!.FetchedAt)} 모은 해외 서버 평균입니다. 아래 목록은 판매자와 직접 거래하는 매물입니다.");
+            ShowReason($"게임 안 화폐 거래소에서 이 비율로 팔면 됩니다. poe.ninja가 {FormatAgo(result.Reference!.FetchedAt)} 모은 평균 시세입니다. 아래 목록은 판매자와 직접 거래하는 매물입니다.");
         }
         else if (result.SellPending)
         {
@@ -521,20 +521,20 @@ public partial class PriceWindow : Window
             SetVerdict("추천 판매가", $"{FormatNumber(sell.Amount)} {CurrencyLabel(sell.CurrencyId, result.SellCurrencyName)}", detail, null, big: true);
             var (speed, reason) = SellReason(sell);
             ShowSpeed(sell.Speed, speed);
-            ShowReason($"{reason}\n가장 싼 매물은 {cheapest}, 싼 매물 {summary.SampleSize}개의 가운데 가격은 {typical}입니다.\n"
+            ShowReason($"{reason}\n가장 싼 매물은 {cheapest}, 싼 매물 {summary.SampleSize}개의 중간 가격은 {typical}입니다.\n"
                 + "거래소는 팔린 가격을 알려 주지 않아, 매물이 올라온 지 지난 시간으로 짐작한 값입니다.");
         }
         else if (plan is { SearchesWithOneMissing: true })
         {
             // 값진 옵션이 빠진 싼 매물이 앞에 오므로 추천 판매가라고 하지 않는다.
             SetVerdict("적어도 이 가격 (옵션 하나가 빠진 매물 기준)", $"{typical} 이상", detail, null, big: true);
-            ShowReason($"옵션 하나가 없거나 낮은 매물 가운데 싼 {summary.SampleSize}개의 가운데 가격입니다. 내 아이템은 옵션이 모두 있으니 이보다 비싸게 올려 보세요. "
+            ShowReason($"옵션 하나가 없거나 낮은 매물 중에서 싼 {summary.SampleSize}개의 중간 가격입니다. 내 아이템은 옵션이 모두 있으니 이보다 비싸게 올려 보세요. "
                 + "매물에 마우스를 올리면 어떤 옵션이 있는지 보입니다.");
         }
         else
         {
             SetVerdict("예상 시세 (보통 가격)", typical, detail, null, big: true);
-            ShowReason($"가장 싼 매물 {summary.SampleSize}개의 가운데 가격입니다. 가장 싼 매물은 {cheapest}입니다."
+            ShowReason($"가장 싼 매물 {summary.SampleSize}개의 중간 가격입니다. 가장 싼 매물은 {cheapest}입니다."
                 + (summary.Converted ? " 화폐가 섞여 있어 poe.ninja 환율로 한 화폐로 바꿔 계산했습니다." : string.Empty));
         }
     }
@@ -642,7 +642,7 @@ public partial class PriceWindow : Window
             return;
         }
 
-        ReferenceText.Text = $"참고: poe.ninja 시세 {ReferencePrice(reference, currencyName)} ({FormatAgo(reference.FetchedAt)} 기준, 해외 서버 평균)";
+        ReferenceText.Text = $"참고: poe.ninja 시세 {ReferencePrice(reference, currencyName)} ({FormatAgo(reference.FetchedAt)} 기준)";
         ReferenceText.Visibility = Visibility.Visible;
     }
 
@@ -846,11 +846,7 @@ public partial class PriceWindow : Window
     {
         var item = plan.Item;
         var parts = new List<string> { item.RawText.Length == 0 && item.Rarity == ItemRarity.Unknown ? "일반, 마법, 희귀 모두" : RarityLabel(item.Rarity) };
-        if (plan.Mode == PriceCheckMode.Exchange)
-        {
-            parts.Add("화폐 거래소 시세");
-        }
-        else if (item.ItemClass is not null)
+        if (item.ItemClass is not null)
         {
             parts.Add(item.ItemClass);
         }
@@ -888,9 +884,9 @@ public partial class PriceWindow : Window
 
     internal static string StatusLabel(string status) => status switch
     {
-        ListingStatus.Securable => "즉시 구매 가능",
-        ListingStatus.Online => "판매자 접속 중",
-        _ => "전체",
+        ListingStatus.Securable => "즉시 구입",
+        ListingStatus.Online => "직접 거래",
+        _ => "오프라인까지 포함한",
     };
 
     private static string KindLabel(ModKind kind) => kind switch
@@ -936,14 +932,14 @@ public partial class PriceWindow : Window
         public string Price { get; } = PriceText(listing, mode);
 
         /// <summary>
-        /// 추천 판매가인 줄이면 그 표시, 아니면 판매자의 접속 상태. "즉시 구매 가능" 매물은 판매자가 오프라인이어도 바로 살 수 있으므로
+        /// 추천 판매가인 줄이면 그 표시, 아니면 판매자의 접속 상태. 즉시 구입 매물은 판매자가 오프라인이어도 바로 살 수 있으므로
         /// 접속 상태를 보이지 않는다.
         /// </summary>
         public string Note { get; } = recommended ? "추천 판매가"
             : status == ListingStatus.Securable ? string.Empty
             : listing.IsAfk ? "자리 비움"
             : listing.IsOnline ? "접속 중"
-            : "오프라인";
+            : "접속 안 함";
 
         public string Age { get; } = listing.Indexed is { } indexed ? FormatAgo(indexed) : "-";
 

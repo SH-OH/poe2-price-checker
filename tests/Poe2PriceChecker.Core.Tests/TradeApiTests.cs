@@ -88,7 +88,7 @@ public sealed class TradeApiTests : IDisposable
 
         var error = await Assert.ThrowsAsync<Parsing.ItemParseException>(() =>
             service.PlanAsync(TestData.EnglishRareRing, new PriceCheckOptions("Standard")));
-        Assert.Contains("해외 서버", error.Message);
+        Assert.Contains("'해외 (영어)'", error.Message);
     }
 
     [Fact]

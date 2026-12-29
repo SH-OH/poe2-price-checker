@@ -313,7 +313,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         target.UseRecent(searchHistory.For(settings.Server));
         try
         {
-            await target.UseAsync(current, ServerInfo.For(settings.Server).DisplayName, league);
+            await target.UseAsync(current, ServerInfo.For(settings.Server).MarketText, league);
         }
         catch (Exception ex)
         {
@@ -619,7 +619,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
                 return;
             }
 
-            popup.ShowMessage("아이템을 읽는 중", "거래소 데이터를 준비하고 있습니다...");
+            popup.ShowMessage("아이템을 읽는 중", "거래소의 아이템 목록을 준비하고 있습니다...");
 
             PriceCheckPlan plan;
             try
@@ -635,7 +635,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             }
             catch (TradeApiException ex) when (!token.IsCancellationRequested)
             {
-                popup.ShowMessage("거래소 데이터를 받지 못했습니다", ex.Message);
+                popup.ShowMessage("거래소의 아이템 목록을 받지 못했습니다", ex.Message);
                 return;
             }
 
@@ -648,7 +648,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         catch (Exception ex)
         {
             Log.Write($"시세 확인 중 오류: {ex}");
-            window?.ShowError($"알 수 없는 오류가 났습니다. 기록 폴더의 log.txt를 확인하세요. ({ex.Message})");
+            window?.ShowError($"알 수 없는 오류가 났습니다. 트레이 메뉴의 '오류 기록 폴더 열기'에서 log.txt를 확인하세요. ({ex.Message})");
         }
         finally
         {
@@ -712,13 +712,13 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         {
             var popup = ShowWindow(IntPtr.Zero);
             UnregisterEnter();
-            popup.ShowMessage(name, "거래소 데이터를 준비하고 있습니다...");
+            popup.ShowMessage(name, "거래소의 아이템 목록을 준비하고 있습니다...");
             running?.Cancel();
             running = new CancellationTokenSource();
             var token = running.Token;
             if (string.IsNullOrEmpty(settings.League))
             {
-                popup.ShowMessage(name, "먼저 설정에서 서버와 리그를 골라 주세요.");
+                popup.ShowMessage(name, "먼저 설정에서 사용하는 게임과 리그를 골라 주세요.");
                 return;
             }
 
@@ -726,7 +726,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             if (plan is null)
             {
                 Log.Write($"[시세 보기] 거래소 데이터에 '{name}'이 없음");
-                popup.ShowMessage(name, "거래소에서 이 아이템을 찾지 못했습니다. 트레이 메뉴의 '거래소 데이터 새로 받기'를 누른 뒤 다시 해 보세요.");
+                popup.ShowMessage(name, "거래소에서 이 아이템을 찾지 못했습니다. 트레이 메뉴의 '아이템 목록과 시세표 새로 받기'를 누른 뒤 다시 해 보세요.");
                 return;
             }
 
@@ -734,7 +734,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         }
         catch (TradeApiException ex) when (checking == mine)
         {
-            window?.ShowMessage("거래소 데이터를 받지 못했습니다", ex.Message);
+            window?.ShowMessage("거래소의 아이템 목록을 받지 못했습니다", ex.Message);
         }
         catch (OperationCanceledException)
         {
@@ -745,7 +745,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             Log.Write($"[시세 보기] 처리 중 오류: {ex}");
             if (checking == mine)
             {
-                window?.ShowError($"알 수 없는 오류가 났습니다. 기록 폴더의 log.txt를 확인하세요. ({ex.Message})");
+                window?.ShowError($"알 수 없는 오류가 났습니다. 트레이 메뉴의 '오류 기록 폴더 열기'에서 log.txt를 확인하세요. ({ex.Message})");
             }
         }
         finally
@@ -849,7 +849,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             rows.Add(new ValuableWindow.Row(item.Id, item.Group, item.Label, item.Condition, item.How, exalted, divine, checkedText));
         }
 
-        var age = table.FetchedAt is { } at ? $"해외 평균, {CurrencyTableWindow.Age(DateTimeOffset.UtcNow - at)}" : "시세표 받는 중";
+        var age = table.FetchedAt is { } at ? $"poe.ninja, {CurrencyTableWindow.Age(DateTimeOffset.UtcNow - at)}" : "시세표 받는 중";
         foreach (var material in catalog.Materials)
         {
             byId.TryGetValue(material.Id, out var row);
@@ -857,7 +857,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             rows.Add(new ValuableWindow.Row(null, material.Group, name, string.Empty, material.How, row?.ExaltedValue, divine, row is null ? "시세 없음" : age));
         }
 
-        target.SetContent(rows, $"{ServerInfo.For(settings.Server).DisplayName} · {settings.ToOptions().League} · 조건 조사 {catalog.CheckedOn:yyyy-MM-dd}");
+        target.SetContent(rows, $"{ServerInfo.For(settings.Server).MarketName} · {settings.ToOptions().League} · 목록 조사한 날 {catalog.CheckedOn:M월 d일}");
         target.SetCollectState(valuing is not null, ValueStatus());
     }
 
@@ -900,7 +900,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         var now = DateTimeOffset.UtcNow;
         if (string.IsNullOrEmpty(settings.League))
         {
-            valueMessage = "먼저 설정에서 서버와 리그를 골라 주세요.";
+            valueMessage = "먼저 설정에서 사용하는 게임과 리그를 골라 주세요.";
             UpdateValueState();
             return;
         }
@@ -943,7 +943,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         }
         catch (RateLimitedException ex)
         {
-            valueMessage = $"거래소 요청 제한 때문에 멈췄습니다. 받은 것까지는 저장됐어요. {Math.Ceiling(ex.RetryAfter.TotalMinutes):0}분 뒤에 다시 눌러 주세요.";
+            valueMessage = $"거래소에서 찾을 수 있는 횟수를 다 써서 멈췄습니다. 받은 것까지는 저장됐어요. {Math.Ceiling(ex.RetryAfter.TotalMinutes):0}분 뒤에 다시 눌러 주세요.";
         }
         catch (OperationCanceledException)
         {

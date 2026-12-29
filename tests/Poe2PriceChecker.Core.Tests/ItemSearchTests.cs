@@ -359,12 +359,12 @@ public sealed class ItemSearchTests : IDisposable
             .On(HttpMethod.Get, "fetch/", FetchJson);
         using var api = new TradeApiClient(ServerInfo.Kakao, "test", handler);
         var service = new ItemSearchService(api, new TradeDataStore(api, cacheRoot));
-        var target = new SearchTarget(SearchTargetKind.Exchange, "경로석 (15등급)", "화폐 거래소", "waystone-15", AlsoInItemSearch: true);
+        var target = new SearchTarget(SearchTargetKind.Exchange, "경로석 (15등급)", "묶음 판매", "waystone-15", AlsoInItemSearch: true);
 
         // 화폐 거래소 주소는 404로 답한다.
         var result = await service.SearchAsync(new ItemSearchQuery(target), "Standard");
         Assert.NotEmpty(result.Listings);
-        Assert.Contains("화폐 거래소", result.Warning);
+        Assert.Contains("묶음 판매", result.Warning);
         var search = handler.Requests.Single(request => request.Url.Contains("search/"));
         using var body = JsonDocument.Parse(search.Body!);
         Assert.Equal("securable", body.RootElement.GetProperty("query").GetProperty("status").GetProperty("option").GetString());

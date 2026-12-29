@@ -105,7 +105,7 @@ internal sealed partial class PriceCheckController
         catch (Exception ex)
         {
             Log.Write($"[보상] 처리 중 오류: {ex}");
-            ShowRewardMessage("보상을 읽는 중 오류가 났어요", "기록 폴더의 log.txt를 확인해 주세요.", screen);
+            ShowRewardMessage("보상을 읽는 중 오류가 났어요", "트레이 메뉴의 '오류 기록 폴더 열기'에서 log.txt를 확인해 주세요.", screen);
         }
         finally
         {
@@ -164,7 +164,7 @@ internal sealed partial class PriceCheckController
     private void ShowRewards(IReadOnlyList<RewardValue> values, NinjaPriceClient prices, PixelBox screen, IntPtr target, ScreenShot shot)
     {
         var age = prices.FetchedAt is { } at ? CurrencyTableWindow.Age(DateTimeOffset.UtcNow - at) : null;
-        var footer = age is null ? "시세표를 받지 못했어요 · Esc로 닫기" : $"poe.ninja 해외 평균 · {age} · Esc로 닫기";
+        var footer = age is null ? "시세표를 받지 못했어요 · Esc로 닫기" : $"poe.ninja 시세 · {age} · Esc로 닫기";
         var boxes = values.Select(value => value.Line.Box.Offset(screen.Left, screen.Top)).ToList();
         rewardOverlay = new RewardOverlay();
         rewardOverlay.ShowValues(values, boxes, screen, prices.ExaltedPerUnit("divine"), footer);

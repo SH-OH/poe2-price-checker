@@ -182,8 +182,8 @@ public partial class App : Application
         };
         menu.Items.Add("보상 목록 자리 고르기", null, (_, _) => controller?.ChooseRewardAreaNext());
         menu.Items.Add("설정...", null, (_, _) => OpenSettings());
-        menu.Items.Add("거래소 데이터 새로 받기", null, async (_, _) => await RefreshDataAsync());
-        menu.Items.Add("기록 폴더 열기", null, (_, _) => OpenLogFolder());
+        menu.Items.Add("아이템 목록과 시세표 새로 받기", null, async (_, _) => await RefreshDataAsync());
+        menu.Items.Add("오류 기록 폴더 열기", null, (_, _) => OpenLogFolder());
         updateItem = new Forms.ToolStripMenuItem("업데이트 확인", null, async (_, _) => await OnUpdateClickAsync());
         menu.Items.Add(updateItem);
         menu.Items.Add("거래소 속도 진단", null, async (_, _) => await RunDiagnosticsAsync());
@@ -432,12 +432,12 @@ public partial class App : Application
         try
         {
             await controller.RefreshDataAsync();
-            tray?.ShowBalloonTip(3000, "POE2 시세 확인", "거래소 데이터를 새로 받았습니다.", Forms.ToolTipIcon.Info);
+            tray?.ShowBalloonTip(3000, "POE2 시세 확인", "아이템 목록과 시세표를 새로 받았습니다.", Forms.ToolTipIcon.Info);
         }
         catch (Exception ex)
         {
             Log.Write($"데이터 새로 받기 실패: {ex}");
-            tray?.ShowBalloonTip(3000, "POE2 시세 확인", $"거래소 데이터를 받지 못했습니다: {ex.Message}", Forms.ToolTipIcon.Warning);
+            tray?.ShowBalloonTip(3000, "POE2 시세 확인", $"아이템 목록과 시세표를 받지 못했습니다: {ex.Message}", Forms.ToolTipIcon.Warning);
         }
     }
 

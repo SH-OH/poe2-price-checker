@@ -283,7 +283,7 @@ public sealed class TradeApiClient : IDisposable
     {
         SearchKey => "검색",
         FetchKey => "매물 조회",
-        ExchangeKey => "화폐 거래소",
+        ExchangeKey => "묶음 판매",
         _ => "기준 데이터",
     };
 

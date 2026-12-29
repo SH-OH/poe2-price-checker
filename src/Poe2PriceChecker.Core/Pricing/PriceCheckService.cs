@@ -110,8 +110,8 @@ public sealed class PriceCheckService(
         if (item.Language != api.Server.Language)
         {
             throw new ItemParseException(api.Server.Server == GameServer.Kakao
-                ? "영어 아이템 텍스트입니다. 설정에서 서버를 '해외 서버'로 바꾸세요."
-                : "한국어 아이템 텍스트입니다. 설정에서 서버를 '카카오 서버'로 바꾸세요.");
+                ? "영어로 된 아이템입니다. 설정에서 '사용하는 게임'을 '해외 (영어)'로 바꾸세요."
+                : "한국어로 된 아이템입니다. 설정에서 '사용하는 게임'을 '카카오 (한국어)'로 바꾸세요.");
         }
 
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);

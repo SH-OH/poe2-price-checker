@@ -45,17 +45,17 @@ public partial class BuyPickPanel : UserControl
         var warnings = new List<string>();
         if (problem is not null)
         {
-            warnings.Add($"매물을 다 받지 못해 받은 것만 견줬습니다. {problem}");
+            warnings.Add($"매물을 다 받지 못해 받은 것만 비교했습니다. {problem}");
         }
 
         if (found.Compared < FewListings)
         {
-            warnings.Add($"견준 매물이 {found.Compared}개뿐이라 참고만 하세요.");
+            warnings.Add($"비교한 매물이 {found.Compared}개뿐이라 참고만 하세요.");
         }
 
         if (found.NotInstant > found.Compared)
         {
-            warnings.Add("'사는 방법'을 '즉시 구입'으로 바꿔 찾으면 더 많은 매물을 견줄 수 있습니다.");
+            warnings.Add("'사는 방법'을 '즉시 구입만'으로 바꿔 찾으면 더 많은 매물을 비교할 수 있습니다.");
         }
 
         WarningText.Text = string.Join("\n", warnings);
@@ -72,16 +72,16 @@ public partial class BuyPickPanel : UserControl
         var left = new[]
         {
             found.NotInstant > 0 ? $"직접 거래 {found.NotInstant}개" : null,
-            found.Unclear > 0 ? $"미확인이거나 가격을 견줄 수 없는 매물 {found.Unclear}개" : null,
+            found.Unclear > 0 ? $"미확인이거나 가격을 비교할 수 없는 매물 {found.Unclear}개" : null,
         }.Where(part => part is not null).ToList();
-        return $"앞쪽 매물 {found.Seen}개 가운데 즉시 구입 {found.Compared}개를 가격과 옵션으로 견줬습니다."
+        return $"앞쪽 매물 {found.Seen}개 가운데 즉시 구입 {found.Compared}개를 가격과 옵션으로 비교했습니다."
             + (left.Count > 0 ? $" {string.Join(", ", left)}는 뺐습니다." : string.Empty);
     }
 
     private static string EmptyText(BuyPicks found) =>
         found.Seen > found.NotInstant
-            ? "즉시 구입 매물이 모두 미확인이거나 가격을 견줄 수 없어 추천할 수 없습니다."
-            : $"받은 매물 {found.Seen}개 가운데 즉시 구입 매물이 없습니다.\n'사는 방법'을 '즉시 구입'으로 바꿔 찾은 뒤 다시 눌러 주세요.";
+            ? "즉시 구입 매물이 모두 미확인이거나 가격을 비교할 수 없어 추천할 수 없습니다."
+            : $"받은 매물 {found.Seen}개 가운데 즉시 구입 매물이 없습니다.\n'사는 방법'을 '즉시 구입만'으로 바꿔 찾은 뒤 다시 눌러 주세요.";
 
     private void OnShowClick(object sender, RoutedEventArgs e)
     {
@@ -168,7 +168,7 @@ public partial class BuyPickPanel : UserControl
                 PickBasis.WantedStats => "가격과 검색 조건에 넣은 옵션의 수치만 봤습니다.",
                 PickBasis.Gem => "가격과 젬 레벨, 퀄리티, 홈을 봤습니다.",
                 PickBasis.Base => "가격과 아이템 레벨, 퀄리티, 홈을 봤습니다.",
-                PickBasis.PriceOnly => "옵션을 견줄 기준이 없어 가격만 봤습니다.",
+                PickBasis.PriceOnly => "옵션을 비교할 기준이 없어 가격만 봤습니다.",
                 _ => null,
             };
             return basis is null ? result : $"{result} {basis}";

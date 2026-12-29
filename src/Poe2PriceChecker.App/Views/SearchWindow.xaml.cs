@@ -174,7 +174,7 @@ public partial class SearchWindow : Window
     }
 
     /// <summary>서버나 리그가 바뀌었을 때도 부른다. 그때는 이전 결과를 지우고, 그대로면 보던 화면을 둔다.</summary>
-    public async Task UseAsync(ItemSearchService newService, string serverName, string leagueName)
+    public async Task UseAsync(ItemSearchService newService, string marketText, string leagueName)
     {
         if (index is not null && server == serverName && league == leagueName)
         {
@@ -192,7 +192,7 @@ public partial class SearchWindow : Window
         index = null;
         target = null;
         result = null;
-        ServerText.Text = $"{serverName} · {leagueName}";
+        ServerText.Text = $"{marketText} · {leagueName}";
         SearchButton.IsEnabled = false;
         SearchButton.Content = "검색";
         ShowMessage("거래소의 아이템 목록을 받는 중입니다...");
@@ -538,7 +538,7 @@ public partial class SearchWindow : Window
     {
         if (shownReference is ({ } shown, { Reference: { } reference }))
         {
-            ReferenceDetail.Text = $"{PriceWindow.FormatAgo(reference.FetchedAt)} 받은 해외 서버 평균입니다. 거래소 검색 횟수는 쓰지 않았습니다."
+            ReferenceDetail.Text = $"{PriceWindow.FormatAgo(reference.FetchedAt)} 받은 시세입니다. 거래소 검색 횟수는 쓰지 않았습니다."
                 + (shown.Kind == SearchTargetKind.Unique ? "\n옵션 수치에 따라 실제 매물 값은 꽤 다를 수 있습니다." : string.Empty);
         }
     }
@@ -870,7 +870,7 @@ public partial class SearchWindow : Window
             Log.Write($"[거래소 검색] 오류: {ex}");
             if (!cancel.IsCancellationRequested)
             {
-                ShowMessage($"알 수 없는 오류가 났습니다. 기록 폴더의 log.txt를 확인하세요.\n({ex.Message})");
+                ShowMessage($"알 수 없는 오류가 났습니다. 트레이 메뉴의 '오류 기록 폴더 열기'에서 log.txt를 확인하세요.\n({ex.Message})");
             }
         }
         finally
@@ -1215,7 +1215,7 @@ public partial class SearchWindow : Window
     }
 
     private static string PickingText(string? left) =>
-        left is null ? "견줄 매물을 받는 중..." : $"거래소에 막히지 않게 잠깐 기다리는 중입니다.\n{left} 뒤 이어서 받습니다.";
+        left is null ? "비교할 매물을 받는 중..." : $"거래소에 막히지 않게 잠깐 기다리는 중입니다.\n{left} 뒤 이어서 받습니다.";
 
     private void ClosePicks()
     {
@@ -1522,7 +1522,7 @@ public partial class SearchWindow : Window
 
         public string Method { get; } = listing.Venue switch
         {
-            MarketVenue.Instant => listing.GoldFee is { } fee ? $"즉시 구입 · 골드 {fee:N0}" : "즉시 구입",
+            MarketVenue.Instant => listing.GoldFee is { } fee ? $"즉시 구입 · 골드 수수료 {fee:N0}" : "즉시 구입",
             MarketVenue.InPerson => listing.IsOffline ? "직접 거래 · 접속 안 함" : listing.IsAfk ? "직접 거래 · 자리 비움" : "직접 거래 · 접속 중",
             MarketVenue.Bulk => listing.IsOffline ? "묶음 판매 · 접속 안 함" : listing.IsAfk ? "묶음 판매 · 자리 비움" : "묶음 판매 · 접속 중",
             _ => "게임 안 화폐 거래소",

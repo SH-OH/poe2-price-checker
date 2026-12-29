@@ -32,7 +32,7 @@
 
     <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,6">
       <TextBlock FontSize="11" Foreground="{StaticResource Faint}" TextWrapping="Wrap"
-                 Text="장비 시세는 거래소의 가장 싼 매물 5개 가운데 값이고, 젬과 재료는 해외 서버 평균(poe.ninja)입니다. 올라온 값이라 실제로 팔리는 값은 조금 낮을 수 있습니다. Esc로 닫기" />
+                 Text="장비 시세는 거래소에서 가장 싼 매물 5개의 중간 가격이고, 젬과 재료는 poe.ninja 시세입니다. 올라온 값이라 실제로 팔리는 값은 조금 낮을 수 있습니다. Esc로 닫기" />
     </Border>
 
     <StackPanel DockPanel.Dock="Top" Margin="14,10,14,8">

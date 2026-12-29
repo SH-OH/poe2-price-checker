@@ -210,7 +210,7 @@ public partial class SettingsWindow : Window
 
         if (!int.TryParse(StatPercentBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent) || percent is < 1 or > 100)
         {
-            MessageText.Text = "옵션 최솟값은 1에서 100 사이 숫자로 적어 주세요.";
+            MessageText.Text = "'찾을 옵션 수치'는 1에서 100 사이 숫자로 적어 주세요.";
             return;
         }
 

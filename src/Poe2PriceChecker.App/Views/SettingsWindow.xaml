@@ -52,10 +52,11 @@
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
-      <TextBlock Grid.Row="0" Text="서버" VerticalAlignment="Center" Margin="0,4" />
+      <TextBlock Grid.Row="0" Text="사용하는 게임" VerticalAlignment="Center" Margin="0,4"
+                 ToolTip="게임에서 복사한 글을 읽을 언어, 웹 거래소 주소, 게임을 켜는 방법이 달라집니다. 카카오를 골라도 해외 판매자의 매물이 함께 나옵니다." />
       <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ServerCombo" Margin="0,4" SelectionChanged="OnServerChanged">
-        <ComboBoxItem Content="카카오 서버 (한국어 클라이언트)" Tag="Kakao" />
-        <ComboBoxItem Content="해외 서버 (영어 클라이언트)" Tag="International" />
+        <ComboBoxItem Content="카카오 (한국어)" Tag="Kakao" />
+        <ComboBoxItem Content="해외 (영어)" Tag="International" />
       </ComboBox>
 
       <TextBlock Grid.Row="1" Text="리그" VerticalAlignment="Center" Margin="0,4" />
@@ -99,30 +100,35 @@
         <Button Grid.Row="5" Grid.Column="2" Tag="Reward" Content="기본값 (F7)" Margin="6,3,0,3" Padding="10,3" Click="OnDefaultHotkeyClick" />
       </Grid>
 
-      <TextBlock Grid.Row="3" Text="매물 종류" VerticalAlignment="Center" Margin="0,4" />
+      <TextBlock Grid.Row="3" Text="시세에 쓸 매물" VerticalAlignment="Center" Margin="0,4"
+                 ToolTip="시세 창에서 어떤 매물의 가격을 볼지 정합니다. 거래소 검색 창에서는 '사는 방법'으로 따로 고릅니다." />
       <ComboBox Grid.Row="3" Grid.Column="1" x:Name="StatusCombo" Margin="0,4">
-        <ComboBoxItem Content="즉시 구매 가능" Tag="securable" />
-        <ComboBoxItem Content="판매자 접속 중" Tag="online" />
-        <ComboBoxItem Content="전체" Tag="any" />
+        <ComboBoxItem Content="즉시 구입" Tag="securable" />
+        <ComboBoxItem Content="직접 거래 (접속 중인 판매자)" Tag="online" />
+        <ComboBoxItem Content="모두 (오프라인 포함)" Tag="any" />
       </ComboBox>
 
-      <TextBlock Grid.Row="4" Text="옵션 최솟값 (%)" VerticalAlignment="Center" Margin="0,4"
-                 ToolTip="내 아이템 옵션 값의 몇 %부터 검색할지 정합니다. 90이면 +40 생명력은 +36 이상으로 찾습니다." />
-      <TextBox Grid.Row="4" Grid.Column="1" x:Name="StatPercentBox" Margin="0,4" Width="60" HorizontalAlignment="Left" />
+      <TextBlock Grid.Row="4" Text="찾을 옵션 수치" VerticalAlignment="Center" Margin="0,4"
+                 ToolTip="내 아이템보다 수치가 조금 낮은 매물까지 찾습니다. 90이면 +40 생명력은 +36 이상으로 찾습니다." />
+      <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,4">
+        <TextBlock Text="내 아이템 수치의" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,8,0" />
+        <TextBox x:Name="StatPercentBox" Width="50" TextAlignment="Center" AutomationProperties.Name="찾을 옵션 수치 (%)" />
+        <TextBlock Text="% 이상" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="6,0,0,0" />
+      </StackPanel>
 
-      <TextBlock Grid.Row="5" Text="연락처 (선택)" VerticalAlignment="Center" Margin="0,4"
-                 ToolTip="거래소 요청에 붙는 프로그램 정보(User-Agent)에 들어갑니다. 비워도 됩니다." />
+      <TextBlock Grid.Row="5" Text="연락처 (안 적어도 됨)" VerticalAlignment="Center" Margin="0,4"
+                 ToolTip="거래소를 운영하는 회사가 이 프로그램 때문에 연락할 일이 있을 때 볼 수 있게 요청에 함께 보냅니다. 판매자에게는 보이지 않고, 비워도 됩니다." />
       <TextBox Grid.Row="5" Grid.Column="1" x:Name="ContactBox" Margin="0,4" />
 
       <CheckBox Grid.Row="6" Grid.ColumnSpan="2" x:Name="OnlyGameCheck" Margin="0,8,0,4"
-                Content="POE2 창이 앞에 있을 때만 단축키 동작" />
+                Content="게임 화면을 보고 있을 때만 단축키 쓰기" />
 
       <StackPanel Grid.Row="7" Grid.ColumnSpan="2">
         <CheckBox x:Name="AdvancedCopyCheck" Margin="0,4,0,4"
                   Content="옵션 수치 범위(최소~최대) 보기 (고급 복사 Ctrl+Alt+C 사용)"
                   ToolTip="켜면 게임의 고급 복사로 읽어서, 검색 조건에 옵션마다 나올 수 있는 최소~최대 수치를 보여 줍니다. 복사가 잘 안 되면 끄세요." />
         <CheckBox x:Name="CheckUpdatesCheck" Margin="0,4,0,4"
-                  Content="켤 때 새 버전 확인"
+                  Content="프로그램을 켤 때 새 버전 확인"
                   ToolTip="켜면 프로그램을 켤 때 GitHub에 새 버전이 있는지 확인하고 알려 줍니다. 업데이트는 직접 '업데이트'를 눌러야 합니다." />
       </StackPanel>
 

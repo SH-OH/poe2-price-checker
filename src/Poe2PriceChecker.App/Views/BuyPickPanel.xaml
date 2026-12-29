@@ -19,7 +19,7 @@
         </DockPanel>
 
         <DockPanel x:Name="Footer" DockPanel.Dock="Bottom" Margin="16,4,16,12">
-          <TextBlock Text="받은 매물끼리만 견준 추천입니다. 내 빌드에 맞는지는 옵션을 직접 확인하세요." FontSize="11" Foreground="{StaticResource Faint}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <TextBlock Text="받은 매물끼리만 비교한 추천입니다. 내 빌드에 맞는지는 옵션을 직접 확인하세요." FontSize="11" Foreground="{StaticResource Faint}" TextWrapping="Wrap" VerticalAlignment="Center" />
         </DockPanel>
 
         <Grid>

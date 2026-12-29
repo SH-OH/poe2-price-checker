@@ -34,7 +34,7 @@ public static class PlanSearch
     {
         if (plan.ExchangeWant is { } want)
         {
-            return Known(SearchTargetKind.Exchange, want.Id) ?? new SearchTarget(SearchTargetKind.Exchange, want.Text, "화폐 거래소", want.Id);
+            return Known(SearchTargetKind.Exchange, want.Id) ?? new SearchTarget(SearchTargetKind.Exchange, want.Text, "묶음 판매", want.Id);
         }
 
         if (plan.Name is { Length: > 0 } name)
