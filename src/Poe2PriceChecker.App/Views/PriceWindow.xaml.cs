@@ -212,7 +212,7 @@ public partial class PriceWindow : Window
     /// <summary>"방금 본 아이템"에서 하나를 눌렀을 때.</summary>
     public event Action<RecentCheck>? RecentRequested;
 
-    /// <summary>"인게임 거래소에서 보기"를 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.</summary>
+    /// <summary>"거래소 검색 창에서 보기"를 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.</summary>
     public event Action<PriceCheckPlan>? OpenSearchRequested;
 
     /// <summary>"화폐 시세표" 버튼을 눌렀을 때.</summary>

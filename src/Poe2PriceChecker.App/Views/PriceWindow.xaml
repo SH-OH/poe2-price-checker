@@ -171,7 +171,7 @@
           </Style>
         </WrapPanel.Resources>
         <Button x:Name="SearchButton" Style="{StaticResource PrimaryButton}" Margin="0,0,6,6" Padding="10,5" Content="거래소에서 찾기 (Enter)" Click="OnSearchClick" IsDefault="True" />
-        <Button x:Name="OpenSearchButton" Content="인게임 거래소에서 보기" Click="OnOpenSearchClick" IsEnabled="False"
+        <Button x:Name="OpenSearchButton" Content="거래소 검색 창에서 보기" Click="OnOpenSearchClick" IsEnabled="False"
                 ToolTip="같은 아이템과 조건을 이 프로그램의 거래소 검색 창에서 엽니다. 매물마다 옵션 범위와 소켓을 보고, 조건을 바꾸거나 구매 추천을 받을 수 있습니다. 방금 찾은 결과가 있으면 거래소 검색 횟수를 쓰지 않습니다." />
         <Button x:Name="OpenTradeButton" Content="웹 거래소에서 보기" Click="OnOpenTradeClick" IsEnabled="False"
                 ToolTip="같은 검색을 브라우저의 거래소에서 엽니다. 매물을 사려면 여기서 판매자에게 연락하세요." />
