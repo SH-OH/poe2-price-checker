@@ -1101,8 +1101,6 @@ public partial class SearchWindow : Window
         }
     }
 
-    private void OnSkillDetailClick(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as SkillRow)?.Toggle();
-
     /// <summary>조건에 걸린 옵션을 매물에도 표시한다. 조건 칸에서 직접 빼거나 체크를 풀어도 맞춘다.</summary>
     private void MarkPickedMods()
     {
@@ -1235,31 +1233,11 @@ public partial class SearchWindow : Window
         }
     }
 
-    private void OnWhisperClick(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.Tag is not ListingRow { Whisper: { } whisper } row)
-        {
-            return;
-        }
-
-        try
-        {
-            Clipboard.SetText(whisper);
-            row.WhisperLabel = "복사했어요";
-        }
-        catch (ExternalException ex)
-        {
-            // 다른 프로그램이 클립보드를 잡고 있을 때가 있다.
-            Log.Write($"[거래소 검색] 귓속말 복사 실패: {ex.Message}");
-            row.WhisperLabel = "복사 실패, 다시 누르기";
-        }
-    }
-
     private void OnOpenSearchPageClick(object sender, RoutedEventArgs e) => Open(result?.SearchPage);
 
     private void OnBuyOnWebClick(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is ListingRow row)
+        if ((sender as FrameworkElement)?.DataContext is ListingRow row)
         {
             OpenListing(row.Listing);
         }
@@ -1361,7 +1339,9 @@ public partial class SearchWindow : Window
                 : "괄호 안은 이 옵션이 나올 수 있는 최소치와 최대치입니다. 퀄리티나 타락으로 넘기도 합니다.",
         }.Where(line => line is not null));
 
-        /// <summary>검색 조건에 걸려 있는지.</summary>
+        public ListedMod Mod => mod;
+
+        /// <summary>✓를 붙여 눈에 띄게 할지. 거래소 검색 창에서는 검색 조건에 걸린 옵션, 시세 창에서는 내 아이템에도 있는 옵션이다.</summary>
         public bool IsPicked
         {
             get => isPicked;

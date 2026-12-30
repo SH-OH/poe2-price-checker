@@ -2,6 +2,7 @@
         Icon="pack://application:,,,/Assets/app.ico"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:Poe2PriceChecker.App.Views"
         Title="POE2 시세"
         Width="420"
         SizeToContent="Height"
@@ -35,14 +36,14 @@
         </Setter.Value>
       </Setter>
     </Style>
-    <!-- 매물 한 줄. 추천 판매가와 같은 가격의 줄은 금색으로 강조한다. -->
+    <!-- 매물 한 줄. 추천 판매가와 같은 가격의 줄은 금색으로, 매물 정보를 고정한 줄은 보라색으로 강조한다. -->
     <Style TargetType="ListViewItem">
       <Setter Property="Foreground" Value="{StaticResource Text}" />
-      <Setter Property="ToolTip" Value="{Binding Tip}" />
-      <Setter Property="ToolTipService.InitialShowDelay" Value="150" />
-      <Setter Property="ToolTipService.ShowDuration" Value="60000" />
-      <Setter Property="ToolTipService.Placement" Value="Left" />
+      <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Focusable" Value="False" />
+      <EventSetter Event="MouseEnter" Handler="OnRowMouseEnter" />
+      <EventSetter Event="MouseLeave" Handler="OnRowMouseLeave" />
+      <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnRowClick" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ListViewItem">
@@ -58,6 +59,10 @@
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Row" Property="Background" Value="{StaticResource Line}" />
               </Trigger>
+              <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="#FF2E1065" />
+                <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource AccentHover}" />
+              </DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -105,7 +110,24 @@
     </Style>
   </Window.Resources>
 
-  <DockPanel>
+  <Grid>
+  <!-- 매물 정보. 줄에 마우스를 올리면 창 옆에 뜨고, 누르면 닫을 때까지 떠 있다. 안쪽은 거래소 검색 창의 아이템 칸과 같다. -->
+  <Popup x:Name="CardPopup" PlacementTarget="{Binding ElementName=Root}" Placement="Left" AllowsTransparency="True" Focusable="False">
+    <Border x:Name="CardFrame" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="8,6,8,8" Margin="6,0" MouseLeave="OnRowMouseLeave">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="4,0,0,5">
+          <Button x:Name="CardCloseButton" DockPanel.Dock="Right" Content="✕" Click="OnCardCloseClick" Style="{StaticResource IconButton}" ToolTip="닫기 (Esc)" AutomationProperties.Name="매물 정보 닫기" />
+          <TextBlock x:Name="CardHint" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </DockPanel>
+        <TextBlock x:Name="CardLegend" DockPanel.Dock="Bottom" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="4,6,0,0"><Run Text="✓" Foreground="{StaticResource Good}" /> 내 아이템에도 있는 옵션</TextBlock>
+        <ScrollViewer x:Name="CardScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <views:ListingCard x:Name="Card" BuyOnWebClick="OnBuyOnWebClick" />
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </Popup>
+
+  <DockPanel x:Name="Root">
     <!-- 머리: 아이템 이름. 끌어서 옮길 수 있다. -->
     <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,8" MouseLeftButtonDown="OnHeaderMouseDown">
       <DockPanel>
@@ -182,7 +204,7 @@
       <!-- 매물 목록 -->
       <StackPanel x:Name="ListingsPanel" Margin="0,10,0,0" Visibility="Collapsed">
         <DockPanel Margin="0,0,0,3">
-          <TextBlock x:Name="ListingsHelp" DockPanel.Dock="Right" FontSize="11.5" Foreground="{StaticResource Muted}" Text="마우스를 올리면 옵션이 보여요" VerticalAlignment="Bottom" />
+          <TextBlock x:Name="ListingsHelp" DockPanel.Dock="Right" FontSize="11.5" Foreground="{StaticResource Muted}" Text="마우스를 올리면 옵션이 보이고, 누르면 고정돼요" VerticalAlignment="Bottom" />
           <TextBlock x:Name="ListingsTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
         </DockPanel>
         <ListView x:Name="ResultList" Background="{StaticResource Panel}" Foreground="{StaticResource Text}" BorderThickness="0"
@@ -242,4 +264,5 @@
     </StackPanel>
     </ScrollViewer>
   </DockPanel>
+  </Grid>
 </Window>

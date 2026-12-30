@@ -876,32 +876,44 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         {
             foreach (var offer in entry.Listing?.Offers ?? [])
             {
-                if (offer.Exchange?.Currency is not { } currency || offer.Item is not { Amount: > 0 } item || offer.Exchange.Amount <= 0)
-                {
-                    continue;
-                }
-
                 // 한 묶음도 채우지 못하거나 필요한 개수보다 적은 매물은 뺀다.
-                if (item.Stock is { } stock && (stock < item.Amount || stock < query.Quantity))
+                if (offer.Item?.Stock is { } stock && (stock < offer.Item.Amount || stock < query.Quantity))
                 {
                     continue;
                 }
 
-                var listing = new MarketListing(MarketVenue.Bulk, offer.Exchange.Amount, currency, catalog.CurrencyName(currency), item.Amount)
+                if (ReadBulk(entry.Listing!, offer, query.Target.Text, catalog, query.Method == BuyMethod.IncludeOffline, ExaltedPerUnit) is { } listing)
                 {
-                    Name = query.Target.Text,
-                    Seller = entry.Listing!.Account?.LastCharacterName ?? entry.Listing.Account?.Name,
-                    IsAfk = entry.Listing.Account?.Online?.Status == "afk",
-                    IsOffline = query.Method == BuyMethod.IncludeOffline && entry.Listing.Account?.Online is null,
-                    Indexed = entry.Listing.Indexed,
-                    Stock = item.Stock,
-                    Whisper = BulkWhisper(entry.Listing.Whisper, offer),
-                };
-                all.Add(listing with { ExaltedValue = rates?.ExaltedPerUnit(currency) is { } rate ? listing.UnitPrice * rate : null });
+                    all.Add(listing);
+                }
             }
         }
 
         return all;
+    }
+
+    private double? ExaltedPerUnit(string currencyId) => rates?.ExaltedPerUnit(currencyId);
+
+    /// <summary>묶음 매물 하나를 읽는다. 값이나 개수가 비어 있으면 null.</summary>
+    /// <param name="name">파는 물건의 이름. 거래소는 번호만 준다.</param>
+    internal static MarketListing? ReadBulk(ExchangeListing listing, ExchangeOffer offer, string name, TradeCatalog catalog, bool includesOffline, Func<string, double?>? exaltedPerUnit)
+    {
+        if (offer.Exchange is not { Currency: { } currency, Amount: > 0 } price || offer.Item is not { Amount: > 0 } item)
+        {
+            return null;
+        }
+
+        var read = new MarketListing(MarketVenue.Bulk, price.Amount, currency, catalog.CurrencyName(currency), item.Amount)
+        {
+            Name = name,
+            Seller = listing.Account?.LastCharacterName ?? listing.Account?.Name,
+            IsAfk = listing.Account?.Online?.Status == "afk",
+            IsOffline = includesOffline && listing.Account?.Online is null,
+            Indexed = listing.Indexed,
+            Stock = item.Stock,
+            Whisper = BulkWhisper(listing.Whisper, offer),
+        };
+        return read with { ExaltedValue = exaltedPerUnit?.Invoke(currency) is { } rate ? read.UnitPrice * rate : null };
     }
 
     private static string? BulkWhisper(string? template, ExchangeOffer offer)
@@ -918,7 +930,13 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         static string Plain(double value) => value.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private MarketListing? ToListing(FetchResult fetched, TradeCatalog catalog, ItemSearchQuery query)
+    private MarketListing? ToListing(FetchResult fetched, TradeCatalog catalog, ItemSearchQuery query) =>
+        ReadListing(fetched, catalog, query.Target.Text, query.Method == BuyMethod.IncludeOffline, ExaltedPerUnit);
+
+    /// <summary>거래소가 준 매물 하나를 화면에 보일 내용으로 읽는다. 시세 창도 같은 것을 쓴다. 아이템이 없으면 null.</summary>
+    /// <param name="fallbackName">거래소가 이름을 주지 않았을 때 쓸 이름.</param>
+    /// <param name="includesOffline">접속하지 않은 판매자의 직접 거래 매물까지 찾았는지.</param>
+    internal static MarketListing? ReadListing(FetchResult fetched, TradeCatalog catalog, string fallbackName, bool includesOffline, Func<string, double?>? exaltedPerUnit)
     {
         if (fetched.Listing is not { } listing || fetched.Item.ValueKind != JsonValueKind.Object)
         {
@@ -933,11 +951,11 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         var name = Text(item, "name");
         var type = Text(item, "typeLine");
         // 즉시 구입 매물에만 골드 수수료가 있다. 접속하지 않은 판매자의 직접 거래 매물은 그것까지 찾아 달라고 했을 때만 나온다.
-        var offline = listing.GoldFee is null && listing.Account?.Online is null && (query.Method == BuyMethod.IncludeOffline || listing.Price is null);
+        var offline = listing.GoldFee is null && listing.Account?.Online is null && (includesOffline || listing.Price is null);
         var instant = !offline && (listing.GoldFee is not null || listing.Account?.Online is null);
         return new MarketListing(instant ? MarketVenue.Instant : MarketVenue.InPerson, price.Amount, price.Currency, catalog.CurrencyName(price.Currency))
         {
-            Name = string.IsNullOrEmpty(name) ? type ?? query.Target.Text : name,
+            Name = string.IsNullOrEmpty(name) ? type ?? fallbackName : name,
             TypeLine = string.IsNullOrEmpty(name) ? null : type,
             Rarity = Text(item, "rarity"),
             ItemLevel = item.TryGetProperty("ilvl", out var level) && level.TryGetInt32(out var number) && number > 0 ? number : null,
@@ -966,7 +984,7 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
             GoldFee = listing.GoldFee,
             Stock = item.TryGetProperty("stackSize", out var stack) && stack.TryGetInt32(out var count) ? count : null,
             Whisper = instant ? null : listing.Whisper,
-            ExaltedValue = rates?.ExaltedPerUnit(price.Currency) is { } rate ? price.Amount * rate : null,
+            ExaltedValue = exaltedPerUnit?.Invoke(price.Currency) is { } rate ? price.Amount * rate : null,
         };
     }
 

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Pricing;
+using Poe2PriceChecker.Core.Search;
 using Poe2PriceChecker.Core.Trade;
 
 namespace Poe2PriceChecker.Core.Tests;
@@ -67,19 +68,39 @@ public sealed class ListingDetailTests : IDisposable
     }
 
     [Fact]
-    public void ListedItemMarksOptionsAlsoOnMine()
+    public void OptionsAlsoOnMineAreMarked()
     {
-        using var json = JsonDocument.Parse("""
-            {"name":"불길한 고리","typeLine":"사파이어 반지","ilvl":81,"corrupted":true,
-             "explicitMods":["생명력 최대치 +99","[Resistances|화염] 저항 +12%","처치 시 마나 2% 회복"]}
-            """);
-        var item = PriceCheckService.ReadItem(json.RootElement, RareRing())!;
+        var onMine = PriceCheckService.OnMine(RareRing().Item);
 
-        Assert.Equal(("불길한 고리", "사파이어 반지", 81, true), (item.Name, item.TypeLine, item.ItemLevel!.Value, item.Corrupted));
-        Assert.Equal("화염 저항 +12%", item.Options[1].Text);
-        Assert.True(item.Options[0].OnMine);
-        Assert.False(item.Options[2].OnMine);
-        Assert.Null(PriceCheckService.ReadItem(default, RareRing()));
+        Assert.True(onMine(new ListedMod("explicit", "생명력 최대치 +99")));
+        Assert.True(onMine(new ListedMod("explicit", "화염 저항 +12%")));
+        Assert.False(onMine(new ListedMod("explicit", "처치 시 마나 2% 회복")));
+    }
+
+    /// <summary>시세 창의 매물도 거래소 검색 창과 똑같이 읽어, 소켓과 즉시 구입 정보까지 보여 줄 수 있어야 한다.</summary>
+    [Fact]
+    public async Task ListingCarriesWhatTheSearchWindowShows()
+    {
+        var handler = new FakeHandler()
+            .On(HttpMethod.Get, "data/stats", TestData.StatsJson(true))
+            .On(HttpMethod.Get, "data/items", TestData.ItemsJson(true))
+            .On(HttpMethod.Get, "data/static", TestData.StaticJson(true))
+            .On(HttpMethod.Post, "search/", """{"id":"Q","result":["r1"],"total":1}""")
+            .On(HttpMethod.Get, "fetch/", """
+                {"result":[{"id":"r1","listing":{"account":{"name":"seller#1"},"fee":1200,"price":{"amount":5,"currency":"exalted"}},
+                 "item":{"name":"불길한 고리","typeLine":"사파이어 반지","rarity":"Rare","ilvl":81,"corrupted":true,
+                         "explicitMods":["[Resistances|화염] 저항 +12%"]}}]}
+                """);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test-agent", handler);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot));
+
+        var detail = (await service.RunAsync(RareRing())).Listings.Single().Detail!;
+
+        Assert.Equal(("불길한 고리", "사파이어 반지", 81), (detail.Name, detail.TypeLine, detail.ItemLevel!.Value));
+        Assert.Equal(["타락"], detail.States);
+        Assert.Equal("화염 저항 +12%", detail.Mods.Single().Text);
+        Assert.Equal((MarketVenue.Instant, 1200.0), (detail.Venue, detail.GoldFee!.Value));
+        Assert.NotNull(ListingSearch.For(detail));
     }
 
     /// <summary>거래소는 묶음 매물을 값 순서대로 주지 않는다. 화폐가 섞여도 환율로 견줘 싼 순서로 놓는다.</summary>
@@ -104,6 +125,7 @@ public sealed class ListingDetailTests : IDisposable
 
         // b 150, c 200, a 300 엑잘티드. d는 재고 2개로 5개 묶음을 채우지 못하고, e는 환율을 모른다.
         Assert.Equal(["b", "c", "a", "e"], listings.Select(listing => listing.Seller));
+        Assert.Equal((MarketVenue.Bulk, 5.0, 200.0), (listings[1].Detail!.Venue, listings[1].Detail!.ItemAmount, listings[1].Detail!.ExaltedValue!.Value));
         Assert.Equal(["b"], PriceCheckService.ExchangeListings(response, TestData.Catalog(false), 1, Rate).Select(listing => listing.Seller));
     }
 
