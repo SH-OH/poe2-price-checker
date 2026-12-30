@@ -148,7 +148,7 @@
           <TextBlock x:Name="TradeLoginText" VerticalAlignment="Center" TextWrapping="Wrap" />
         </DockPanel>
         <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="11.5">
-          로그인 없이는 거절당하는, 옵션이 많은 검색만 내 계정으로 보냅니다. 비밀번호와 로그인 값은 이 프로그램이 읽지 않습니다.
+          로그인 없이는 거절당하는, 옵션이 많은 검색만 내 계정으로 보냅니다. 비밀번호는 이 프로그램이 읽지 않습니다. 로그인은 이 PC에 최대 30일 남고, 로그아웃하면 지워집니다.
           게임사가 허락한 기능은 아니므로 계정에 불이익이 없다고 장담할 수 없습니다.
         </TextBlock>
       </StackPanel>

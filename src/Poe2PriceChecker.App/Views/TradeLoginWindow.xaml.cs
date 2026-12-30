@@ -62,6 +62,6 @@ public partial class TradeLoginWindow : Window
         StatusText.Text = disconnected ? "거래소에 연결하지 못했습니다." : "카카오 거래소에 로그인해 주세요.";
         DetailText.Text = disconnected
             ? "인터넷 연결을 확인하고 창을 닫은 뒤 다시 눌러 주세요."
-            : "아래는 공식 로그인 화면입니다. 비밀번호와 로그인 값은 이 프로그램이 읽지 않습니다. 로그인을 마치면 이 창은 저절로 닫힙니다.";
+            : "아래는 공식 로그인 화면입니다. 비밀번호는 이 프로그램이 읽지 않습니다. 로그인은 이 PC에 최대 30일 남습니다. 로그인을 마치면 이 창은 저절로 닫힙니다.";
     }
 }

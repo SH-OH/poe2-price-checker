@@ -36,6 +36,17 @@ public sealed class TradeLoginTests
     }
 
     /// <summary>검색 조건에 따옴표나 줄바꿈이 있어도 스크립트가 깨지지 않는다.</summary>
+    [Theory]
+    [InlineData(true, 0, true)]
+    [InlineData(false, 3, true)]
+    [InlineData(false, 60, false)]
+    public void KeepsTheLoginForThirtyDays(bool isSession, int daysLeft, bool changes)
+    {
+        var now = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+        var expires = isSession ? DateTime.MinValue : now.AddDays(daysLeft);
+        Assert.Equal(changes ? now.AddDays(30) : null, TradeLoginPages.NewExpiry(isSession, expires, now));
+    }
+
     [Fact]
     public void KeepsTheBodyInsideTheScript()
     {

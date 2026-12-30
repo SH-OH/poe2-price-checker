@@ -12,7 +12,8 @@ namespace Poe2PriceChecker.App;
 
 /// <summary>
 /// 카카오 거래소에 로그인한 브라우저(WebView2)를 보이지 않게 띄워 두고, 로그인 없이는 거절당하는 검색만 그 안에서 보낸다.
-/// 로그인은 사용자가 공식 화면에서 직접 한다. 비밀번호와 로그인 값(쿠키)은 이 프로그램이 읽지 않고, 브라우저 폴더에만 남는다.
+/// 로그인은 사용자가 공식 화면에서 직접 한다. 비밀번호는 이 프로그램이 읽지 않는다.
+/// 로그인 값(쿠키)은 브라우저 폴더에만 남고, 껐다 켜도 로그인이 풀리지 않게 기한을 늘릴 때만 잠깐 다룬다. 값은 보거나 적지 않는다.
 /// </summary>
 internal sealed class TradeLogin(string userDataFolder, Action<string> notify) : ITradeMember, IDisposable
 {
@@ -90,7 +91,7 @@ internal sealed class TradeLogin(string userDataFolder, Action<string> notify) :
             return false;
         }
 
-        open.CoreWebView2.CookieManager.DeleteCookies("POESESSID", TradeLoginPages.TradeUrl);
+        open.CoreWebView2.CookieManager.DeleteCookies(TradeLoginPages.CookieName, TradeLoginPages.TradeUrl);
 
         // 스스로 로그아웃한 것이므로 "풀렸어요"라고 알리지 않게 한다.
         State = TradeLoginState.Unknown;
@@ -115,8 +116,49 @@ internal sealed class TradeLogin(string userDataFolder, Action<string> notify) :
                 notify("거래소 로그인이 풀렸어요. 설정에서 다시 로그인할 때까지 로그인 없이 찾을게요.");
             }
 
+            if (State == TradeLoginState.LoggedIn)
+            {
+                await KeepLoginAsync();
+            }
+
             return State == TradeLoginState.LoggedIn;
         }).Task.Unwrap();
+
+    /// <summary>프로그램을 껐다 켜거나 업데이트해도 로그인이 남도록 쿠키의 기한을 늘린다. 실패해도 이번 로그인은 그대로 쓴다.</summary>
+    private async Task KeepLoginAsync()
+    {
+        if (controller is not { } open)
+        {
+            return;
+        }
+
+        try
+        {
+            var manager = open.CoreWebView2.CookieManager;
+            var cookies = await manager.GetCookiesAsync(TradeLoginPages.TradeUrl).WaitAsync(TradeApiClient.RequestTimeout);
+
+            // 기다리는 동안 로그아웃했거나 껐으면 지운 로그인을 되살리지 않는다.
+            if (open != controller || State != TradeLoginState.LoggedIn)
+            {
+                return;
+            }
+
+            foreach (var cookie in cookies.Where(cookie => cookie.Name == TradeLoginPages.CookieName))
+            {
+                if (TradeLoginPages.NewExpiry(cookie.IsSession, cookie.Expires, DateTime.UtcNow) is { } until)
+                {
+                    var before = cookie.IsSession ? "끄면 지워짐" : $"{cookie.Expires:yyyy-MM-dd}까지";
+                    cookie.Expires = until;
+                    manager.AddOrUpdateCookie(cookie);
+                    Log.Write($"[거래소 로그인] 로그인 기한: {before} → {until:yyyy-MM-dd}까지");
+                }
+            }
+        }
+        catch (Exception ex) when (IsBrowserFailure(ex))
+        {
+            Log.Write($"[거래소 로그인] 로그인 기한을 늘리지 못함: {ex.Message}");
+        }
+    }
 
     public Task<HttpResponseMessage?> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
         dispatcher.InvokeAsync(async () =>
