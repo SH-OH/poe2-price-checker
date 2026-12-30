@@ -103,12 +103,16 @@ public sealed class TradeApiClient : IDisposable
     /// <summary>
     /// 새 요청 제한 장치. 거래소는 인터넷 주소마다 세므로, 설정을 바꿔 이 클라이언트를 다시 만들 때는 쓰던 것을 넘겨준다.
     /// </summary>
-    public static RateLimiter CreateLimiter() =>
+    /// <param name="file">보낸 시각을 남길 파일. 껐다 켜도 이어서 센다.</param>
+    public static RateLimiter CreateLimiter(string? file = null, DateTimeOffset? now = null, Action<string>? log = null) =>
         // 기준 데이터(data/*)는 프로그램을 켤 때 몇 번만 받으므로 처음부터 막지 않는다.
-        new(new Dictionary<string, IReadOnlyList<RateLimitRule>> { [DataKey] = [] });
+        new(new Dictionary<string, IReadOnlyList<RateLimitRule>> { [DataKey] = [] }, file, now, log);
 
     /// <summary>아이템 검색(exchange가 true면 화폐 거래소 검색)을 몇 번 더 할 수 있는지. 아직 모르면 null.</summary>
     public RequestAllowance? GetAllowance(bool exchange = false) => limiter.GetAllowance(exchange ? ExchangeKey : SearchKey, clock.GetUtcNow());
+
+    /// <summary>1시간이 넘는 긴 한도(6시간에 300번)에서 남은 검색 횟수. 아직 모르거나 그런 한도가 없으면 null.</summary>
+    public int? LongSearchesLeft => limiter.GetAllowance(SearchKey, clock.GetUtcNow(), RateLimitRule.LongPeriodSeconds)?.Left;
 
     /// <summary>
     /// 연결 과정을 기록하고, 주소마다 연결 시간을 제한하는 기본 핸들러.
@@ -316,7 +320,7 @@ public sealed class TradeApiClient : IDisposable
 
                 if (needed > max)
                 {
-                    throw new RateLimitedException(needed);
+                    throw new RateLimitedException(needed, limiter.GetAllowance(key, now)?.Rule);
                 }
 
                 needed += WaitMargin;

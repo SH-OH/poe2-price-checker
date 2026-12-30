@@ -185,14 +185,23 @@ public sealed class QueryTooComplexException(int? limit = null, bool member = fa
 }
 
 /// <summary>요청 제한에 걸렸을 때. 몇 초 뒤에 다시 하면 되는지 알려 준다.</summary>
-public sealed class RateLimitedException(TimeSpan retryAfter)
-    : TradeApiException($"거래소에서 찾을 수 있는 횟수를 다 썼습니다. {Describe(retryAfter)} 뒤에 다시 시도하세요.")
+/// <param name="rule">다 쓴 규칙. 몇 시간짜리 긴 규칙이면 까닭을 알 수 있게 함께 적는다.</param>
+public sealed class RateLimitedException(TimeSpan retryAfter, RateLimitRule? rule = null)
+    : TradeApiException($"거래소에서 찾을 수 있는 횟수{(rule is { IsLong: true } ? $"({rule.PeriodSeconds / 3600}시간에 {rule.MaxHits}번)" : string.Empty)}를 다 썼습니다. {Describe(retryAfter)} 뒤에 다시 시도하세요.")
 {
     public TimeSpan RetryAfter { get; } = retryAfter;
 
-    /// <summary>"45초", "4분"처럼 남은 시간을 읽기 쉽게 쓴다.</summary>
-    public static string Describe(TimeSpan time) =>
-        time < TimeSpan.FromMinutes(2) ? $"{Math.Max(1, Math.Ceiling(time.TotalSeconds)):0}초" : $"{Math.Ceiling(time.TotalMinutes):0}분";
+    /// <summary>"45초", "4분", "1시간 40분"처럼 남은 시간을 읽기 쉽게 쓴다.</summary>
+    public static string Describe(TimeSpan time)
+    {
+        if (time < TimeSpan.FromMinutes(2))
+        {
+            return $"{Math.Max(1, Math.Ceiling(time.TotalSeconds)):0}초";
+        }
+
+        var minutes = (int)Math.Ceiling(time.TotalMinutes);
+        return minutes < 60 ? $"{minutes}분" : minutes % 60 == 0 ? $"{minutes / 60}시간" : $"{minutes / 60}시간 {minutes % 60}분";
+    }
 }
 
 /// <summary>

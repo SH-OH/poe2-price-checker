@@ -445,7 +445,9 @@ public partial class PriceWindow : Window
     internal static string AllowanceLine(RequestAllowance allowance)
     {
         var next = RateLimitedException.Describe(allowance.NextFree);
-        return allowance.Left == 0 ? $"거래소 검색 횟수를 다 썼습니다 · {next} 뒤 다시 가능"
+        return Line() + (allowance.Rule.IsLong ? $" · {allowance.Rule.PeriodSeconds / 3600}시간 한도 {allowance.Rule.MaxHits}번" : string.Empty);
+
+        string Line() => allowance.Left == 0 ? $"거래소 검색 횟수를 다 썼습니다 · {next} 뒤 다시 가능"
             : allowance.NextFree > TimeSpan.Zero ? $"거래소 검색 {allowance.Left}번 더 가능 · {next} 뒤부터 다시 늘어남"
             : $"거래소 검색 {allowance.Left}번 더 가능";
     }

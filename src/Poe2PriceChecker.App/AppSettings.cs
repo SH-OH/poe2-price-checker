@@ -134,6 +134,9 @@ internal static class AppPaths
     /// <summary>거래소 검색에서 받은 매물을 남기는 곳.</summary>
     public static string SavedResultsDirectory(GameServer server) => Path.Combine(DataDirectory, "saved-searches", server.ToString().ToLowerInvariant());
 
+    /// <summary>거래소에 언제 요청했는지 남기는 곳. 거래소는 여섯 시간 동안 보낸 것을 센다.</summary>
+    public static string RequestCountFile(GameServer server) => Path.Combine(DataDirectory, $"requests-{server.ToString().ToLowerInvariant()}.json");
+
     public static string LogFile => Path.Combine(DataDirectory, "log.txt");
 }
 
