@@ -79,15 +79,7 @@ internal sealed class TradeLogin(string userDataFolder, Action<string> notify) :
 
         var window = new TradeLoginWindow(environment) { Owner = owner };
         window.ShowDialog();
-        var confirmed = await CheckAsync(CancellationToken.None);
-        if (!confirmed && window.ReachedTrade)
-        {
-            // 로그인해야만 볼 수 있는 화면까지 갔으니 로그인한 것이다. 틀렸으면 첫 검색이 거절당할 때 다시 확인한다.
-            Log.Write($"[거래소 로그인] 확인은 {State}이지만 거래소 화면까지 갔으므로 로그인한 것으로 봄");
-            State = TradeLoginState.LoggedIn;
-        }
-
-        return State == TradeLoginState.LoggedIn;
+        return await CheckAsync(CancellationToken.None);
     }
 
     /// <summary>이 PC에서 거래소 로그인을 지운다. 카카오 계정의 로그인은 그대로 둔다.</summary>
