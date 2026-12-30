@@ -162,7 +162,7 @@ public static partial class PriceCheckPlanner
     }
 
     /// <summary>
-    /// 카카오 매물 12개로 견줘 보니(2026-12-31) 등급에 출현 확률과 희귀도만 더하면 비싼 경로석이 여전히 싸게 나왔고,
+    /// 카카오 매물 11개로 견줘 보니(2026-12-31) 등급에 출현 확률과 희귀도만 더하면 비싼 경로석이 여전히 싸게 나왔고,
     /// 몬스터 희귀도까지 넣어야 올린 값에 가까워졌다. 로그인하지 않아도 셋까지는 거래소가 받는다.
     /// </summary>
     private static List<ValueFilter> WaystoneValues(ParsedItem item, ClientStrings strings) =>
