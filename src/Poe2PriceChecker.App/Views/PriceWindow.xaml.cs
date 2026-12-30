@@ -151,6 +151,9 @@ public partial class PriceWindow : Window
     /// <summary>App.xaml의 스크롤 막대 너비.</summary>
     private const double ScrollBarWidth = 10;
 
+    /// <summary>조건을 일부 빼고 찾았을 때 거래소 로그인을 권하는 말. 권할 것이 없으면 null을 준다.</summary>
+    public Func<string?>? LoginHint { get; init; }
+
     /// <summary>true인 동안에는 창이 앞에서 물러나도 닫지 않는다. 다음 아이템을 이 창에 이어서 보여 줄 때 쓴다.</summary>
     public bool KeepOpen { get; set; }
 
@@ -873,6 +876,7 @@ public partial class PriceWindow : Window
 
         if (plan is not null && LeftOutText(plan) is { } leftOut)
         {
+            leftOut = LoginHint?.Invoke() is { } hint ? $"{leftOut} {hint}" : leftOut;
             warning = warning is null ? leftOut : $"{leftOut}\n{warning}";
         }
 

@@ -51,6 +51,11 @@ public sealed class AppSettings
     /// </summary>
     public bool AdvancedCopy { get; set; } = true;
 
+    /// <summary>
+    /// 카카오 거래소에 로그인해서, 로그인 없이는 거절당하는 옵션이 많은 검색을 내 계정으로 보낼지. 계정과 엮이는 기능이라 기본은 꺼 둔다.
+    /// </summary>
+    public bool UseTradeLogin { get; set; }
+
     /// <summary>시세 창 위치. Inventory: 인벤토리(오른쪽 패널) 왼쪽의 정해진 자리. Cursor: 마우스 옆.</summary>
     public PopupPosition PopupPosition { get; set; } = PopupPosition.Inventory;
 

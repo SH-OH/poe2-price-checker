@@ -332,15 +332,18 @@ public sealed class PriceCheckService(
     /// </summary>
     private async Task<(JsonObject Search, SearchResponse Response)> SearchFittedAsync(PriceCheckPlan plan, RequestWait? wait, CancellationToken cancellationToken)
     {
-        for (var left = MostRetries; ; left--)
+        for (var left = MostRetries; ;)
         {
             var search = TradeQueryBuilder.BuildSearch(plan);
             try
             {
                 return (search, await api.SearchAsync(plan.League, search, cancellationToken, wait));
             }
-            catch (QueryTooComplexException) when (left > 0)
+            catch (QueryTooComplexException ex) when (ex.Member || left > 0)
             {
+                // 로그인한 검색은 거절당할 때마다 범위가 반으로 줄어 곧 끝나므로 세지 않는다.
+                left -= ex.Member ? 0 : 1;
+
                 // 알던 점수 안인데도 거절당했으면 거래소가 더 줄인 것이다.
                 var cost = QueryCost.Of(search);
                 if (api.QueryLimit is not { } known || cost <= known)
@@ -349,6 +352,11 @@ public sealed class PriceCheckService(
                 }
 
                 PlanFitter.Fit(plan, api.QueryLimit);
+                if (ex.Member && QueryCost.Of(TradeQueryBuilder.BuildSearch(plan)) >= cost)
+                {
+                    // 뺄 수 있는 것을 다 뺐는데도 줄지 않으면 다시 보내도 같다.
+                    throw;
+                }
             }
         }
     }

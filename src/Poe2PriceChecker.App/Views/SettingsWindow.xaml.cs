@@ -13,10 +13,12 @@ public partial class SettingsWindow : Window
     private readonly AppSettings settings;
 
     private readonly GameLauncher launcher;
+    private readonly TradeLogin tradeLogin;
 
-    internal SettingsWindow(AppSettings current, GameLauncher launcher)
+    internal SettingsWindow(AppSettings current, GameLauncher launcher, TradeLogin tradeLogin)
     {
         this.launcher = launcher;
+        this.tradeLogin = tradeLogin;
         InitializeComponent();
         SourceInitialized += (_, _) => Native.NativeMethods.UseDarkTitleBar(this);
         MaxHeight = SystemParameters.WorkArea.Height;
@@ -39,6 +41,8 @@ public partial class SettingsWindow : Window
         OnlyGameCheck.IsChecked = settings.OnlyWhenGameFocused;
         AdvancedCopyCheck.IsChecked = settings.AdvancedCopy;
         CheckUpdatesCheck.IsChecked = settings.CheckForUpdates;
+        TradeLoginCheck.IsChecked = settings.UseTradeLogin;
+        ShowTradeLogin();
         Select(PositionCombo, settings.PopupPosition.ToString());
 
         Loaded += async (_, _) =>
@@ -162,6 +166,8 @@ public partial class SettingsWindow : Window
     {
         if (IsLoaded)
         {
+            ShowTradeLogin();
+
             // 서버마다 리그 이름이 다를 수 있어 목록을 새로 받는다.
             LeagueCombo.Items.Clear();
             _ = LoadLeaguesAsync();
@@ -228,6 +234,7 @@ public partial class SettingsWindow : Window
         settings.OnlyWhenGameFocused = OnlyGameCheck.IsChecked == true;
         settings.AdvancedCopy = AdvancedCopyCheck.IsChecked == true;
         settings.CheckForUpdates = CheckUpdatesCheck.IsChecked == true;
+        settings.UseTradeLogin = TradeLoginCheck.IsChecked == true;
         settings.PopupPosition = Enum.TryParse<PopupPosition>((PositionCombo.SelectedItem as ComboBoxItem)?.Tag as string, out var position)
             ? position
             : PopupPosition.Inventory;
@@ -250,10 +257,66 @@ public partial class SettingsWindow : Window
         combo.SelectedIndex = 0;
     }
 
+    /// <summary>거래소 로그인 칸을 지금 상태에 맞춘다. 카카오 거래소에서만 쓰므로 해외를 고르면 숨긴다.</summary>
+    private void ShowTradeLogin(string? message = null)
+    {
+        TradeLoginPanel.Visibility = SelectedServer == GameServer.Kakao ? Visibility.Visible : Visibility.Collapsed;
+        TradeLoginText.Text = message ?? tradeLogin.State switch
+        {
+            TradeLoginState.LoggedIn => "로그인되어 있습니다.",
+            TradeLoginState.LoggedOut => "로그인되어 있지 않습니다.",
+            _ => "쓰려면 로그인을 눌러 주세요.",
+        };
+        LogOutButton.Visibility = tradeLogin.State == TradeLoginState.LoggedIn ? Visibility.Visible : Visibility.Collapsed;
+        LogInButton.Visibility = tradeLogin.State == TradeLoginState.LoggedIn ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void OnTradeLogInClick(object sender, RoutedEventArgs e)
+    {
+        await RunTradeLoginAsync("거래소를 여는 중...", async () =>
+        {
+            if (await tradeLogin.LogInAsync(this))
+            {
+                TradeLoginCheck.IsChecked = true;
+                return "로그인했습니다. '저장'을 누르면 쓰기 시작합니다.";
+            }
+
+            return tradeLogin.RuntimeMissing ? "이 PC에 로그인 화면을 띄우는 구성 요소(Microsoft Edge WebView2)가 없습니다."
+                : tradeLogin.State == TradeLoginState.Unknown ? "거래소에 연결하지 못했습니다. 잠시 뒤 다시 눌러 주세요."
+                : "로그인을 마치지 않았습니다.";
+        });
+    }
+
+    private async void OnTradeLogOutClick(object sender, RoutedEventArgs e)
+    {
+        await RunTradeLoginAsync("로그아웃하는 중...", async () =>
+            await tradeLogin.LogOutAsync() ? "거래소에서 로그아웃했습니다." : "로그아웃했는지 확인하지 못했습니다. 다시 눌러 주세요.");
+    }
+
+    private async Task RunTradeLoginAsync(string working, Func<Task<string>> run)
+    {
+        LogInButton.IsEnabled = LogOutButton.IsEnabled = false;
+        TradeLoginText.Text = working;
+        string message;
+        try
+        {
+            message = await run();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[거래소 로그인] 실패: {ex}");
+            message = "문제가 생겨 마치지 못했습니다. 다시 눌러 주세요.";
+        }
+
+        LogInButton.IsEnabled = LogOutButton.IsEnabled = true;
+        ShowTradeLogin(message);
+    }
+
     private void OnClearKakaoLoginClick(object sender, RoutedEventArgs e)
     {
         MessageText.Text = launcher.ClearKakaoLogin()
-            ? "카카오게임즈 로그인 정보를 지웠어요. 다음 게임 실행 때 다시 로그인합니다."
+            ? "카카오게임즈와 거래소의 로그인 정보를 지웠어요. 다음에 쓸 때 다시 로그인합니다."
             : "로그인 정보를 지우지 못했어요. 게임 실행 창을 닫고 잠시 뒤 다시 눌러 주세요.";
+        ShowTradeLogin();
     }
 }

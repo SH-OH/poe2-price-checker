@@ -64,6 +64,9 @@ public partial class SearchWindow : Window
     /// <summary>코드가 이름 칸을 채우는 동안에는 자동 완성을 띄우지 않는다.</summary>
     private bool settingText;
 
+    /// <summary>조건이 많아 거절당했을 때 거래소 로그인을 권하는 말. 권할 것이 없으면 null을 준다.</summary>
+    public Func<string?>? LoginHint { get; init; }
+
     public SearchWindow()
     {
         InitializeComponent();
@@ -862,7 +865,8 @@ public partial class SearchWindow : Window
         {
             if (!cancel.IsCancellationRequested)
             {
-                ShowMessage($"검색하지 못했습니다.\n{ex.Message}");
+                var hint = ex is QueryTooComplexException { Member: false } ? LoginHint?.Invoke() : null;
+                ShowMessage($"검색하지 못했습니다.\n{ex.Message}{(hint is null ? string.Empty : $"\n{hint}")}");
             }
         }
         catch (Exception ex)

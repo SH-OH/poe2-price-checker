@@ -139,6 +139,21 @@
       </ComboBox>
     </Grid>
 
+    <Border x:Name="TradeLoginPanel" Margin="0,10,0,0" Padding="12,8" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="4">
+      <StackPanel>
+        <CheckBox x:Name="TradeLoginCheck" Content="거래소에 로그인해서 옵션을 더 넣어 찾기" />
+        <DockPanel Margin="0,6,0,0">
+          <Button DockPanel.Dock="Right" x:Name="LogInButton" Content="로그인" Margin="8,0,0,0" Padding="14,3" Click="OnTradeLogInClick" />
+          <Button DockPanel.Dock="Right" x:Name="LogOutButton" Content="로그아웃" Margin="8,0,0,0" Padding="14,3" Click="OnTradeLogOutClick" />
+          <TextBlock x:Name="TradeLoginText" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </DockPanel>
+        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="11.5">
+          로그인 없이는 거절당하는, 옵션이 많은 검색만 내 계정으로 보냅니다. 비밀번호와 로그인 값은 이 프로그램이 읽지 않습니다.
+          게임사가 허락한 기능은 아니므로 계정에 불이익이 없다고 장담할 수 없습니다.
+        </TextBlock>
+      </StackPanel>
+    </Border>
+
     <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="11.5">
       사용법: 게임에서 아이템에 마우스를 올리고 시세 확인 단축키를 누르면 바로 거래소에서 찾아 인벤토리 왼쪽에 보여 줍니다.
       시세 창이 떠 있어도 다른 아이템에 단축키를 누르면 그 아이템으로 바뀝니다.
@@ -154,7 +169,7 @@
 
     <DockPanel Margin="0,12,0,0">
       <Button DockPanel.Dock="Right" Content="카카오 로그인 지우기" Margin="0" Click="OnClearKakaoLoginClick"
-              ToolTip="'게임 실행'에서 로그인한 카카오게임즈 로그인 상태를 이 PC에서 지웁니다. 다른 계정으로 바꿀 때 쓰세요." />
+              ToolTip="'게임 실행'과 거래소에서 로그인한 상태를 이 PC에서 모두 지웁니다. 다른 계정으로 바꿀 때 쓰세요." />
       <TextBlock Text="게임 실행 (트레이 메뉴)" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
     </DockPanel>
   </StackPanel>
