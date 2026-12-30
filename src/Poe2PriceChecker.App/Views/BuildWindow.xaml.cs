@@ -1308,6 +1308,10 @@ public partial class BuildWindow : Window
     {
         public string Slot { get; } = gear.Slot;
         public IReadOnlyList<string> Stats { get; } = gear.Stats;
+
+        /// <summary>부캐 키우기 탭에서 앞 구간과 볼 옵션이 달라진 부위에 붙인다.</summary>
+        public string ChangedText { get; init; } = string.Empty;
+
         public string Note { get; } = gear.Note ?? string.Empty;
         public IReadOnlyList<string> Tips { get; } = gear.Tips ?? [];
         public IReadOnlyList<BuildPrice> Prices { get; } = PricesOf(gear.Prices, gear.Item);

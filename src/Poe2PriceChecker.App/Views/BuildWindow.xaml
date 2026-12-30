@@ -566,7 +566,7 @@
       <Border Style="{StaticResource AltRow}">
         <DockPanel>
           <Button DockPanel.Dock="Right" Style="{StaticResource AltPriceButton}" />
-          <TextBlock Text="{Binding Slot}" Style="{StaticResource AltName}" ToolTip="{Binding Note}" />
+          <TextBlock Style="{StaticResource AltName}" ToolTip="{Binding Note}"><Run Text="{Binding Slot, Mode=OneTime}" /><Run Text="{Binding ChangedText, Mode=OneTime}" FontSize="12" Foreground="{StaticResource Good}" /></TextBlock>
           <ItemsControl ItemsSource="{Binding Stats}" ItemTemplate="{StaticResource AltChipTemplate}" ItemsPanel="{StaticResource WrapItems}" VerticalAlignment="Center" Focusable="False" />
         </DockPanel>
       </Border>
@@ -1019,8 +1019,6 @@
               <Border Style="{StaticResource Card}" Padding="0">
                 <StackPanel Margin="0,0,0,-1">
                   <ItemsControl x:Name="AltGearList" ItemTemplate="{StaticResource AltGearTemplate}" Focusable="False" />
-                  <Button x:Name="AltSameGearButton" Style="{StaticResource AltFoldButton}" Click="OnAltSameGearClick" />
-                  <ItemsControl x:Name="AltSameGearList" ItemTemplate="{StaticResource AltGearTemplate}" Focusable="False" />
                 </StackPanel>
               </Border>
             </Expander>
