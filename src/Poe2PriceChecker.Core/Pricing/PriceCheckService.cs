@@ -1,12 +1,14 @@
 using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
+using Poe2PriceChecker.Core.Search;
 using Poe2PriceChecker.Core.Trade;
 using Poe2PriceChecker.Core.Valuables;
 
 namespace Poe2PriceChecker.Core.Pricing;
 
 /// <summary>매물 하나.</summary>
+/// <param name="Detail">거래소 검색 창의 아이템 칸처럼 보여 줄 옵션, 소켓, 판매자.</param>
 public sealed record PriceListing(
     double Amount,
     string CurrencyId,
@@ -17,17 +19,11 @@ public sealed record PriceListing(
     DateTimeOffset? Indexed,
     double? ItemAmount = null,
     int? Stock = null,
-    ListedItem? Item = null)
+    MarketListing? Detail = null)
 {
     /// <summary>환전 매물에서 아이템 1개당 가격.</summary>
     public double UnitPrice => ItemAmount is > 0 ? Amount / ItemAmount.Value : Amount;
 }
-
-/// <summary>매물로 나온 아이템. 내 아이템과 견줄 수 있게 옵션을 함께 담는다.</summary>
-public sealed record ListedItem(string Name, string? TypeLine, int? ItemLevel, bool Corrupted, IReadOnlyList<ListedOption> Options);
-
-/// <summary>매물의 옵션 한 줄. OnMine은 수치와 상관없이 내 아이템에도 같은 옵션이 있는지다.</summary>
-public sealed record ListedOption(string Text, bool OnMine);
 
 public sealed class PriceCheckResult
 {
@@ -192,7 +188,7 @@ public sealed class PriceCheckService(
             }
 
             Keep(new EarlierSearch(clock.GetUtcNow(), Exchange: response));
-            listings = ExchangeListings(response, catalog, ListingsToShow, ninja is null ? null : ninja.ExaltedPerUnit);
+            listings = ExchangeListings(response, catalog, ListingsToShow, ninja is null ? null : ninja.ExaltedPerUnit, plan.Item.DisplayName);
             total = response.Total;
             tradePage = string.IsNullOrEmpty(response.Id) ? null : api.Server.ExchangePage(plan.League, response.Id);
         }
@@ -236,7 +232,7 @@ public sealed class PriceCheckService(
                     item.Listing.Account?.Online is not null,
                     item.Listing.Account?.Online?.Status == "afk",
                     item.Listing.Indexed,
-                    Item: ReadItem(item.Item, plan)))
+                    Detail: ItemSearchService.ReadListing(item, catalog, plan.Item.TypeLine, plan.Status == ListingStatus.Any, Rate)))
                 .ToList();
         }
 
@@ -303,6 +299,8 @@ public sealed class PriceCheckService(
         }
     }
 
+    private double? Rate(string currencyId) => ninja?.ExaltedPerUnit(currencyId);
+
     /// <summary>익숙한 화폐로 견줄 수 있게 바꾼다.</summary>
     private NinjaReference? Convert(double amount, string currencyId)
     {
@@ -321,33 +319,18 @@ public sealed class PriceCheckService(
             : null;
     }
 
-    /// <summary>매물의 옵션을 읽고, 내 아이템에도 있는 옵션을 표시한다.</summary>
-    internal static ListedItem? ReadItem(System.Text.Json.JsonElement item, PriceCheckPlan plan)
+    /// <summary>매물의 옵션이 수치와 상관없이 내 아이템에도 있는지 가리는 방법. 게임에서 복사한 아이템이 아니면 언제나 false다.</summary>
+    public static Func<ListedMod, bool> OnMine(ParsedItem mine)
     {
-        if (item.ValueKind != System.Text.Json.JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        string? Text(string property) =>
-            item.TryGetProperty(property, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
-
-        var mine = plan.Item.Mods.Select(mod => StatText.FromItemLine(mod.Text).Pattern).ToHashSet(StringComparer.Ordinal);
-        var name = Text("name");
-        var type = Text("typeLine");
-        return new ListedItem(
-            name ?? type ?? plan.Item.TypeLine,
-            name is null ? null : type,
-            item.TryGetProperty("ilvl", out var level) && level.TryGetInt32(out var number) && number > 0 ? number : null,
-            item.TryGetProperty("corrupted", out var corrupted) && corrupted.ValueKind == System.Text.Json.JsonValueKind.True,
-            [.. Search.ItemSearchService.ReadMods(item).Select(mod => new ListedOption(mod.Text, mine.Contains(StatText.FromItemLine(mod.Text).Pattern)))]);
+        var patterns = mine.Mods.Select(mod => StatText.FromItemLine(mod.Text).Pattern).ToHashSet(StringComparer.Ordinal);
+        return mod => patterns.Contains(StatText.FromItemLine(mod.Text).Pattern);
     }
 
     /// <summary>
     /// 화폐 교환 응답을 싼 순서의 매물 목록으로 바꾼다. 거래소는 묶음 매물을 값 순서대로 주지 않으므로 모두 읽어 정렬한다.
     /// 화폐가 섞여 있으면 환율로 바꿔 견주고, 환율을 모르는 화폐의 매물은 뒤에 둔다. 한 묶음도 채우지 못하는 매물은 뺀다.
     /// </summary>
-    public static List<PriceListing> ExchangeListings(ExchangeResponse response, TradeCatalog catalog, int max, Func<string, double?>? exaltedPerUnit = null)
+    public static List<PriceListing> ExchangeListings(ExchangeResponse response, TradeCatalog catalog, int max, Func<string, double?>? exaltedPerUnit = null, string? name = null)
     {
         var listings = new List<PriceListing>();
         foreach (var entry in response.GetResults())
@@ -368,7 +351,8 @@ public sealed class PriceCheckService(
                 listing.Account?.Online?.Status == "afk",
                 listing.Indexed,
                 offer.Item.Amount,
-                offer.Item.Stock));
+                offer.Item.Stock,
+                ItemSearchService.ReadBulk(listing, offer, name ?? string.Empty, catalog, includesOffline: false, exaltedPerUnit)));
         }
 
         // 환율을 모르면 거래소가 먼저 보여 준 화폐부터 모으고, 같은 화폐끼리는 싼 순서로 놓는다.

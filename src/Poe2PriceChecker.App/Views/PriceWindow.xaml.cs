@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
@@ -5,9 +6,11 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Poe2PriceChecker.App.Native;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
 using Poe2PriceChecker.Core.Pricing;
+using Poe2PriceChecker.Core.Search;
 using Poe2PriceChecker.Core.Trade;
 using Poe2PriceChecker.Core.Valuables;
 
@@ -21,7 +24,6 @@ public partial class PriceWindow : Window
 {
     private static readonly Brush ValueBrush = Brush("#FFE7B478");
     private static readonly Brush PlainBrush = Brush("#FFE7E5E4");
-    private static readonly Brush MutedBrush = Brush("#FFA8A29E");
 
     private readonly List<(StatFilter Filter, CheckBox Check, TextBox Min)> statControls = [];
     private readonly DispatcherTimer searchTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -45,13 +47,30 @@ public partial class PriceWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 var ownWindowActive = Application.Current.Windows.OfType<Window>().Any(other => other != this && other.IsActive);
-                if (!KeepOpen && IsVisible && !IsActive && !ownWindowActive)
+                if (KeepOpen || !IsVisible || IsActive)
                 {
+                    return;
+                }
+
+                if (ownWindowActive)
+                {
+                    // 매물 정보는 늘 맨 위에 떠서, 새로 연 창을 가린다.
+                    CloseCard();
+                }
+                else if (pinned is null || !GameWindow.IsForeground())
+                {
+                    // 매물 정보를 고정해 두었으면 게임을 눌러도 남긴다. Esc로 닫는다.
                     Close();
                 }
             }, System.Windows.Threading.DispatcherPriority.Background);
         };
-        Closed += (_, _) => searchTimer.Stop();
+        Closed += (_, _) =>
+        {
+            searchTimer.Stop();
+            CloseCard();
+        };
+        hoverTimer.Tick += (_, _) => OnHoverSettled();
+        LocationChanged += (_, _) => MoveCard();
         searchTimer.Tick += (_, _) => ShowProgress();
         SizeChanged += (_, _) => KeepInsideBottom();
         ResultList.SizeChanged += (_, _) => FitPriceColumn();
@@ -215,6 +234,9 @@ public partial class PriceWindow : Window
     /// <summary>"거래소 검색 창에서 보기"를 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.</summary>
     public event Action<PriceCheckPlan>? OpenSearchRequested;
 
+    /// <summary>매물 하나만 보여 주는 웹 거래소 페이지를 묻는다. 두 번째 값은 리그다.</summary>
+    public Func<MarketListing, string, Uri?>? ListingPage { get; init; }
+
     /// <summary>"화폐 시세표" 버튼을 눌렀을 때.</summary>
     public event Action? CurrencyTableRequested;
 
@@ -238,6 +260,7 @@ public partial class PriceWindow : Window
     public void ShowMessage(string title, string message)
     {
         searchTimer.Stop();
+        CloseCard();
         plan = null;
         ItemNameText.Text = title;
         ItemNameText.Foreground = ValueBrush;
@@ -300,6 +323,7 @@ public partial class PriceWindow : Window
     public void ShowPlan(PriceCheckPlan newPlan)
     {
         searchTimer.Stop();
+        CloseCard();
         plan = newPlan;
         tradePage = null;
         showingResult = false;
@@ -471,16 +495,237 @@ public partial class PriceWindow : Window
             ShowPrice(result, summary, $"{StatusLabel(result.Status)} 매물 {totalText}{cached}");
 
             ListingsTitle.Text = $"가장 싼 매물 {result.Listings.Count}개";
-            ListingsHelp.Visibility = result.Listings.Any(listing => listing.Item is { Options.Count: > 0 }) ? Visibility.Visible : Visibility.Collapsed;
+            ListingsHelp.Visibility = result.Listings.Any(listing => listing.Detail is not null) ? Visibility.Visible : Visibility.Collapsed;
             BuyColumn.Header = result.Status == ListingStatus.Securable ? string.Empty : "상태";
             var recommended = RecommendedRow(result);
-            ResultList.ItemsSource = result.Listings.Select((listing, index) => new ResultRow(listing, result.Mode, result.Status, index == recommended)).ToList();
+            var rows = result.Listings.Select((listing, index) => new ResultRow(listing, result.Mode, result.Status, index == recommended)).ToList();
+            KeepCard(rows);
+            ResultList.ItemsSource = rows;
             ListingsPanel.Visibility = Visibility.Visible;
         }
 
         LoosenButton.Visibility = plan?.CanLoosen(result.Total) == true ? Visibility.Visible : Visibility.Collapsed;
         ShowWarning(result);
         ShowReference(result.NeedsLogin || (plan is not null && SellsAtReference(result, plan)) ? null : result.Reference, result.ReferenceCurrencyName);
+    }
+
+    // ---- 매물 정보 ----
+
+    /// <summary>매물 정보를 띄우거나 닫기 전에 잠깐 기다린다. 줄을 스쳐 지나갈 때 깜빡이지 않게 한다.</summary>
+    private readonly DispatcherTimer hoverTimer = new();
+
+    private static readonly TimeSpan ShowDelay = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan HideDelay = TimeSpan.FromMilliseconds(80);
+
+    /// <summary>마우스가 올라가 있는 줄.</summary>
+    private ResultRow? hovered;
+
+    /// <summary>매물 정보를 고정한 줄. 고정하지 않았으면 null.</summary>
+    private ResultRow? pinned;
+
+    /// <summary>지금 매물 정보를 보여 주는 줄.</summary>
+    private ResultRow? shown;
+
+    /// <summary>매물 정보 칸의 너비. 창 왼쪽에 자리가 모자라면 MinCardWidth까지 줄인다.</summary>
+    private const double CardWidth = 540;
+    private const double MinCardWidth = 390;
+
+    private void OnRowMouseEnter(object sender, MouseEventArgs e)
+    {
+        hovered = (sender as FrameworkElement)?.DataContext as ResultRow;
+        if (pinned is not null)
+        {
+            return;
+        }
+
+        if (CardPopup.IsOpen && hovered?.Listing.Detail is not null)
+        {
+            hoverTimer.Stop();
+            ShowCard(hovered);
+        }
+        else
+        {
+            WaitForHover(ShowDelay);
+        }
+    }
+
+    private void OnRowMouseLeave(object sender, MouseEventArgs e)
+    {
+        hovered = null;
+        if (pinned is null)
+        {
+            WaitForHover(HideDelay);
+        }
+    }
+
+    private void WaitForHover(TimeSpan delay)
+    {
+        hoverTimer.Stop();
+        hoverTimer.Interval = delay;
+        hoverTimer.Start();
+    }
+
+    private void OnHoverSettled()
+    {
+        hoverTimer.Stop();
+        if (pinned is not null)
+        {
+            return;
+        }
+
+        if (hovered is { Listing.Detail: not null } row)
+        {
+            ShowCard(row);
+        }
+        else if (!CardFrame.IsMouseOver)
+        {
+            // 화면이 좁아 매물 정보가 마우스 자리까지 덮었으면 닫지 않는다. 닫으면 다시 뜨기를 되풀이한다.
+            CloseCard();
+        }
+    }
+
+    /// <summary>누른 줄의 매물 정보를 고정한다. 고정한 줄을 또 누르면 푼다.</summary>
+    private void OnRowClick(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ResultRow { Listing.Detail: not null } row)
+        {
+            return;
+        }
+
+        hoverTimer.Stop();
+        Pin(ReferenceEquals(row, pinned) ? null : row);
+        ShowCard(row);
+    }
+
+    private void Pin(ResultRow? row)
+    {
+        if (pinned is not null)
+        {
+            pinned.IsPinned = false;
+        }
+
+        pinned = row;
+        if (row is not null)
+        {
+            row.IsPinned = true;
+        }
+    }
+
+    private void ShowCard(ResultRow row)
+    {
+        if (row.Listing.Detail is not { } detail)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(row, shown))
+        {
+            shown = row;
+            var card = new SearchWindow.ListingRow(detail);
+            if (plan is { } current)
+            {
+                var onMine = PriceCheckService.OnMine(current.Item);
+                foreach (var mod in card.AllMods)
+                {
+                    mod.IsPicked = onMine(mod.Mod);
+                }
+            }
+
+            Card.DataContext = card;
+            CardLegend.Visibility = card.AllMods.Any(mod => mod.IsPicked) ? Visibility.Visible : Visibility.Collapsed;
+            CardScroll.ScrollToTop();
+        }
+
+        var isPinned = pinned is not null;
+        CardHint.Text = isPinned ? "고정됨 · 같은 줄을 다시 누르면 풀려요" : "줄을 누르면 이 정보가 고정돼요";
+        CardHint.Foreground = isPinned ? ReferenceText.Foreground : (Brush)FindResource("Muted");
+        // 자리를 비워 두어, 고정할 때 칸이 움직이지 않게 한다.
+        CardCloseButton.Visibility = isPinned ? Visibility.Visible : Visibility.Hidden;
+        CardFrame.BorderBrush = (Brush)FindResource(isPinned ? "AccentHover" : "Line");
+
+        FitCard();
+        if (ResultList.ItemContainerGenerator.ContainerFromItem(row) is FrameworkElement line)
+        {
+            CardPopup.VerticalOffset = line.TranslatePoint(default, Root).Y - 40;
+        }
+
+        CardPopup.IsOpen = true;
+    }
+
+    /// <summary>창 왼쪽에 남는 너비와 화면 높이에 맞춘다. 넘치는 내용은 스크롤한다.</summary>
+    private void FitCard()
+    {
+        if (PresentationSource.FromVisual(this)?.CompositionTarget is not { } target)
+        {
+            return;
+        }
+
+        var corner = PointToScreen(default);
+        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)corner.X, (int)corner.Y)).Bounds;
+        var gap = (corner.X - screen.Left) * target.TransformFromDevice.M11 - CardFrame.Margin.Left - CardFrame.Margin.Right;
+        CardFrame.Width = gap >= MinCardWidth ? Math.Min(CardWidth, gap) : CardWidth;
+        CardFrame.MaxHeight = screen.Height * target.TransformFromDevice.M22;
+    }
+
+    /// <summary>창을 옮기면 매물 정보도 따라 옮긴다. Popup은 값이 바뀌어야 자리를 다시 잡는다.</summary>
+    private void MoveCard()
+    {
+        if (CardPopup.IsOpen)
+        {
+            FitCard();
+            CardPopup.HorizontalOffset = CardPopup.HorizontalOffset == 0 ? 0.01 : 0;
+        }
+    }
+
+    /// <summary>추천 판매가까지 정한 결과로 목록을 바꿀 때, 보고 있던 매물이 그대로 있으면 매물 정보도 그대로 둔다.</summary>
+    private void KeepCard(IReadOnlyList<ResultRow> rows)
+    {
+        var same = shown is { } before ? rows.FirstOrDefault(row => ReferenceEquals(row.Listing, before.Listing)) : null;
+        if (same is null)
+        {
+            CloseCard();
+            return;
+        }
+
+        shown = same;
+        hovered = hovered is null ? null : same;
+        if (pinned is not null)
+        {
+            Pin(same);
+        }
+    }
+
+    private void CloseCard()
+    {
+        hoverTimer.Stop();
+        hovered = null;
+        shown = null;
+        Pin(null);
+        CardPopup.IsOpen = false;
+        Card.DataContext = null;
+    }
+
+    private void OnCardCloseClick(object sender, RoutedEventArgs e) => CloseCard();
+
+    private void OnBuyOnWebClick(object sender, RoutedEventArgs e)
+    {
+        if (shown?.Listing.Detail is { } listing && plan is { } current && ListingPage?.Invoke(listing, current.League) is { } page)
+        {
+            Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true });
+        }
+    }
+
+    /// <summary>Esc를 눌렀을 때. 매물 정보를 고정해 두었으면 그것부터 닫는다.</summary>
+    public void HandleEscape()
+    {
+        if (pinned is not null)
+        {
+            CloseCard();
+        }
+        else
+        {
+            Close();
+        }
     }
 
     /// <summary>쌓이는 아이템은 게임 안 화폐 거래소에서 파는 것이 보통이라, 그 평균가를 추천 판매가로 쓴다.</summary>
@@ -938,8 +1183,14 @@ public partial class PriceWindow : Window
     }
 
     /// <summary>결과 목록 한 줄.</summary>
-    public sealed class ResultRow(PriceListing listing, PriceCheckMode mode, string status, bool recommended = false)
+    public sealed class ResultRow(PriceListing listing, PriceCheckMode mode, string status, bool recommended = false) : INotifyPropertyChanged
     {
+        private bool isPinned;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public PriceListing Listing => listing;
+
         public string Price { get; } = PriceText(listing, mode);
 
         /// <summary>
@@ -957,39 +1208,18 @@ public partial class PriceWindow : Window
         /// <summary>추천 판매가와 같은 가격인지.</summary>
         public bool Recommended { get; } = recommended;
 
-        /// <summary>마우스를 올리면 보이는 매물의 옵션과 판매자. 처음 보일 때 만든다.</summary>
-        public object Tip => tip ??= BuildTip();
-
-        private object? tip;
-
-        private object BuildTip()
+        /// <summary>이 매물의 정보를 고정해 두었는지.</summary>
+        public bool IsPinned
         {
-            var seller = $"판매자: {listing.Seller ?? "-"}"
-                + (mode == PriceCheckMode.Exchange && listing.Stock is { } stock ? $" · 재고 {stock}개" : string.Empty);
-            if (listing.Item is not { Options.Count: > 0 } item)
+            get => isPinned;
+            set
             {
-                return seller;
+                if (isPinned != value)
+                {
+                    isPinned = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPinned)));
+                }
             }
-
-            var panel = new StackPanel { MaxWidth = 330, Margin = new Thickness(4, 3, 4, 3) };
-            void Add(string text, Brush brush, double size = 12.5, double top = 0) =>
-                panel.Children.Add(new TextBlock { Text = text, Foreground = brush, FontSize = size, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, top, 0, 0) });
-
-            Add($"{item.Name} · {Price}", ValueBrush, 13);
-            var facts = new[] { item.TypeLine, item.ItemLevel is { } level ? $"아이템 레벨 {level}" : null, item.Corrupted ? "타락" : null }.Where(fact => fact is not null);
-            Add(string.Join(" · ", facts), MutedBrush, 11.5);
-            foreach (var option in item.Options)
-            {
-                Add((option.OnMine ? "✓ " : "    ") + option.Text, option.OnMine ? PlainBrush : MutedBrush, top: 3);
-            }
-
-            if (item.Options.Any(option => option.OnMine))
-            {
-                Add("✓ 내 아이템에도 있는 옵션", MutedBrush, 11.5, top: 7);
-            }
-
-            Add(seller, MutedBrush, 11.5, top: 2);
-            return panel;
         }
     }
 }

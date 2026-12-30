@@ -907,6 +907,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             {
                 Allowance = plan => api?.GetAllowance(plan.Mode == PriceCheckMode.Exchange),
                 ValuablePriceText = ValuablePriceText,
+                ListingPage = (listing, league) => search?.ListingPage(listing, league),
             };
             window.OpenSearchRequested += plan => _ = OpenSearchAsync(plan);
             window.CurrencyTableRequested += () => _ = OpenCurrencyTableAsync();
@@ -1035,7 +1036,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
                 }
                 else
                 {
-                    window?.Close();
+                    window?.HandleEscape();
                 }
             });
         }
