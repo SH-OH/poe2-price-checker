@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Ninja;
 using Poe2PriceChecker.Core.Parsing;
@@ -113,19 +114,30 @@ public sealed class PriceCheckService(
 
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
         var strings = item.Language == GameLanguage.Korean ? ClientStrings.Korean : ClientStrings.English;
-        return PriceCheckPlanner.Create(item, catalog, strings, options, valuables?.Invoke());
+        return Fitted(PriceCheckPlanner.Create(item, catalog, strings, options, valuables?.Invoke()))!;
     }
 
     /// <summary>비싼 아이템 목록에서 고른 것의 검색 계획. 거래소 데이터에 그 이름이 없으면 null.</summary>
     public async Task<PriceCheckPlan?> PlanForAsync(ValuableItem item, PriceCheckOptions options, CancellationToken cancellationToken = default) =>
-        PriceCheckPlanner.CreateFor(item, await store.GetCatalogAsync(cancellationToken: cancellationToken), api.Server.Language, options);
+        Fitted(PriceCheckPlanner.CreateFor(item, await store.GetCatalogAsync(cancellationToken: cancellationToken), api.Server.Language, options));
 
     /// <summary>빌드 찾기에서 고른 것의 검색 계획. 거래소 데이터에 그 이름이 없으면 null.</summary>
     public async Task<PriceCheckPlan?> PlanForAsync(BuildPrice price, int? maxLevel, PriceCheckOptions options, CancellationToken cancellationToken = default)
     {
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
         var language = api.Server.Language;
-        return PriceCheckPlanner.CreateFor(price, maxLevel, catalog, language == GameLanguage.Korean ? ClientStrings.Korean : ClientStrings.English, language, options);
+        return Fitted(PriceCheckPlanner.CreateFor(price, maxLevel, catalog, language == GameLanguage.Korean ? ClientStrings.Korean : ClientStrings.English, language, options));
+    }
+
+    /// <summary>거래소가 받는 조건 수를 이미 알면 처음부터 거기에 맞춘다.</summary>
+    private PriceCheckPlan? Fitted(PriceCheckPlan? plan)
+    {
+        if (plan is not null)
+        {
+            PlanFitter.Fit(plan, api.QueryLimit);
+        }
+
+        return plan;
     }
 
     /// <summary>
@@ -150,6 +162,7 @@ public sealed class PriceCheckService(
     public async Task<PriceCheckResult> RunAsync(
         PriceCheckPlan plan, CancellationToken cancellationToken = default, bool useCache = true, RequestWait? wait = null, Action<PriceCheckResult>? onListings = null)
     {
+        PlanFitter.Fit(plan, api.QueryLimit);
         var key = CacheKey(plan);
         if (useCache && TryGetCached(key) is { } cached)
         {
@@ -194,24 +207,39 @@ public sealed class PriceCheckService(
         }
         else
         {
-            var search = TradeQueryBuilder.BuildSearch(plan);
-            var response = await api.SearchAsync(plan.League, search, cancellationToken, wait);
+            var (search, response) = await SearchFittedAsync(plan, wait, cancellationToken);
+            key = CacheKey(plan);
             Keep(new EarlierSearch(clock.GetUtcNow(), Items: response));
             total = response.Total;
             tradePage = api.Server.SearchPage(plan.League, search);
-            listings = await FetchListingsAsync(response, 0, wait);
+            var seen = 0;
+            var matched = new List<PriceListing>();
+            do
+            {
+                matched.AddRange(await FetchListingsAsync(response, seen, wait));
+                matched = KeepMatching(plan, matched);
+                seen += ListingsToShow;
+            }
+            while (plan.CheckedHere != LocalChecks.None && matched.Count < ListingsToShow && seen < Math.Min(response.Result.Count, MostToCheck));
+
+            if (plan.CheckedHere != LocalChecks.None && seen >= response.Total)
+            {
+                total = matched.Count;
+            }
+
+            listings = matched.Take(ListingsToShow).ToList();
             if (plan.Item.RawText.Length > 0 && !plan.SearchesWithOneMissing)
             {
                 // 싼 매물이 모두 방금 올라온 것이면 더 비싸도 팔린다는 뜻이다. 어디서부터 쌓이는지 다음 매물까지 본다.
                 var fresh = listings.Count(listing => clock.GetUtcNow() - listing.Indexed < SellPrice.Fresh);
-                List<PriceListing> more = [];
-                if (fresh >= ListingsToShow / 2 && response.Result.Count > ListingsToShow)
+                var more = matched.Skip(ListingsToShow).ToList();
+                if (fresh >= ListingsToShow / 2 && response.Result.Count > seen)
                 {
                     onListings?.Invoke(Build(sellPending: true));
                     try
                     {
                         // 매물은 이미 보여 주었으므로, 요청 제한에 닿았으면 오래 기다리지 않고 받은 매물만으로 정한다.
-                        more = await FetchListingsAsync(response, ListingsToShow, null);
+                        more.AddRange(KeepMatching(plan, await FetchListingsAsync(response, seen, null)));
                     }
                     catch (TradeApiException) when (!cancellationToken.IsCancellationRequested)
                     {
@@ -297,6 +325,52 @@ public sealed class PriceCheckService(
                 ConvertedCurrencyName = converted is null ? null : catalog.CurrencyName(converted.CurrencyId),
             };
         }
+    }
+
+    /// <summary>
+    /// 거래소에서 찾는다. 조건이 많다고 거절당하면 받을 만큼 줄여 바로 다시 찾는다. 줄인 내용은 plan에 남는다.
+    /// </summary>
+    private async Task<(JsonObject Search, SearchResponse Response)> SearchFittedAsync(PriceCheckPlan plan, RequestWait? wait, CancellationToken cancellationToken)
+    {
+        for (var left = MostRetries; ; left--)
+        {
+            var search = TradeQueryBuilder.BuildSearch(plan);
+            try
+            {
+                return (search, await api.SearchAsync(plan.League, search, cancellationToken, wait));
+            }
+            catch (QueryTooComplexException) when (left > 0)
+            {
+                // 알던 점수 안인데도 거절당했으면 거래소가 더 줄인 것이다.
+                var cost = QueryCost.Of(search);
+                if (api.QueryLimit is not { } known || cost <= known)
+                {
+                    api.LimitQueries(cost - 1);
+                }
+
+                PlanFitter.Fit(plan, api.QueryLimit);
+            }
+        }
+    }
+
+    /// <summary>조건이 많다고 거절당했을 때 다시 찾는 횟수.</summary>
+    private const int MostRetries = 3;
+
+    /// <summary>받은 매물에서 직접 가릴 때 열어 보는 매물 수. 매물 조회도 횟수 제한이 있어 모두 보지는 않는다.</summary>
+    private const int MostToCheck = 40;
+
+    /// <summary>거래소에 보내지 않은 조건에 맞는 매물만 남긴다.</summary>
+    private static List<PriceListing> KeepMatching(PriceCheckPlan plan, List<PriceListing> listings)
+    {
+        var kept = listings.Where(listing => listing.Detail is not { } detail
+            || ((!plan.CheckedHere.HasFlag(LocalChecks.Corrupted) || !detail.Corrupted)
+                && (!plan.CheckedHere.HasFlag(LocalChecks.Rarity) || detail.Rarity is null || (detail.Rarity == "Unique") == (plan.RarityOption == "unique"))));
+        if (plan.CheckedHere.HasFlag(LocalChecks.OnePerSeller))
+        {
+            kept = kept.DistinctBy(listing => listing.Detail?.Account ?? (object)listing);
+        }
+
+        return kept.ToList();
     }
 
     private double? Rate(string currencyId) => ninja?.ExaltedPerUnit(currencyId);

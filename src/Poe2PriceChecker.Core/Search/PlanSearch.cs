@@ -22,8 +22,8 @@ public static class PlanSearch
                 ListingStatus.Online => BuyMethod.InPerson,
                 _ => BuyMethod.IncludeOffline,
             },
-            Rarity = target.HasRarity ? plan.RarityOption : null,
-            Corrupted = plan.ExcludeCorrupted && target.CanBeCorrupted ? false : null,
+            Rarity = target.HasRarity && !plan.CheckedHere.HasFlag(LocalChecks.Rarity) ? plan.RarityOption : null,
+            Corrupted = plan.ExcludeCorrupted && !plan.CheckedHere.HasFlag(LocalChecks.Corrupted) && target.CanBeCorrupted ? false : null,
             MinLevel = target.IsGem ? plan.Item.GemLevel : plan.UseItemLevel ? plan.MinItemLevel : null,
             StatGroups = target.HasMods ? plan.StatGroups() : [],
             Filters = [.. FiltersOf(plan).Where(value => value.Filter.Applies(target.Category))],
@@ -73,7 +73,7 @@ public static class PlanSearch
             yield return new TradeFilterValue(Filter("lvl")) { Min = plan.MinWearLevel, Max = plan.MaxWearLevel };
         }
 
-        if (plan.OnePerSeller)
+        if (plan.OnePerSeller && !plan.CheckedHere.HasFlag(LocalChecks.OnePerSeller))
         {
             yield return new TradeFilterValue(Filter("collapse")) { Option = "true" };
         }

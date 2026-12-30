@@ -25,11 +25,11 @@ public static class TradeQueryBuilder
             query["type"] = plan.BaseType;
         }
 
-        var groups = plan.StatGroups().SelectMany(StatQuery.ToJson).ToArray<JsonNode?>();
+        var groups = plan.StatGroups().SelectMany(group => StatQuery.ToJson(group, plan.Category)).ToArray<JsonNode?>();
         query["stats"] = groups.Length > 0 ? new JsonArray(groups) : new JsonArray(new JsonObject { ["type"] = "and", ["filters"] = new JsonArray() });
 
         var typeFilters = new JsonObject();
-        if (plan.RarityOption is not null)
+        if (plan.RarityOption is not null && !plan.CheckedHere.HasFlag(LocalChecks.Rarity))
         {
             typeFilters["rarity"] = new JsonObject { ["option"] = plan.RarityOption };
         }
@@ -39,18 +39,18 @@ public static class TradeQueryBuilder
             typeFilters["category"] = new JsonObject { ["option"] = plan.Category };
         }
 
-        var miscFilters = new JsonObject();
         if (plan.UseItemLevel && plan.MinItemLevel is { } itemLevel)
         {
-            miscFilters["ilvl"] = new JsonObject { ["min"] = itemLevel };
+            typeFilters["ilvl"] = new JsonObject { ["min"] = itemLevel };
         }
 
+        var miscFilters = new JsonObject();
         if (plan.Item.Rarity == ItemRarity.Gem && plan.Item.GemLevel is { } gemLevel)
         {
             miscFilters["gem_level"] = new JsonObject { ["min"] = gemLevel };
         }
 
-        if (plan.ExcludeCorrupted)
+        if (plan.ExcludeCorrupted && !plan.CheckedHere.HasFlag(LocalChecks.Corrupted))
         {
             miscFilters["corrupted"] = new JsonObject { ["option"] = "false" };
         }
@@ -64,7 +64,7 @@ public static class TradeQueryBuilder
             };
         }
 
-        if (plan.OnePerSeller)
+        if (plan.OnePerSeller && !plan.CheckedHere.HasFlag(LocalChecks.OnePerSeller))
         {
             allFilters["trade_filters"] = new JsonObject
             {

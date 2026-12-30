@@ -86,8 +86,8 @@ public sealed class SameNameStatTests : IDisposable
             """;
         var plan = PriceCheckPlanner.Create(ItemParser.Parse(wand), Catalog, ClientStrings.Korean, new PriceCheckOptions("Standard"));
         var sent = TradeQueryBuilder.BuildSearch(plan)["query"]!["stats"]!.ToJsonString();
-        Assert.Contains(Wand, sent);
-        Assert.Equal(["and", "count"], JsonNode.Parse(sent)!.AsArray().Select(group => (string)group!["type"]!));
+        // 마법봉에는 마법봉용만 붙으므로 그것만 넣는다. 거래소가 받는 조건 수가 적어 "이 중 하나" 묶음을 아낀다.
+        Assert.Equal([Life, Wand], JsonNode.Parse(sent)!.AsArray().Single()!["filters"]!.AsArray().Select(filter => (string)filter!["id"]!));
         Assert.Equal(sent, PlanSearch.From(plan, Index).BuildSearch()["query"]!["stats"]!.ToJsonString());
     }
 

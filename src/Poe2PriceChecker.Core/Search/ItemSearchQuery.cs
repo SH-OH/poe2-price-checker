@@ -260,7 +260,7 @@ public sealed record ItemSearchQuery(SearchTarget Target)
             Add("type_filters", "category", new JsonObject { ["option"] = category });
         }
 
-        var groups = Target.HasMods ? StatGroups.Where(group => group.Stats.Count > 0).SelectMany(StatQuery.ToJson).ToArray<JsonNode?>() : [];
+        var groups = Target.HasMods ? StatGroups.Where(group => group.Stats.Count > 0).SelectMany(group => StatQuery.ToJson(group, category ?? Target.Category)).ToArray<JsonNode?>() : [];
         query["stats"] = groups.Length > 0 ? new JsonArray(groups) : new JsonArray(new JsonObject { ["type"] = "and", ["filters"] = new JsonArray() });
 
         if (Target.HasRarity && Rarity is not null)

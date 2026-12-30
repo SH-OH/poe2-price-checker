@@ -25,11 +25,24 @@ public sealed class StatFilter
     public bool Enabled { get; set; }
     public double? Min { get; set; }
 
+    /// <summary>사용자가 화면에서 직접 켰는지. 거래소가 조건을 다 받지 않을 때 먼저 남긴다.</summary>
+    public bool Picked { get; set; }
+
     /// <summary>숫자가 작을수록 좋은 옵션에만 쓴다. 화면에서는 바꾸지 않는다.</summary>
     public double? Max { get; init; }
 
     public string Text => Match.Line.Text;
     public ModKind Kind => Match.Line.Kind;
+}
+
+/// <summary>거래소에 보내지 않고 받은 매물에서 직접 가리는 조건. 거래소가 받는 조건 수를 아낄 때 쓴다.</summary>
+[Flags]
+public enum LocalChecks
+{
+    None = 0,
+    OnePerSeller = 1,
+    Corrupted = 2,
+    Rarity = 4,
 }
 
 /// <summary>검색 상태값. 거래소 status 옵션과 같다.</summary>
@@ -95,6 +108,18 @@ public sealed class PriceCheckPlan
     /// <summary>한 판매자의 매물을 하나로 칠지.</summary>
     public bool OnePerSeller { get; init; }
 
+    /// <summary>거래소 대신 이 프로그램이 가리는 조건. PlanFitter가 정한다.</summary>
+    public LocalChecks CheckedHere { get; internal set; }
+
+    /// <summary>거래소가 조건을 다 받지 않아 프로그램이 끈 옵션.</summary>
+    public List<StatFilter> LeftOut { get; } = [];
+
+    /// <summary>같은 까닭으로 끈, 옵션이 아닌 조건. 예: "아이템 레벨 82 이상".</summary>
+    public List<string> LeftOutConditions { get; } = [];
+
+    /// <summary>"옵션 하나는 빠져도 찾기"를 켜면 거래소가 받지 않는지.</summary>
+    public bool MissingBlocked { get; internal set; }
+
     /// <summary>놓치기 쉬운 비싼 아이템 목록에 있으면 그 조건.</summary>
     public ValuableMatch? Valuable { get; init; }
 
@@ -113,7 +138,7 @@ public sealed class PriceCheckPlan
 
     /// <summary>모두 맞춰 찾은 매물이 너무 적어, 옵션 하나를 빼고 다시 찾아 볼 만한지.</summary>
     public bool CanLoosen(int total) =>
-        total < FewListings && !AllowOneMissing && Mode == PriceCheckMode.Search && Item is { Rarity: ItemRarity.Rare, RawText.Length: > 0 }
+        total < FewListings && !AllowOneMissing && !MissingBlocked && Mode == PriceCheckMode.Search && Item is { Rarity: ItemRarity.Rare, RawText.Length: > 0 }
         && Stats.Count(stat => stat.Enabled && stat.Others.Count == 0) >= MinStatsForMissing;
 
     /// <summary>실제로 옵션 하나를 빼고 찾는지. 켠 옵션이 너무 적으면 모두 맞춘다.</summary>
@@ -128,7 +153,7 @@ public sealed class PriceCheckPlan
     {
         var groups = new List<StatGroup>();
         var enabled = Stats.Where(stat => stat.Enabled).ToList();
-        var single = enabled.Where(stat => stat.Others.Count == 0).Select(stat => new StatCondition(stat.Match.Stat, stat.Min, stat.Max)).ToList();
+        var single = Combine(enabled.Where(stat => stat.Others.Count == 0));
         if (single.Count > 0)
         {
             groups.Add(SearchesWithOneMissing
@@ -140,6 +165,28 @@ public sealed class PriceCheckPlan
         groups.AddRange(enabled.Where(stat => stat.Others.Count > 0)
             .Select(stat => new StatGroup(StatGroupKind.Count, [.. stat.Others.Prepend(stat.Match.Stat).Select(one => new StatCondition(one, stat.Min, stat.Max))], 1)));
         return groups;
+    }
+
+    /// <summary>
+    /// 같은 옵션이 두 줄이면(예: 물리 피해 65%와 20%) 최솟값을 더해 조건 하나로 만든다. 거래소는 한 아이템의 같은 옵션을 더한 값(85%)으로
+    /// 찾으므로 따로 넣으면 조건 수만 늘고, 큰 쪽의 최솟값만 뜻이 있다(2026-12-30 카카오 매물로 확인).
+    /// </summary>
+    private static List<StatCondition> Combine(IEnumerable<StatFilter> stats)
+    {
+        var result = new List<StatCondition>();
+        foreach (var same in stats.GroupBy(stat => stat.Match.Stat.Id))
+        {
+            if (same.Count() == 1 || same.Any(stat => stat.Max is not null))
+            {
+                result.AddRange(same.Select(stat => new StatCondition(stat.Match.Stat, stat.Min, stat.Max)));
+            }
+            else
+            {
+                result.Add(new StatCondition(same.First().Match.Stat, same.All(stat => stat.Min is null) ? null : same.Sum(stat => stat.Min ?? 0)));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>옵션 중 거래소 옵션과 맞추지 못한 줄. 화면에 참고로 보여 준다.</summary>

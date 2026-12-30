@@ -461,6 +461,7 @@ public partial class PriceWindow : Window
         SearchButton.Content = SearchLabel.Again;
         OpenSearchButton.IsEnabled = true;
         showingResult = true;
+        ShowUsedFilters();
         tradePage = result.TradePage;
         OpenTradeButton.IsEnabled = tradePage is not null;
 
@@ -774,7 +775,7 @@ public partial class PriceWindow : Window
         }
         else if (result.Sell is { } sell)
         {
-            SetVerdict("추천 판매가", $"{FormatNumber(sell.Amount)} {CurrencyLabel(sell.CurrencyId, result.SellCurrencyName)}", detail, null, big: true);
+            SetVerdict(SellLabel(plan), $"{FormatNumber(sell.Amount)} {CurrencyLabel(sell.CurrencyId, result.SellCurrencyName)}", detail, null, big: true);
             var (speed, reason) = SellReason(sell);
             ShowSpeed(sell.Speed, speed);
             ShowReason($"{reason}\n가장 싼 매물은 {cheapest}, 싼 매물 {summary.SampleSize}개의 중간 가격은 {typical}입니다.\n"
@@ -849,6 +850,7 @@ public partial class PriceWindow : Window
         SearchButton.IsEnabled = plan is not null;
         SearchButton.Content = SearchLabel.Again;
         OpenSearchButton.IsEnabled = plan is not null;
+        ShowUsedFilters();
         SetVerdict("검색하지 못했습니다", message, null, null, big: false);
     }
 
@@ -869,8 +871,50 @@ public partial class PriceWindow : Window
             warning = "고유 아이템은 이름으로만 찾았습니다. 옵션 수치가 좋거나 타락 옵션이 있으면 더 비쌀 수 있습니다.";
         }
 
+        if (plan is not null && LeftOutText(plan) is { } leftOut)
+        {
+            warning = warning is null ? leftOut : $"{leftOut}\n{warning}";
+        }
+
         VerdictWarning.Text = warning ?? string.Empty;
         VerdictWarning.Visibility = warning is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>거래소가 조건을 다 받지 않아 일부를 빼고 찾았으면, 추천 판매가에도 그렇게 적는다.</summary>
+    internal static string SellLabel(PriceCheckPlan? plan) =>
+        plan is { LeftOutConditions.Count: > 0 } ? "적어도 이 가격 (조건을 일부 빼고 찾음)"
+        : plan is { LeftOut.Count: > 0 } ? $"추천 판매가 (옵션 {plan.Stats.Count}개 중 {plan.Stats.Count(stat => stat.Enabled)}개로 찾음)"
+        : "추천 판매가";
+
+    /// <summary>거래소가 받는 조건 수가 모자라 무엇을 빼고 찾았는지. 뺀 것이 없으면 null.</summary>
+    internal static string? LeftOutText(PriceCheckPlan plan)
+    {
+        var names = plan.LeftOutConditions.Concat(plan.LeftOut.Select(stat => stat.Text)).ToList();
+        return names.Count == 0 ? null
+            : $"거래소가 한 번에 받는 조건 수를 줄여서 일부를 빼고 찾았습니다. 뺀 조건: {string.Join(", ", names)}."
+                + (plan.Item.RawText.Length > 0 ? " 뺀 것이 좋은 옵션이면 더 비싸게 올려 보세요." : string.Empty)
+                + " 다른 옵션으로 찾으려면 '검색 조건'에서 바꿔 체크하세요.";
+    }
+
+    /// <summary>찾는 동안 프로그램이 끈 조건을 체크 상자에 맞춘다. 그래야 실제로 찾은 조건이 보인다.</summary>
+    private void ShowUsedFilters()
+    {
+        if (plan is null)
+        {
+            return;
+        }
+
+        foreach (var (filter, check, _) in statControls)
+        {
+            check.IsChecked = filter.Enabled;
+        }
+
+        AllowOneMissingCheck.IsChecked = plan.AllowOneMissing;
+        AllowOneMissingCheck.IsEnabled = !plan.MissingBlocked;
+        UseItemLevelCheck.IsChecked = plan.UseItemLevel;
+        UseWearLevelCheck.IsChecked = plan.UseWearLevel;
+        UseSocketsCheck.IsChecked = plan.UseSockets;
+        UpdateFilterHeader();
     }
 
     private void SetVerdict(string label, string value, string? detail, string? hint, bool big)
@@ -920,6 +964,7 @@ public partial class PriceWindow : Window
             : "체크한 옵션이 붙은 매물만 찾습니다. 오른쪽 칸은 최솟값으로, 이 값 이상인 매물만 찾습니다(비우면 수치와 상관없이). 바꾼 뒤 '다시 검색'을 누르세요.";
 
         AllowOneMissingCheck.IsChecked = newPlan.AllowOneMissing;
+        AllowOneMissingCheck.IsEnabled = !newPlan.MissingBlocked;
         AllowOneMissingCheck.Visibility = newPlan.Stats.Count(stat => stat.Others.Count == 0) >= PriceCheckPlan.MinStatsForMissing
             && item.RawText.Length > 0 && item.Rarity == ItemRarity.Rare ? Visibility.Visible : Visibility.Collapsed;
         UseBaseTypeCheck.IsChecked = newPlan.UseBaseType;
@@ -1041,7 +1086,13 @@ public partial class PriceWindow : Window
         plan.ExcludeCorrupted = ExcludeCorruptedCheck.IsChecked == true;
         foreach (var (filter, check, min) in statControls)
         {
-            filter.Enabled = check.IsChecked == true;
+            var wanted = check.IsChecked == true;
+            if (wanted != filter.Enabled)
+            {
+                filter.Picked = wanted;
+            }
+
+            filter.Enabled = wanted;
             filter.Min = double.TryParse(min.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
         }
     }
