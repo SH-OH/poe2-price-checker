@@ -98,8 +98,14 @@ public static class ValuablePriceCollector
                     continue;
                 }
 
+                if (IsIncomplete(plan))
+                {
+                    log($"[비싼 아이템] 거래소가 조건을 다 받지 않아 건너뜀: {item.Id}");
+                    continue;
+                }
+
                 var result = await service.RunAsync(plan, cancellationToken, wait: new Trade.RequestWait());
-                if (result.Summary is { } summary && exaltedPerUnit(summary.TypicalCurrencyId) is { } rate)
+                if (!IsIncomplete(plan) && result.Summary is { } summary && exaltedPerUnit(summary.TypicalCurrencyId) is { } rate)
                 {
                     book.Record(item.Id, summary.TypicalAmount * rate, result.Total);
                     saved++;
@@ -129,5 +135,8 @@ public static class ValuablePriceCollector
 
         log($"[비싼 아이템] 시세 {saved}/{items.Count}개 저장");
         return saved;
+
+        // 조건을 빼고 찾은 값은 다른 아이템의 값이다. 저장하면 있던 시세까지 틀리게 된다.
+        static bool IsIncomplete(PriceCheckPlan plan) => plan.LeftOut.Count > 0 || plan.LeftOutConditions.Count > 0;
     }
 }

@@ -852,6 +852,11 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
                 }
             });
             token.ThrowIfCancellationRequested();
+            if (plan.LeftOut.Count > 0 || plan.LeftOutConditions.Count > 0)
+            {
+                Log.Write($"[검색] 거래소가 다 받지 않아 뺀 조건: {string.Join(", ", plan.LeftOutConditions.Concat(plan.LeftOut.Select(stat => stat.Match.Stat.Id)))}");
+            }
+
             Log.Write($"[검색] 완료 {watch.ElapsedMilliseconds}ms{(result.CachedAt is null ? "" : " (최근 결과 다시 씀)")}");
             popup.ShowResult(result);
             Remember(plan, result);

@@ -100,7 +100,7 @@ public sealed class ValuableTests : IDisposable
         var filters = Filters(plan);
         Assert.Equal("대검", TradeQueryBuilder.BuildSearch(plan)["query"]!["type"]!.GetValue<string>());
         Assert.Equal("normal", filters["type_filters"]!["filters"]!["rarity"]!["option"]!.GetValue<string>());
-        Assert.Equal(82, filters["misc_filters"]!["filters"]!["ilvl"]!["min"]!.GetValue<int>());
+        Assert.Equal(82, filters["type_filters"]!["filters"]!["ilvl"]!["min"]!.GetValue<int>());
         Assert.Equal("false", filters["misc_filters"]!["filters"]!["corrupted"]!["option"]!.GetValue<string>());
         Assert.Equal(3, filters["equipment_filters"]!["filters"]!["rune_sockets"]!["min"]!.GetValue<int>());
         Assert.Equal("true", filters["trade_filters"]!["filters"]!["collapse"]!["option"]!.GetValue<string>());

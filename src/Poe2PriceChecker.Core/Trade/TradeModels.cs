@@ -166,6 +166,16 @@ public class TradeApiException(string message, Exception? inner = null) : Except
 /// </summary>
 public sealed class LoginRequiredException() : TradeApiException("거래소가 로그인 없이는 이 매물을 보여 주지 않습니다.");
 
+/// <summary>
+/// 거래소가 조건이 너무 많다고 거절할 때. 2026-12-30에 거래소가 로그인하지 않은 검색이 쓸 수 있는 조건 수를 크게 줄였다.
+/// limit은 받는 점수(QueryCost)이고, 모르면 null이다.
+/// </summary>
+public sealed class QueryTooComplexException(int? limit = null) : TradeApiException(
+    "조건이 많아 거래소가 받지 않았습니다. "
+    + (limit is > 3
+        ? $"로그인하지 않은 검색은 아이템 종류를 고르면 옵션 {limit - 2}개까지, 희귀도까지 고르면 {limit - 3}개까지만 받습니다. 옵션이나 필터를 줄여 주세요."
+        : "옵션이나 필터를 줄여 주세요."));
+
 /// <summary>요청 제한에 걸렸을 때. 몇 초 뒤에 다시 하면 되는지 알려 준다.</summary>
 public sealed class RateLimitedException(TimeSpan retryAfter)
     : TradeApiException($"거래소에서 찾을 수 있는 횟수를 다 썼습니다. {Describe(retryAfter)} 뒤에 다시 시도하세요.")

@@ -110,10 +110,10 @@ public class PlannerAndQueryTests
     public void ItemLevelFilterIsOptional()
     {
         var plan = Plan(TestData.EnglishRareRing, korean: false);
-        Assert.Null(TradeQueryBuilder.BuildSearch(plan)["query"]!["filters"]!["misc_filters"]);
+        Assert.Null(TradeQueryBuilder.BuildSearch(plan)["query"]!["filters"]!["type_filters"]!["filters"]!["ilvl"]);
 
         plan.UseItemLevel = true;
-        var misc = TradeQueryBuilder.BuildSearch(plan)["query"]!["filters"]!["misc_filters"]!;
-        Assert.Equal(75, misc["filters"]!["ilvl"]!["min"]!.GetValue<int>());
+        var type = TradeQueryBuilder.BuildSearch(plan)["query"]!["filters"]!["type_filters"]!;
+        Assert.Equal(75, type["filters"]!["ilvl"]!["min"]!.GetValue<int>());
     }
 }

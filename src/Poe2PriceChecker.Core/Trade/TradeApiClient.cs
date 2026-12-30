@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Poe2PriceChecker.Core.Search;
 
 namespace Poe2PriceChecker.Core.Trade;
 
@@ -62,6 +63,20 @@ public sealed class TradeApiClient : IDisposable
     }
 
     public ServerInfo Server { get; }
+
+    /// <summary>거래소가 조건 수를 다시 늘릴 수 있으므로, 거절당한 뒤 이만큼 지나면 원래 조건으로 다시 물어본다.</summary>
+    private static readonly TimeSpan QueryLimitLife = TimeSpan.FromHours(1);
+
+    private (int Limit, DateTimeOffset At)? queryLimit;
+
+    /// <summary>거래소가 받는 검색 조건의 점수(QueryCost). 거절당한 적이 없으면 null.</summary>
+    public int? QueryLimit => queryLimit is { } known && clock.GetUtcNow() - known.At < QueryLimitLife ? known.Limit : null;
+
+    internal void LimitQueries(int limit)
+    {
+        log($"[거래소] 검색 조건을 {limit}점까지로 줄임");
+        queryLimit = (limit, clock.GetUtcNow());
+    }
 
     /// <summary>
     /// 새 요청 제한 장치. 거래소는 인터넷 주소마다 세므로, 설정을 바꿔 이 클라이언트를 다시 만들 때는 쓰던 것을 넘겨준다.
@@ -128,10 +143,31 @@ public sealed class TradeApiClient : IDisposable
 
     public async Task<SearchResponse> SearchAsync(string league, JsonObject body, CancellationToken cancellationToken = default, RequestWait? wait = null)
     {
-        using var response = await SendAsync(SearchKey, () => Post($"search/{Uri.EscapeDataString(league)}", body), wait, cancellationToken);
+        var cost = QueryCost.Of(body);
+        if (QueryLimit is { } limit && cost > limit)
+        {
+            // 거절당할 요청으로 검색 횟수를 쓰지 않는다.
+            log($"[거래소] 조건이 많아 보내지 않음 ({cost}점, 거래소가 받는 것은 {limit}점까지)");
+            throw new QueryTooComplexException(limit);
+        }
+
+        using var response = await SendSearchAsync();
         var result = await ReadAsync<SearchResponse>(response, cancellationToken);
         log($"[거래소] 검색 결과: 전체 {result.Total}개, 받은 id {result.Result.Count}개, 검색 id {result.Id}");
         return result;
+
+        async Task<HttpResponseMessage> SendSearchAsync()
+        {
+            try
+            {
+                return await SendAsync(SearchKey, () => Post($"search/{Uri.EscapeDataString(league)}", body), wait, cancellationToken);
+            }
+            catch (QueryTooComplexException) when (cost > QueryCost.GuestLimit)
+            {
+                LimitQueries(QueryCost.GuestLimit);
+                throw new QueryTooComplexException(QueryCost.GuestLimit);
+            }
+        }
     }
 
     public async Task<IReadOnlyList<FetchResult>> FetchAsync(string queryId, IReadOnlyList<string> ids, CancellationToken cancellationToken = default, RequestWait? wait = null, IReadOnlyList<string>? totals = null)
@@ -329,7 +365,7 @@ public sealed class TradeApiClient : IDisposable
                 $"거래소({Server.Host})가 요청을 막았습니다 (403). 브라우저에서 거래소 페이지를 한 번 열어 보안 확인을 통과한 뒤 다시 시도하세요."),
             HttpStatusCode.Unauthorized => new LoginRequiredException(),
             _ when message?.Contains("복잡", StringComparison.Ordinal) == true || message?.Contains("too complex", StringComparison.OrdinalIgnoreCase) == true =>
-                new TradeApiException("조건이 너무 많아 거래소가 받지 않았습니다. 필터나 옵션 조건을 줄여 주세요."),
+                new QueryTooComplexException(),
             _ => new TradeApiException(message is null
                 ? $"거래소 요청이 실패했습니다 ({(int)response.StatusCode})."
                 : $"거래소 오류: {message}"),
