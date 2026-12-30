@@ -26,6 +26,7 @@ public partial class PriceWindow : Window
     private static readonly Brush PlainBrush = Brush("#FFE7E5E4");
 
     private readonly List<(StatFilter Filter, CheckBox Check, TextBox Min)> statControls = [];
+    private readonly List<(ValueFilter Filter, CheckBox Check, TextBox Min)> valueControls = [];
     private readonly DispatcherTimer searchTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private PriceCheckPlan? plan;
     private Uri? tradePage;
@@ -865,13 +866,19 @@ public partial class PriceWindow : Window
             warning = $"매물이 {result.Total}개뿐이라 시세가 정확하지 않을 수 있습니다.";
         }
         else if (plan is { Mode: PriceCheckMode.Search } current && current.Item.Rarity is ItemRarity.Rare or ItemRarity.Magic
-                 && !current.Stats.Any(stat => stat.Enabled))
+                 && !current.Stats.Any(stat => stat.Enabled) && !current.Values.Exists(value => value.Enabled))
         {
             warning = "옵션 조건 없이 찾은 결과입니다. 이 아이템의 옵션 값어치는 반영되지 않았습니다.";
         }
         else if (plan is { Mode: PriceCheckMode.Search } unique && unique.Item.Rarity == ItemRarity.Unique && !unique.Stats.Any(stat => stat.Enabled))
         {
             warning = "고유 아이템은 이름으로만 찾았습니다. 옵션 수치가 좋거나 타락 옵션이 있으면 더 비쌀 수 있습니다.";
+        }
+
+        if (plan is { SwitchedToDps: true })
+        {
+            const string switched = "옵션으로 찾으니 내 것보다 약한 무기가 많이 나와서, 초당 물리 피해로 바꿔 찾았습니다.";
+            warning = warning is null ? switched : $"{switched}\n{warning}";
         }
 
         if (plan is not null && LeftOutText(plan) is { } leftOut)
@@ -909,6 +916,11 @@ public partial class PriceWindow : Window
         }
 
         foreach (var (filter, check, _) in statControls)
+        {
+            check.IsChecked = filter.Enabled;
+        }
+
+        foreach (var (filter, check, _) in valueControls)
         {
             check.IsChecked = filter.Enabled;
         }
@@ -953,6 +965,7 @@ public partial class PriceWindow : Window
     private void BuildFilters(PriceCheckPlan newPlan)
     {
         statControls.Clear();
+        valueControls.Clear();
         StatRows.Children.Clear();
         var item = newPlan.Item;
         var isSearch = newPlan.Mode == PriceCheckMode.Search;
@@ -990,20 +1003,21 @@ public partial class PriceWindow : Window
         UseWearLevelCheck.IsChecked = newPlan.UseWearLevel;
         UseWearLevelCheck.Content = $"착용 {newPlan.WearLevelText}";
 
+        // 경로석 출현 확률이나 초당 물리 피해처럼 옵션이 아닌 수치. 옵션보다 값에 중요해서 위에 둔다.
+        foreach (var filter in newPlan.Values)
+        {
+            var (check, min, label) = AddFilterRow(filter.Filter.Label, filter.Enabled, filter.Min);
+            if (filter.Note is { } note)
+            {
+                label.Inlines.Add(new System.Windows.Documents.Run($"  ({note})") { Foreground = (Brush)FindResource("Muted") });
+            }
+
+            valueControls.Add((filter, check, min));
+        }
+
         foreach (var filter in newPlan.Stats)
         {
-            var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
-            var min = new TextBox
-            {
-                Width = 56,
-                Text = filter.Min?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
-                ToolTip = "최솟값: 이 값 이상인 매물만 찾습니다. 비우면 수치와 상관없이 찾습니다.",
-                VerticalContentAlignment = VerticalAlignment.Center,
-                TextAlignment = TextAlignment.Center,
-            };
-            DockPanel.SetDock(min, Dock.Right);
-            var label = new TextBlock { TextWrapping = TextWrapping.Wrap };
-            label.Inlines.Add(new System.Windows.Documents.Run($"{KindLabel(filter.Kind)}{filter.Text}"));
+            var (check, min, label) = AddFilterRow($"{KindLabel(filter.Kind)}{filter.Text}", filter.Enabled, filter.Min);
             if (filter.Match.RangeText is { } range)
             {
                 // 이 옵션이 나올 수 있는 최소~최대 수치(고급 복사에서 읽음).
@@ -1015,17 +1029,6 @@ public partial class PriceWindow : Window
                 min.ToolTip = $"최솟값: 이 값 이상인 매물만 찾습니다. 비우면 수치와 상관없이 찾습니다. 나올 수 있는 범위: {range}";
             }
 
-            var check = new CheckBox
-            {
-                IsChecked = filter.Enabled,
-                Content = label,
-                Margin = new Thickness(0, 0, 6, 0),
-            };
-            check.Click += OnFilterChanged;
-            min.TextChanged += (_, _) => OnFilterChanged(min, new RoutedEventArgs());
-            row.Children.Add(min);
-            row.Children.Add(check);
-            StatRows.Children.Add(row);
             statControls.Add((filter, check, min));
         }
 
@@ -1043,13 +1046,43 @@ public partial class PriceWindow : Window
         }
     }
 
+    /// <summary>검색 조건 한 줄: 체크 상자와 최솟값 칸.</summary>
+    private (CheckBox Check, TextBox Min, TextBlock Label) AddFilterRow(string text, bool enabled, double? value)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
+        var min = new TextBox
+        {
+            Width = 56,
+            Text = value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+            ToolTip = "최솟값: 이 값 이상인 매물만 찾습니다. 비우면 수치와 상관없이 찾습니다.",
+            VerticalContentAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+        };
+        DockPanel.SetDock(min, Dock.Right);
+        var label = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        label.Inlines.Add(new System.Windows.Documents.Run(text));
+        var check = new CheckBox
+        {
+            IsChecked = enabled,
+            Content = label,
+            Margin = new Thickness(0, 0, 6, 0),
+        };
+        check.Click += OnFilterChanged;
+        min.TextChanged += (_, _) => OnFilterChanged(min, new RoutedEventArgs());
+        row.Children.Add(min);
+        row.Children.Add(check);
+        StatRows.Children.Add(row);
+        return (check, min, label);
+    }
+
     private void UpdateFilterHeader()
     {
-        var enabled = statControls.Count(control => control.Check.IsChecked == true);
-        FilterHeaderText.Text = statControls.Count == 0
+        var checks = valueControls.Select(control => control.Check).Concat(statControls.Select(control => control.Check)).ToList();
+        FilterHeaderText.Text = checks.Count == 0
             ? "검색 조건"
-            : $"검색 조건 (옵션 {statControls.Count}개 중 {enabled}개 사용)";
-        FilterSummaryText.Text = string.Join(", ", statControls.Where(control => control.Check.IsChecked == true).Select(control => control.Filter.Text));
+            : $"검색 조건 (옵션 {checks.Count}개 중 {checks.Count(check => check.IsChecked == true)}개 사용)";
+        FilterSummaryText.Text = string.Join(", ", valueControls.Where(control => control.Check.IsChecked == true).Select(control => control.Filter.Text)
+            .Concat(statControls.Where(control => control.Check.IsChecked == true).Select(control => control.Filter.Text)));
     }
 
     /// <summary>검색 조건을 바꾸면 바로 표시하고, 버튼을 "바뀐 조건으로 다시 검색"으로 바꾼다.</summary>
@@ -1088,6 +1121,24 @@ public partial class PriceWindow : Window
         plan.UseWearLevel = UseWearLevelCheck.IsChecked == true;
         plan.UseSockets = UseSocketsCheck.IsChecked == true;
         plan.ExcludeCorrupted = ExcludeCorruptedCheck.IsChecked == true;
+        if (filtersEdited)
+        {
+            // 사용자가 고른 조건 그대로 찾는다. 프로그램이 초당 물리 피해로 바꿔 다시 찾지 않는다.
+            plan.Edited = true;
+        }
+
+        foreach (var (filter, check, min) in valueControls)
+        {
+            var wanted = check.IsChecked == true;
+            if (wanted != filter.Enabled)
+            {
+                filter.Picked = wanted;
+            }
+
+            filter.Enabled = wanted;
+            filter.Min = double.TryParse(min.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+        }
+
         foreach (var (filter, check, min) in statControls)
         {
             var wanted = check.IsChecked == true;

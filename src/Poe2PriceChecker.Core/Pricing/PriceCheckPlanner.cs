@@ -1,5 +1,8 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Poe2PriceChecker.Core.Builds;
 using Poe2PriceChecker.Core.Parsing;
+using Poe2PriceChecker.Core.Search;
 using Poe2PriceChecker.Core.Trade;
 using Poe2PriceChecker.Core.Valuables;
 
@@ -9,7 +12,7 @@ namespace Poe2PriceChecker.Core.Pricing;
 public sealed record PriceCheckOptions(string League, string Status = ListingStatus.Securable, int StatMinPercent = 100);
 
 /// <summary>읽은 아이템으로 검색 계획을 세운다. 네트워크를 쓰지 않는다.</summary>
-public static class PriceCheckPlanner
+public static partial class PriceCheckPlanner
 {
     /// <summary>환전 검색에서 대가로 받을 화폐. 거래소 화폐 id다.</summary>
     public static readonly string[] DefaultHaveCurrencies = ["exalted", "divine", "chaos"];
@@ -72,6 +75,7 @@ public static class PriceCheckPlanner
                 Status = options.Status,
                 BaseType = item.TypeLine,
                 Stats = [],
+                Values = GemValues(item),
                 UnmatchedMods = [],
             };
         }
@@ -86,6 +90,19 @@ public static class PriceCheckPlanner
 
         var extraSockets = ItemClasses.ExtraSockets(category) is { } extra && item.Sockets >= extra ? item.Sockets : null;
         var target = valuable is { Unidentified: false } ? valuable.Item : null;
+        List<ValueFilter> values = [];
+        if (item.Rarity == ItemRarity.Rare)
+        {
+            values = category == Waystone ? WaystoneValues(item, strings) : WeaponValues(item, category, stats, strings, options);
+        }
+
+        var isWaystone = category == Waystone && values.Exists(value => value.Enabled);
+        if (isWaystone)
+        {
+            // 경로석의 옵션은 몬스터를 강하게 하는 것이라, 값은 그 대가로 오르는 출현 확률과 희귀도가 정한다.
+            stats.ForEach(stat => stat.Enabled = false);
+        }
+
         return new PriceCheckPlan
         {
             Item = item,
@@ -97,9 +114,12 @@ public static class PriceCheckPlanner
             // 희귀까지 섞으면 옵션 단계가 낮은 값싼 희귀가 먼저 나와서, 흰 장비와 마법 장비는 같은 희귀도끼리만 견준다.
             RarityOption = plain ? (item.Rarity == ItemRarity.Normal ? "normal" : "magic") : "nonunique",
             Stats = stats,
+            Values = values,
             UnmatchedMods = unmatched,
             // 옵션이 있는 장비는 같은 종류 전체에서 비교하는 편이 시세에 가깝다. 흰 장비에는 고정 옵션뿐이라 베이스로 찾는다.
-            UseBaseType = baseType is not null && (category is null || stats.Count == 0 || item.Rarity == ItemRarity.Normal || target?.Base is not null),
+            UseBaseType = baseType is not null && (category is null || stats.Count == 0 || item.Rarity == ItemRarity.Normal || target?.Base is not null
+                // 경로석은 베이스가 곧 등급이다.
+                || category == Waystone),
             // 흰 장비는 재료로 쓰므로 아이템 레벨과 홈의 수가 값을 정한다.
             MinItemLevel = target?.MinItemLevel ?? (item.ItemLevel is { } level && plain && item.Rarity == ItemRarity.Normal ? Math.Min(level, TopItemLevel(category)) : item.ItemLevel),
             UseItemLevel = item.ItemLevel is not null && plain && (item.Rarity == ItemRarity.Normal || target?.MinItemLevel is not null),
@@ -110,6 +130,64 @@ public static class PriceCheckPlanner
             Valuable = valuable,
         };
     }
+
+    private const string Waystone = "map.waystone";
+
+    /// <summary>때려서 피해를 주는 무기. 나머지 무기는 주문이나 소환수 옵션이 값을 정한다.</summary>
+    private static readonly HashSet<string> AttackWeapons = [.. ItemClasses.All.Select(entry => entry.TradeCategory)
+        .Where(category => category.StartsWith("weapon.", StringComparison.Ordinal) && category is not ("weapon.wand" or "weapon.staff" or "weapon.sceptre"))];
+
+    /// <summary>
+    /// 물리 무기의 초당 물리 피해. 거래소는 퀄리티를 20%까지 올렸을 때의 값으로 견주므로 똑같이 계산한다.
+    /// 처음에는 켜지 않는다. 옵션 대신 이것으로만 찾으면 값이 낮게 나오는 무기가 더 많아서, 옵션으로 찾은 무기가 훨씬 약할 때만 쓴다(PhysicalDps).
+    /// </summary>
+    private static List<ValueFilter> WeaponValues(ParsedItem item, string? category, List<StatFilter> stats, ClientStrings strings, PriceCheckOptions options)
+    {
+        if (category is null || !AttackWeapons.Contains(category) || item.Unidentified
+            || Average(item, strings.PhysicalDamage) is not (> 0 and var physical)
+            || !item.Properties.TryGetValue(strings.AttacksPerSecond, out var speedText) || Numbers(speedText) is not [> 0 and var speed, ..]
+            || physical < strings.OtherDamage.Sum(label => Average(item, label)))
+        {
+            return [];
+        }
+
+        if (!stats.Exists(PhysicalDps.Includes))
+        {
+            return [];
+        }
+
+        var quality = item.Quality ?? 0;
+        var dps = physical * speed * (100 + Math.Max(quality, 20)) / (100 + quality);
+        return [new ValueFilter { Filter = TradeFilters.Get(PhysicalDps.FilterId), Min = Math.Floor(dps * options.StatMinPercent / 100.0), Note = "물리 피해와 공격 속도 옵션을 합친 값, 퀄리티 20% 기준" }];
+    }
+
+    /// <summary>
+    /// 카카오 매물 12개로 견줘 보니(2026-12-31) 등급에 출현 확률과 희귀도만 더하면 비싼 경로석이 여전히 싸게 나왔고,
+    /// 몬스터 희귀도까지 넣어야 올린 값에 가까워졌다. 로그인하지 않아도 셋까지는 거래소가 받는다.
+    /// </summary>
+    private static List<ValueFilter> WaystoneValues(ParsedItem item, ClientStrings strings) =>
+    [
+        .. strings.WaystoneProperties
+            .Select(entry => (entry.FilterId, Value: item.Properties.TryGetValue(entry.Label, out var text) && Numbers(text) is [var value, ..] ? value : 0))
+            .Where(entry => entry.Value > 0)
+            .Select(entry => new ValueFilter { Filter = TradeFilters.Get(entry.FilterId), Enabled = entry.FilterId is "map_bonus" or "map_iir" or "map_rare_monsters", Min = entry.Value }),
+    ];
+
+    /// <summary>홈이 둘인 젬은 가장 흔한 젬이라 가릴 것이 없다.</summary>
+    private static List<ValueFilter> GemValues(ParsedItem item) =>
+        item.Sockets is > 2 and var sockets ? [new ValueFilter { Filter = TradeFilters.Get("gem_sockets"), Enabled = true, Min = sockets }] : [];
+
+    /// <summary>"26-35 (augmented), 4-64" 같은 피해 줄의 평균을 모두 더한 값. 줄이 없으면 0.</summary>
+    private static double Average(ParsedItem item, string label) =>
+        item.Properties.TryGetValue(label, out var text) ? DamageRange().Matches(text).Sum(range => (double.Parse(range.Groups[1].Value, CultureInfo.InvariantCulture) + double.Parse(range.Groups[2].Value, CultureInfo.InvariantCulture)) / 2) : 0;
+
+    private static double[] Numbers(string text) => [.. DecimalNumber().Matches(text).Select(number => double.Parse(number.Value, CultureInfo.InvariantCulture))];
+
+    [GeneratedRegex(@"(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)")]
+    private static partial Regex DamageRange();
+
+    [GeneratedRegex(@"\d+(?:\.\d+)?")]
+    private static partial Regex DecimalNumber();
 
     /// <summary>가장 높은 옵션 단계가 붙기 시작하는 아이템 레벨(1.0.1). 이보다 높아도 값은 거의 같다.</summary>
     private static int TopItemLevel(string? category) => category?.StartsWith("flask.", StringComparison.Ordinal) == true ? 83 : 82;

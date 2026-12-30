@@ -29,6 +29,9 @@ public sealed class FetchResult
     [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
     [JsonPropertyName("listing")] public Listing? Listing { get; set; }
     [JsonPropertyName("item")] public JsonElement Item { get; set; }
+
+    /// <summary>팔렸거나 내려간 매물인지. 거래소는 이런 매물도 며칠 동안은 가격과 아이템까지 그대로 알려 준다.</summary>
+    [JsonPropertyName("gone")] public bool Gone { get; set; }
 }
 
 public sealed class Listing

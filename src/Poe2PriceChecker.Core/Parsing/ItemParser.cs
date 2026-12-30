@@ -44,6 +44,7 @@ public static partial class ItemParser
         var corrupted = false;
         var unidentified = false;
         var mods = new List<ItemModLine>();
+        var properties = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var section in sections.Skip(1))
         {
@@ -81,6 +82,8 @@ public static partial class ItemParser
 
                 if (IsPropertyLine(line))
                 {
+                    var colon = line.IndexOf(':');
+                    properties.TryAdd(line[..colon].Trim(), line[(colon + 1)..].Trim());
                     if (line.StartsWith(strings.ItemLevelPrefix, StringComparison.Ordinal))
                     {
                         itemLevel = FirstInt(line);
@@ -96,6 +99,10 @@ public static partial class ItemParser
                     else if (StackSizeRegex().Match(line) is { Success: true } stack)
                     {
                         stackSize = ParseInt(stack.Groups[1].Value);
+                    }
+                    else if (header.Rarity == ItemRarity.Gem && GemSocketsRegex().Match(line) is { Success: true } gemHoles)
+                    {
+                        sockets = gemHoles.Groups[1].Value.Count(char.IsAsciiLetterUpper);
                     }
                     else if (SocketsRegex().Match(line) is { Success: true } holes)
                     {
@@ -122,6 +129,7 @@ public static partial class ItemParser
             GemLevel = gemLevel,
             StackSize = stackSize,
             Sockets = sockets,
+            Properties = properties,
             Corrupted = corrupted,
             Unidentified = unidentified,
             Mods = mods,
@@ -271,6 +279,10 @@ public static partial class ItemParser
     /// <summary>홈 줄. 언어마다 앞 글자는 다르지만 값은 "S S S"처럼 홈마다 S 하나다.</summary>
     [GeneratedRegex(@"^[^:]+:\s*(S(?:[\s-]+S)*)\s*$")]
     private static partial Regex SocketsRegex();
+
+    /// <summary>스킬 젬의 홈 줄. 홈마다 글자 하나인데, 어떤 글자인지는 게임 판마다 다를 수 있어 가리지 않는다.</summary>
+    [GeneratedRegex(@"^[^:]+:\s*([A-Z](?:[\s-]+[A-Z])*)\s*$")]
+    private static partial Regex GemSocketsRegex();
 
     [GeneratedRegex(@"\(-?\d+(?:\.\d+)?--?\d+(?:\.\d+)?\)")]
     private static partial Regex RollRangeRegex();

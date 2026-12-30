@@ -98,6 +98,16 @@ public static class TradeQueryBuilder
             allFilters["req_filters"] = new JsonObject { ["filters"] = new JsonObject { ["lvl"] = level } };
         }
 
+        foreach (var value in plan.Values.Where(value => value.Enabled))
+        {
+            if (allFilters[value.Filter.Group] is not JsonObject group)
+            {
+                allFilters[value.Filter.Group] = group = new JsonObject { ["filters"] = new JsonObject() };
+            }
+
+            group["filters"]![value.Filter.Id] = new TradeFilterValue(value.Filter) { Min = value.Min }.ToJson();
+        }
+
         if (allFilters.Count > 0)
         {
             query["filters"] = allFilters;

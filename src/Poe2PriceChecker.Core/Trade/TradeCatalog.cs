@@ -52,9 +52,11 @@ public sealed class TradeCatalog
         [ModKind.Implicit] = "implicit",
         [ModKind.Enchant] = "enchant",
         [ModKind.Rune] = "rune",
-        [ModKind.Crafted] = "crafted",
-        [ModKind.Fractured] = "fractured",
-        [ModKind.Desecrated] = "desecrated",
+        // 거래소의 "일반" 옵션은 붙은 방법이 달라도 함께 찾는다. "훼손"으로 찾으면 훼손으로 붙은 매물만 나와서,
+        // 똑같은 옵션이 붙은 매물 대부분이 빠지고 값이 높게 나온다(2026-12-31 카카오에서 확인).
+        [ModKind.Crafted] = "explicit",
+        [ModKind.Fractured] = "explicit",
+        [ModKind.Desecrated] = "explicit",
     };
 
     /// <summary>
@@ -144,8 +146,9 @@ public sealed class TradeCatalog
         var inCategory = candidates.Where(candidate => candidate.Stat.Category == wanted).ToList();
         if (inCategory.Count == 0)
         {
-            // 분류가 다른 옵션만 있으면 고정/추가 옵션이 아닌 일반 옵션 쪽을 고른다.
-            inCategory = candidates.Where(candidate => candidate.Stat.Category == "explicit").ToList();
+            // 분류가 다른 옵션만 있으면 고정/추가 옵션이 아닌 일반 옵션 쪽을 고른다. 일반 옵션에 없으면 붙은 방법 그대로 찾는다.
+            var other = wanted == "explicit" ? line.Kind.ToString().ToLowerInvariant() : "explicit";
+            inCategory = candidates.Where(candidate => candidate.Stat.Category == other).ToList();
         }
 
         if (Choose(inCategory, itemClass) is not { } chosen)

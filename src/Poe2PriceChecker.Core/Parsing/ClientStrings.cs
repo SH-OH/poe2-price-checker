@@ -26,6 +26,15 @@ public sealed class ClientStrings
     /// <summary>"감소/reduced" 옵션을 "증가/increased" 옵션의 음수 값으로 바꿔 찾기 위한 쌍.</summary>
     public required IReadOnlyList<(string Negative, string Positive)> NegationPairs { get; init; }
 
+    public required string PhysicalDamage { get; init; }
+
+    /// <summary>무기의 물리가 아닌 피해 줄. 한 줄에 여러 속성이 쉼표로 이어질 수 있다.</summary>
+    public required IReadOnlyList<string> OtherDamage { get; init; }
+    public required string AttacksPerSecond { get; init; }
+
+    /// <summary>경로석의 속성 줄과, 그 수치로 찾는 거래소 필터.</summary>
+    public required IReadOnlyList<(string Label, string FilterId)> WaystoneProperties { get; init; }
+
     /// <summary>고급 복사(Ctrl+Alt+C)의 { ... } 머리줄에 나오는 옵션 종류 문구.</summary>
     public required IReadOnlyList<(string Marker, ModKind Kind)> AdvancedHeaderKinds { get; init; }
 
@@ -55,6 +64,18 @@ public sealed class ClientStrings
             ["Divination Card"] = ItemRarity.DivinationCard,
         },
         NegationPairs = [(" reduced ", " increased "), (" less ", " more ")],
+        PhysicalDamage = "Physical Damage",
+        OtherDamage = ["Elemental Damage", "Fire Damage", "Cold Damage", "Lightning Damage", "Chaos Damage"],
+        AttacksPerSecond = "Attacks per Second",
+        WaystoneProperties =
+        [
+            ("Waystone Drop Chance", "map_bonus"),
+            ("Item Rarity", "map_iir"),
+            ("Monster Rarity", "map_rare_monsters"),
+            ("Pack Size", "map_packsize"),
+            ("Monster Pack Size", "map_packsize"),
+            ("Monster Effectiveness", "map_magic_monsters"),
+        ],
         AdvancedHeaderKinds =
         [
             ("Implicit Modifier", ModKind.Implicit),
@@ -88,7 +109,18 @@ public sealed class ClientStrings
             ["젬"] = ItemRarity.Gem,
             ["점술 카드"] = ItemRarity.DivinationCard,
         },
-        NegationPairs = [("감소", "증가")],
+        NegationPairs = [("감소", "증가"), ("감폭", "증폭")],
+        PhysicalDamage = "물리 피해",
+        OtherDamage = ["원소 피해", "화염 피해", "냉기 피해", "번개 피해", "카오스 피해"],
+        AttacksPerSecond = "초당 공격 횟수",
+        WaystoneProperties =
+        [
+            ("경로석 출현 확률", "map_bonus"),
+            ("아이템 희귀도", "map_iir"),
+            ("몬스터 희귀도", "map_rare_monsters"),
+            ("무리 규모", "map_packsize"),
+            ("몬스터 효율", "map_magic_monsters"),
+        ],
         AdvancedHeaderKinds =
         [
             ("고정 속성", ModKind.Implicit),
