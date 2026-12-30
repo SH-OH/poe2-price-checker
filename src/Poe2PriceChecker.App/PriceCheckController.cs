@@ -76,7 +76,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         var userAgent = App.UserAgent(settings.Contact);
         if (!limiters.TryGetValue(settings.Server, out var limiter))
         {
-            limiters[settings.Server] = limiter = TradeApiClient.CreateLimiter();
+            limiters[settings.Server] = limiter = TradeApiClient.CreateLimiter(AppPaths.RequestCountFile(settings.Server), log: Log.Write);
         }
 
         api = new TradeApiClient(server, userAgent, limiter: limiter, log: Log.Write, member: settings is { UseTradeLogin: true, Server: GameServer.Kakao } ? tradeLogin : null);
@@ -754,13 +754,15 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             // 한꺼번에 여러 번 찾는 일이라 내 계정으로는 보내지 않는다. 로그인 없이 안 되는 것은 건너뛴다.
             using var guest = new TradeApiClient(ServerInfo.For(settings.Server), App.UserAgent(settings.Contact), limiter: limiters[settings.Server], log: Log.Write);
             var guestService = new PriceCheckService(guest, dataSource, table);
-            var saved = await ValuablePriceCollector.CollectAsync(
-                guestService, items, settings.ToOptions(), book, table.ExaltedPerUnit, progress, Log.Write, cancellationToken: mine.Token);
-            valueMessage = $"다 받았습니다. {items.Count}개 가운데 {saved}개의 시세를 저장했어요.";
+            var result = await ValuablePriceCollector.CollectAsync(
+                guestService, items, settings.ToOptions(), book, table.ExaltedPerUnit, progress, Log.Write, searchesLeft: () => guest.LongSearchesLeft, cancellationToken: mine.Token);
+            valueMessage = result.Stopped
+                ? $"아이템 검색에 쓸 횟수를 남기려고 멈췄습니다. {result.Saved}개의 시세를 저장했어요. 거래소는 6시간 동안 찾은 횟수를 셉니다. 나중에 다시 눌러 주세요."
+                : $"다 받았습니다. {items.Count}개 가운데 {result.Saved}개의 시세를 저장했어요.";
         }
         catch (RateLimitedException ex)
         {
-            valueMessage = $"거래소에서 찾을 수 있는 횟수를 다 써서 멈췄습니다. 받은 것까지는 저장됐어요. {Math.Ceiling(ex.RetryAfter.TotalMinutes):0}분 뒤에 다시 눌러 주세요.";
+            valueMessage = $"거래소에서 찾을 수 있는 횟수를 다 써서 멈췄습니다. 받은 것까지는 저장됐어요. {RateLimitedException.Describe(ex.RetryAfter)} 뒤에 다시 눌러 주세요.";
         }
         catch (OperationCanceledException)
         {

@@ -103,6 +103,119 @@ public class RateLimiterTests
         Assert.Equal(TimeSpan.FromSeconds(7), limiter.TryReserve("search", Start.AddSeconds(11)));
     }
 
+    // 2026-12-30 카카오 거래소. 26일에는 6시간에 600번이었다.
+    private static readonly RateLimitRule[] KakaoRules = [new(5, 10), new(15, 60), new(30, 300), new(300, 21600)];
+
+    /// <summary>
+    /// 2026-12-30에 받은 신고. 업데이트로 다시 켜진 뒤 네 시간 남짓 쓰자 100분을 기다리라고 나왔다.
+    /// 켜기 전의 검색을 모두 켤 때 한 것으로 치고, 거래소가 이미 풀렸다고 알려 줘도 지우지 않았기 때문이다.
+    /// </summary>
+    [Fact]
+    public void SearchesTheServerNoLongerCountsDoNotBlock()
+    {
+        var server = new KakaoServer();
+        // 켜기 전 여섯 시간 동안 2분에 한 번씩 찾았다.
+        for (var minute = -360; minute < 0; minute += 2)
+        {
+            server.Hit(Start.AddMinutes(minute));
+        }
+
+        var limiter = new RateLimiter();
+        for (var minute = 0; minute <= 720; minute += 2)
+        {
+            var now = Start.AddMinutes(minute);
+            Assert.Equal(TimeSpan.Zero, limiter.TryReserve("search", now));
+            limiter.Complete("search", now, now);
+            limiter.Update("search", server.Hit(now), now);
+            Assert.InRange(limiter.GetAllowance("search", now, RateLimitRule.LongPeriodSeconds)!.Left, 117, 120);
+        }
+    }
+
+    /// <summary>6시간 한도를 다 썼는데 언제 보낸 것인지 모르면, 한도 안에서 10분마다 한 번 보내 실제 횟수를 확인한다.</summary>
+    [Fact]
+    public void ChecksAgainWhenItOnlyGuessesWhenTheLimitFrees()
+    {
+        var limiter = new RateLimiter();
+        limiter.Update("search", new RateLimitSnapshot(KakaoRules, [1, 1, 1, 298], 0), Start);
+        Assert.Equal(TimeSpan.FromMinutes(10), limiter.TryReserve("search", Start));
+
+        // 그사이에 많이 풀렸으면 바로 이어서 쓴다.
+        var later = Start.AddMinutes(10);
+        Assert.Equal(TimeSpan.Zero, limiter.TryReserve("search", later));
+        limiter.Complete("search", later, later);
+        limiter.Update("search", new RateLimitSnapshot(KakaoRules, [1, 1, 1, 250], 0), later);
+        Assert.Equal(48, limiter.GetAllowance("search", later, RateLimitRule.LongPeriodSeconds)!.Left);
+
+        // 한도까지 다 찼으면 1시간 막히므로 확인하러 보내지 않는다.
+        limiter.Update("search", new RateLimitSnapshot(KakaoRules, [1, 1, 1, 300], 0), later);
+        Assert.True(limiter.TryReserve("search", later.AddMinutes(30)) > TimeSpan.FromHours(1));
+
+        // 거래소가 정말 막았으면 그 시간을 지킨다.
+        var blocked = new RateLimiter();
+        blocked.Update("search", new RateLimitSnapshot(KakaoRules, [1, 1, 1, 298], 3600), Start);
+        Assert.Equal(TimeSpan.FromMinutes(60), blocked.TryReserve("search", Start));
+    }
+
+    /// <summary>껐다 켜도 언제 보냈는지 알아서, 가장 오래된 것이 풀리는 때를 맞게 센다.</summary>
+    [Fact]
+    public void RemembersWhenSearchesWereSentAfterRestart()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "limits-" + Guid.NewGuid().ToString("N"), "requests.json");
+        try
+        {
+            var server = new KakaoServer();
+            var limiter = new RateLimiter(file: file, now: Start);
+            for (var minute = 0; minute < 298; minute++)
+            {
+                var now = Start.AddMinutes(minute);
+                Assert.Equal(TimeSpan.Zero, limiter.TryReserve("search", now));
+                limiter.Complete("search", now, now);
+                limiter.Update("search", server.Hit(now), now);
+            }
+
+            var restart = Start.AddMinutes(298);
+            var again = new RateLimiter(file: file, now: restart);
+            Assert.Equal(TimeSpan.FromMinutes(62), again.TryReserve("search", restart));
+            Assert.Equal(new RateLimitRule(300, 21600), again.GetAllowance("search", restart)!.Rule);
+            Assert.Equal(TimeSpan.Zero, again.TryReserve("search", Start.AddMinutes(360)));
+
+            // 막힌 것도 이어지고, 다 풀린 뒤에 켜면 아무것도 남지 않는다.
+            limiter.Block("search", TimeSpan.FromHours(2), restart);
+            Assert.Equal(TimeSpan.FromMinutes(119), new RateLimiter(file: file, now: restart.AddMinutes(1)).TryReserve("search", restart.AddMinutes(1)));
+            var nextDay = Start.AddDays(1);
+            Assert.Equal(300 - 2, new RateLimiter(file: file, now: nextDay).GetAllowance("search", nextDay, RateLimitRule.LongPeriodSeconds)!.Left);
+
+            File.WriteAllText(file, "{ 깨진 파일");
+            Assert.Null(new RateLimiter(file: file, now: restart).GetAllowance("search", restart));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void LongLimitIsNamedInTheMessage()
+    {
+        var error = new RateLimitedException(TimeSpan.FromMinutes(100), KakaoRules[3]);
+        Assert.Equal("거래소에서 찾을 수 있는 횟수(6시간에 300번)를 다 썼습니다. 1시간 40분 뒤에 다시 시도하세요.", error.Message);
+        Assert.Contains("횟수를 다 썼습니다. 4분 뒤", new RateLimitedException(TimeSpan.FromMinutes(4), KakaoRules[2]).Message);
+    }
+
+    /// <summary>요청이 닿은 때를 모두 기억하고 창마다 세는 거래소.</summary>
+    private sealed class KakaoServer
+    {
+        private readonly List<DateTimeOffset> hits = [];
+
+        public RateLimitSnapshot Hit(DateTimeOffset now)
+        {
+            hits.Add(now);
+            var counts = KakaoRules.Select(rule => hits.Count(hit => hit > now.AddSeconds(-rule.PeriodSeconds))).ToList();
+            Assert.All(KakaoRules.Zip(counts), pair => Assert.True(pair.Second <= pair.First.MaxHits));
+            return new RateLimitSnapshot(KakaoRules, counts, 0);
+        }
+    }
+
     [Fact]
     public void KeysAreIndependent()
     {
