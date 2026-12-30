@@ -28,7 +28,6 @@ public partial class BuildWindow
     private WindowPlace? widePlace;
     private double? altReturn;
     private bool showSameSkills;
-    private bool showSameGear;
     private TakenPassives currentTaken = new();
     private PassiveMapWindow? mapWindow;
 
@@ -105,12 +104,9 @@ public partial class BuildWindow
         AltAscendancyList.ItemsSource = ascendancy;
         AltPassiveEmpty.Visibility = VisibleIf(passives.Count == 0 && ascendancy.Count == 0);
 
-        AltGearList.ItemsSource = brief.ChangedGear.Select(gear => new GearRow(gear, null)).ToList();
-        AltGearNote.Text = brief.IsFirst ? "처음에 볼 장비예요" : brief.ChangedGear.Count == 0 ? "볼 옵션이 달라진 부위가 없어요" : "볼 옵션이 달라진 부위만 펼쳐요";
-        AltSameGearList.ItemsSource = brief.SameGear.Select(gear => new GearRow(gear, null)).ToList();
-        AltSameGearList.Visibility = VisibleIf(showSameGear);
-        AltSameGearButton.Content = $"{Arrow(showSameGear)} 볼 옵션이 그대로인 부위 {brief.SameGear.Count}개: {string.Join(", ", brief.SameGear.Select(gear => gear.Slot))}";
-        AltSameGearButton.Visibility = VisibleIf(brief.SameGear.Count > 0);
+        // 장비는 앞 구간과 같아도 접지 않는다. 물건을 주울 때마다 볼 옵션을 확인해야 하기 때문이다.
+        AltGearList.ItemsSource = stage.Gear.Select(gear => new GearRow(gear, null) { ChangedText = !brief.IsFirst && brief.ChangedGear.Contains(gear) ? " 바뀜" : string.Empty }).ToList();
+        AltGearNote.Text = brief.IsFirst ? "처음에 볼 장비예요" : brief.ChangedGear.Count == 0 ? "앞 구간과 볼 옵션이 같아요" : "초록색은 옵션이 바뀐 부위";
 
         ShowAhead(brief);
         AltJumpList.ItemsSource = new List<AltJump>
@@ -339,12 +335,6 @@ public partial class BuildWindow
     private void OnAltSameSkillClick(object sender, RoutedEventArgs e)
     {
         showSameSkills = !showSameSkills;
-        RefreshAlt();
-    }
-
-    private void OnAltSameGearClick(object sender, RoutedEventArgs e)
-    {
-        showSameGear = !showSameGear;
         RefreshAlt();
     }
 

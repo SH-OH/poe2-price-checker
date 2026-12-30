@@ -36,7 +36,6 @@ public sealed partial class StageBrief
             .ToList() ?? [];
 
         ChangedGear = Stage.Gear.Where(gear => before?.Gear.FirstOrDefault(old => old.Slot == gear.Slot) is not { } old || !old.Stats.SequenceEqual(gear.Stats)).ToList();
-        SameGear = Stage.Gear.Except(ChangedGear).ToList();
 
         SkillsAhead = Next?.Skills.Where(skill => Stage.Skills.All(now => now.Ko != skill.Ko)).ToList() ?? [];
         var known = build.Stages.Take(index + 1).SelectMany(stage => stage.Gear).SelectMany(ItemsOf).Select(price => price.Item!.Ko).ToHashSet(StringComparer.Ordinal);
@@ -61,8 +60,6 @@ public sealed partial class StageBrief
 
     /// <summary>볼 옵션이 달라졌거나 새로 생긴 부위.</summary>
     public IReadOnlyList<BuildGear> ChangedGear { get; }
-
-    public IReadOnlyList<BuildGear> SameGear { get; }
 
     /// <summary>다음 구간에 새로 쓰는 스킬.</summary>
     public IReadOnlyList<BuildSkill> SkillsAhead { get; }

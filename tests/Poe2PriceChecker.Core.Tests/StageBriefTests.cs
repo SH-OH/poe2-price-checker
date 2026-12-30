@@ -75,7 +75,6 @@ public sealed class StageBriefTests
         Assert.All(brief.ChangedSkills, skill => Assert.False(skill.IsNew));
         Assert.All(brief.ChangedSkills, skill => Assert.Empty(skill.NewSupports));
         Assert.Equal(brief.Stage.Gear, brief.ChangedGear);
-        Assert.Empty(brief.SameGear);
     }
 
     [Theory]
@@ -87,7 +86,6 @@ public sealed class StageBriefTests
         {
             var brief = new StageBrief(build, index);
             Assert.Equal(brief.Stage.Skills.Select(skill => skill.Ko).Order(), brief.ChangedSkills.Concat(brief.SameSkills).Select(skill => skill.Skill.Ko).Order());
-            Assert.Equal(brief.Stage.Gear.Select(gear => gear.Slot).Order(), brief.ChangedGear.Concat(brief.SameGear).Select(gear => gear.Slot).Order());
             Assert.Equal(index == build.Stages.Count - 1, brief.Next is null);
         }
 
