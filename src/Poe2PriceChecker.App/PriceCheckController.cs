@@ -111,12 +111,13 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         _ = WarmUpAsync(store);
     }
 
-    /// <summary>조건이 많아 일부를 빼고 찾았을 때 덧붙일 말. 로그인해도 달라지지 않으면 null.</summary>
+    /// <summary>조건이 많아 일부를 빼고 찾았을 때 덧붙일 말. 로그인을 켰는데도 뺐으면 그 까닭을 적는다.</summary>
     private string? LoginHint() =>
-        settings.Server != GameServer.Kakao || tradeLogin.IsReady ? null
+        settings.Server != GameServer.Kakao ? null
+        : settings.UseTradeLogin && tradeLogin.IsReady ? "로그인한 검색도 거래소가 여기까지만 받았습니다."
         : !settings.UseTradeLogin ? "설정에서 거래소 로그인을 켜면 옵션을 더 넣을 수 있습니다."
         : tradeLogin.State == TradeLoginState.LoggedOut ? "거래소 로그인이 풀려 있습니다. 설정에서 다시 로그인하면 옵션을 더 넣을 수 있습니다."
-        : null;
+        : "거래소 로그인을 확인하지 못해 로그인 없이 찾았습니다.";
 
     /// <summary>
     /// 요청 방식(User-Agent, HTTP 버전)별로 거래소 응답 시간을 잰다. 마지막으로 본 아이템의 검색 조건을 쓰고,

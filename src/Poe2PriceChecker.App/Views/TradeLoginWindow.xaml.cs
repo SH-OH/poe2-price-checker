@@ -13,6 +13,9 @@ public partial class TradeLoginWindow : Window
 {
     private readonly CoreWebView2Environment environment;
 
+    /// <summary>로그인해야 볼 수 있는 거래소 화면까지 갔는지.</summary>
+    public bool ReachedTrade { get; private set; }
+
     public TradeLoginWindow(CoreWebView2Environment environment)
     {
         this.environment = environment;
@@ -52,6 +55,7 @@ public partial class TradeLoginWindow : Window
         Log.Write($"[거래소 로그인] 페이지 {page.Host}{page.AbsolutePath} ({(e.IsSuccess ? "성공" : $"{e.WebErrorStatus}, {e.HttpStatusCode}")})");
         if (e.IsSuccess && TradeLoginPages.IsTradePage(page))
         {
+            ReachedTrade = true;
             Close();
             return;
         }

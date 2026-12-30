@@ -52,11 +52,16 @@ public static class TradeLoginPages
         uri.Host == Host && (uri.AbsolutePath == "/trade2" || uri.AbsolutePath.StartsWith("/trade2/", StringComparison.Ordinal));
 
     /// <summary>
-    /// 로그인 상태를 묻는 스크립트. 로그인하지 않았으면 거래소 첫 화면이 다른 주소로 보내고(2026-12-30 확인),
-    /// 스크립트에는 그 답이 opaqueredirect로 보인다.
+    /// 로그인 상태를 묻는 스크립트. 내 정보를 볼 수 있거나 거래소 화면까지 갈 수 있으면 로그인한 것이다. 내용은 읽지 않고 답의 종류만 본다.
+    /// 로그인하지 않았으면 내 정보는 401이고 거래소 화면은 /login으로 보낸다(2026-12-30 확인). 로그인한 뒤에도 거래소 첫 화면이
+    /// 거래소 안의 다른 주소로 보낼 수 있으므로, 다른 곳으로 보낸다는 것만으로는 로그아웃이라고 보지 않는다.
     /// </summary>
     public const string CheckScript =
-        "fetch('/trade2',{redirect:'manual',credentials:'same-origin',cache:'no-store'}).then(r=>r.type==='opaqueredirect'?'out':r.ok?'in':'?')";
+        "(async()=>{const o={credentials:'same-origin',cache:'no-store'},no=()=>null;"
+        + "const p=await fetch('/api/profile',o).catch(no);if(p&&p.ok)return 'in';"
+        + "const t=await fetch('/trade2',{...o,redirect:'manual'}).catch(no);if(!t)return '?';if(t.ok)return 'in';if(t.type!=='opaqueredirect')return '?';"
+        + "const f=await fetch('/trade2',o).catch(no);const at=f?new URL(f.url).pathname:'';"
+        + "return f&&f.ok&&/^\\/trade2(\\/|$)/.test(at)?'in':p||at.startsWith('/login')?'out':'?'})()";
 
     public static TradeLoginState ParseCheck(string evaluation) => ReadValue(evaluation) switch
     {
