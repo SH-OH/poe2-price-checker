@@ -28,7 +28,7 @@ public class PlannerAndQueryTests
 
         var life = plan.Stats.Single(stat => stat.Match.Stat.Id == "explicit.stat_3299347043");
         Assert.True(life.Enabled);
-        Assert.Equal(37, life.Min); // 42의 90%를 내림
+        Assert.Equal(42, life.Min); // 기본은 내 아이템 수치 그대로
 
         var implicitCold = plan.Stats.Single(stat => stat.Kind == ModKind.Implicit);
         Assert.False(implicitCold.Enabled);
@@ -41,8 +41,22 @@ public class PlannerAndQueryTests
         var filters = query["stats"]![0]!["filters"]!.AsArray();
         Assert.Equal(3, filters.Count);
         Assert.Contains(filters, filter => filter!["id"]!.GetValue<string>() == "explicit.stat_3299347043"
-            && filter["value"]!["min"]!.GetValue<double>() == 37);
+            && filter["value"]!["min"]!.GetValue<double>() == 42);
         Assert.Equal("asc", body["sort"]!["price"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("42", 100, 42)]
+    [InlineData("42", 90, 37)] // 37.8을 내림
+    [InlineData("1.65", 100, 1.65)]
+    [InlineData("8.29", 100, 8.29)]
+    [InlineData("8.5", 90, 7)]
+    public void MinimumFollowsThePercent(string value, int percent, double expected)
+    {
+        var text = TestData.EnglishRareRing.Replace("+42 to maximum Life", $"+{value} to maximum Life", StringComparison.Ordinal);
+        Assert.Contains($"+{value} to maximum Life", text);
+        var plan = PriceCheckPlanner.Create(ItemParser.Parse(text), TestData.Catalog(false), ClientStrings.English, Options with { StatMinPercent = percent });
+        Assert.Equal(expected, plan.Stats.Single(stat => stat.Match.Stat.Id == "explicit.stat_3299347043").Min);
     }
 
     [Fact]
