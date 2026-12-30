@@ -205,9 +205,14 @@ public sealed class ValuableTests : IDisposable
         book.Use(GameServer.Kakao, "Standard");
 
         var items = Valuables.Items.Where(item => item.Id == "sword-82-3").ToList();
-        var saved = await ValuablePriceCollector.CollectAsync(service, items, Options, book, id => id == "divine" ? 350 : null, null, _ => { });
+        // 6시간 한도가 얼마 남지 않았으면 F2에 쓰게 남겨 두고 멈춘다.
+        var stopped = await ValuablePriceCollector.CollectAsync(service, items, Options, book, _ => 350, null, _ => { }, searchesLeft: () => ValuablePriceCollector.Reserve);
+        Assert.Equal(new CollectResult(0, Stopped: true), stopped);
+        Assert.Empty(handler.Requests);
 
-        Assert.Equal(1, saved);
+        var saved = await ValuablePriceCollector.CollectAsync(service, items, Options, book, id => id == "divine" ? 350 : null, null, _ => { }, searchesLeft: () => null);
+
+        Assert.Equal(new CollectResult(1, Stopped: false), saved);
         Assert.Equal(700, book.Find("sword-82-3")!.Exalted);
         Assert.Equal(7, book.Find("sword-82-3")!.Total);
 

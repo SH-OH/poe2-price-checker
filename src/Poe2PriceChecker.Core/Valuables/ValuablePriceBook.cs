@@ -63,16 +63,25 @@ public sealed class ValuablePriceBook(string cacheRoot, TimeProvider? clock = nu
     }
 }
 
+/// <param name="Saved">시세를 저장한 아이템 수.</param>
+/// <param name="Stopped">검색 횟수를 남기려고 도중에 멈췄는지.</param>
+public sealed record CollectResult(int Saved, bool Stopped);
+
 /// <summary>
 /// 목록의 아이템을 거래소에서 하나씩 천천히 찾아 시세를 저장한다. 사용자가 버튼을 누를 때만 돈다.
 /// 하나에 검색 1번을 쓰므로, 받는 동안에도 F2를 쓸 수 있게 검색 횟수를 남겨 가며 보낸다.
 /// </summary>
 public static class ValuablePriceCollector
 {
+    /// <summary>
+    /// 6시간 한도에서 이만큼 남으면 멈춘다. 카카오 거래소가 2026-12-30에 600번을 300번으로 줄여서, 끝까지 받으면 F2를 쓰지 못하게 될 수 있다.
+    /// </summary>
+    public const int Reserve = 100;
+
     /// <summary>검색 사이 간격. 카카오 거래소는 5분에 30번까지 받으므로 5분에 약 23번만 쓴다.</summary>
     public static readonly TimeSpan Gap = TimeSpan.FromSeconds(13);
 
-    public static async Task<int> CollectAsync(
+    public static async Task<CollectResult> CollectAsync(
         PriceCheckService service,
         IReadOnlyList<ValuableItem> items,
         PriceCheckOptions options,
@@ -81,6 +90,7 @@ public static class ValuablePriceCollector
         IProgress<ValuableProgress>? progress,
         Action<string> log,
         TimeProvider? clock = null,
+        Func<int?>? searchesLeft = null,
         CancellationToken cancellationToken = default)
     {
         clock ??= TimeProvider.System;
@@ -88,6 +98,12 @@ public static class ValuablePriceCollector
         for (var index = 0; index < items.Count; index++)
         {
             var item = items[index];
+            if (searchesLeft?.Invoke() is <= Reserve and var left)
+            {
+                log($"[비싼 아이템] 6시간 한도가 {left}번 남아 멈춤. 시세 {saved}/{items.Count}개 저장");
+                return new CollectResult(saved, Stopped: true);
+            }
+
             progress?.Report(new ValuableProgress(index, items.Count, item.Label));
             var started = clock.GetUtcNow();
             try
@@ -134,7 +150,7 @@ public static class ValuablePriceCollector
         }
 
         log($"[비싼 아이템] 시세 {saved}/{items.Count}개 저장");
-        return saved;
+        return new CollectResult(saved, Stopped: false);
 
         // 조건을 빼고 찾은 값은 다른 아이템의 값이다. 저장하면 있던 시세까지 틀리게 된다.
         static bool IsIncomplete(PriceCheckPlan plan) => plan.LeftOut.Count > 0 || plan.LeftOutConditions.Count > 0;
