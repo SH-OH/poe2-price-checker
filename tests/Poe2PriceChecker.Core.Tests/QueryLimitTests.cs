@@ -104,8 +104,8 @@ public sealed class QueryLimitTests : IDisposable
         var body = TradeQueryBuilder.BuildSearch(plan);
         Assert.Equal(QueryCost.GuestLimit, QueryCost.Of(body));
         Assert.DoesNotContain("rarity", body.ToJsonString());
-        // 60과 40의 90%를 더한 값.
-        Assert.Contains("""{"id":"explicit.stat_3299347043","disabled":false,"value":{"min":90}}""", body.ToJsonString());
+        // 60과 40을 더한 값.
+        Assert.Contains("""{"id":"explicit.stat_3299347043","disabled":false,"value":{"min":100}}""", body.ToJsonString());
 
         // 거래소 검색 창으로 옮겨도 같은 조건이다.
         var market = PlanSearch.From(plan, new ItemSearchIndex(Catalog));

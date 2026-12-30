@@ -109,7 +109,7 @@
       </ComboBox>
 
       <TextBlock Grid.Row="4" Text="찾을 옵션 수치" VerticalAlignment="Center" Margin="0,4"
-                 ToolTip="내 아이템보다 수치가 조금 낮은 매물까지 찾습니다. 90이면 +40 생명력은 +36 이상으로 찾습니다." />
+                 ToolTip="100이면 내 아이템과 수치가 같거나 더 높은 매물만 찾습니다. 90으로 낮추면 +40 생명력은 +36 이상으로 찾아, 조금 낮은 매물까지 나옵니다." />
       <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,4">
         <TextBlock Text="내 아이템 수치의" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,8,0" />
         <TextBox x:Name="StatPercentBox" Width="50" TextAlignment="Center" AutomationProperties.Name="찾을 옵션 수치 (%)" />

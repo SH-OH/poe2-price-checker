@@ -6,7 +6,7 @@ using Poe2PriceChecker.Core.Valuables;
 namespace Poe2PriceChecker.Core.Pricing;
 
 /// <summary>사용자 설정 중 검색에 쓰는 값.</summary>
-public sealed record PriceCheckOptions(string League, string Status = ListingStatus.Securable, int StatMinPercent = 90);
+public sealed record PriceCheckOptions(string League, string Status = ListingStatus.Securable, int StatMinPercent = 100);
 
 /// <summary>읽은 아이템으로 검색 계획을 세운다. 네트워크를 쓰지 않는다.</summary>
 public static class PriceCheckPlanner
@@ -250,6 +250,13 @@ public static class PriceCheckPlanner
     private static bool IsExchangeCandidate(ParsedItem item) =>
         item.Rarity is ItemRarity.Currency or ItemRarity.Normal or ItemRarity.Unknown or ItemRarity.DivinationCard;
 
+    /// <summary>
+    /// 찾을 최솟값. 100%면 내 아이템의 수치 그대로(소수도 그대로) 찾고, 그보다 낮으면 정수로 내린다.
+    /// 100%에서도 내리면 1.65가 1이 되어 훨씬 나쁜 매물까지 나온다.
+    /// </summary>
+    private static double Lowest(double value, int percent) =>
+        percent >= 100 ? Math.Floor((value * 100) + 1e-6) / 100 : Math.Floor(value * percent / 100.0);
+
     private static (List<StatFilter> Stats, List<ItemModLine> Unmatched) MatchStats(
         ParsedItem item, TradeCatalog catalog, ClientStrings strings, PriceCheckOptions options)
     {
@@ -270,7 +277,7 @@ public static class PriceCheckPlanner
             {
                 Match = match,
                 Enabled = positive && EnabledByDefault.Contains(line.Kind),
-                Min = positive ? Math.Floor(value!.Value * options.StatMinPercent / 100.0) : null,
+                Min = positive ? Lowest(value!.Value, options.StatMinPercent) : null,
             });
         }
 

@@ -42,7 +42,17 @@ public sealed class AppSettings
 
     public const int CurrentHotkeyVersion = 2;
     public string ListingStatus { get; set; } = Core.Pricing.ListingStatus.Securable;
-    public int StatMinPercent { get; set; } = 90;
+
+    /// <summary>찾을 옵션 수치. 내 아이템 수치의 몇 % 이상인 매물을 찾을지.</summary>
+    public int StatMinPercent { get; set; } = 100;
+
+    /// <summary>
+    /// 찾을 옵션 수치를 마지막으로 고친 판. 1: 기본값이 90에서 100으로 바뀐 뒤(v1.40.1).
+    /// 예전 설정 파일에는 이 값이 없어서 0으로 읽히고, 처음 읽을 때 한 번 고친다.
+    /// </summary>
+    public int StatPercentVersion { get; set; }
+
+    public const int CurrentStatPercentVersion = 1;
     public bool OnlyWhenGameFocused { get; set; } = true;
 
     /// <summary>
@@ -155,7 +165,7 @@ internal static class SettingsStore
             Log.Write($"설정 파일을 읽지 못해 기본값을 씁니다: {ex.Message}");
         }
 
-        return new AppSettings();
+        return new AppSettings { StatPercentVersion = AppSettings.CurrentStatPercentVersion };
     }
 
     /// <summary>
@@ -167,10 +177,11 @@ internal static class SettingsStore
     /// v1.8.0: 화폐 시세표와 빌드 찾기 단축키도 고를 수 있다. 시세 확인에 F3이나 F4를 쓰고 있었다면
     /// 그대로 두고, 나중에 생긴 쪽을 비어 있는 키로 옮긴다.
     /// v1.12.0: 빌드 찾기의 레벨과 체크를 캐릭터마다 따로 둔다.
+    /// v1.40.1: 찾을 옵션 수치의 기본값이 100%가 되었다. 예전 기본값 90은 한 번만 100으로 바꾸고, 직접 적은 다른 값은 그대로 둔다.
     /// </summary>
     public static bool Migrate(AppSettings settings)
     {
-        var changed = MigratePriceHotkey(settings) | MigrateCharacters(settings);
+        var changed = MigratePriceHotkey(settings) | MigrateCharacters(settings) | MigrateStatPercent(settings);
         var used = new HashSet<Native.Hotkey> { Native.Hotkey.TryParse(settings.Hotkey, out var price) ? price : Native.Hotkey.Default };
         var table = Usable(settings.TableHotkey, Native.Hotkey.CurrencyTable, used);
         var builds = Usable(settings.BuildHotkey, Native.Hotkey.Builds, used);
@@ -190,6 +201,23 @@ internal static class SettingsStore
         }
 
         return changed;
+    }
+
+    private static bool MigrateStatPercent(AppSettings settings)
+    {
+        if (settings.StatPercentVersion >= AppSettings.CurrentStatPercentVersion)
+        {
+            return false;
+        }
+
+        settings.StatPercentVersion = AppSettings.CurrentStatPercentVersion;
+        if (settings.StatMinPercent == 90)
+        {
+            settings.StatMinPercent = 100;
+            Log.Write("[설정] 찾을 옵션 수치를 예전 기본값 90%에서 새 기본값 100%로 바꿨습니다.");
+        }
+
+        return true;
     }
 
     private static bool MigrateCharacters(AppSettings settings)

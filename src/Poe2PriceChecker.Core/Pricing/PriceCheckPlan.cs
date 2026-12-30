@@ -182,7 +182,7 @@ public sealed class PriceCheckPlan
             }
             else
             {
-                result.Add(new StatCondition(same.First().Match.Stat, same.All(stat => stat.Min is null) ? null : same.Sum(stat => stat.Min ?? 0)));
+                result.Add(new StatCondition(same.First().Match.Stat, same.All(stat => stat.Min is null) ? null : Math.Round(same.Sum(stat => stat.Min ?? 0), 2)));
             }
         }
 
