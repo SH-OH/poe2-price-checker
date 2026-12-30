@@ -76,6 +76,21 @@ public static class PlanFitter
                 plan.LeftOutConditions.Add($"홈 {plan.MinSockets}개 이상");
             }
 
+            // 수치 조건은 옵션 여럿을 한 번에 견주므로 옵션보다 먼저 남긴다. 다만 사용자가 직접 켠 옵션이 들어갈 자리는 비운다.
+            var picked = wanted.Where(stat => stat.Picked).ToList();
+            picked.ForEach(stat => stat.Enabled = true);
+            foreach (var value in plan.Values.Where(value => value.Enabled).Reverse().OrderBy(value => value.Picked).ToList())
+            {
+                if (Fits() || (value.Picked && picked.Count > 0))
+                {
+                    break;
+                }
+
+                value.Enabled = false;
+                plan.LeftOutConditions.Add(value.Text);
+            }
+
+            picked.ForEach(stat => stat.Enabled = false);
             TurnOn();
             if (wanted.Count > 0 && !wanted.Exists(stat => stat.Enabled) && plan.UseWearLevel)
             {

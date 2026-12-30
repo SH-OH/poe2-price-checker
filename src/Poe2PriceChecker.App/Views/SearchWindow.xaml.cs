@@ -830,6 +830,8 @@ public partial class SearchWindow : Window
 
         if (target is null && query is { Category: null, StatGroups.Count: 0, Filters.Count: 0 })
         {
+            // 희귀도, 레벨, 타락 여부만으로는 거래소 전체나 다름없다.
+            ShowMessage("무엇을 찾을지 적어 주세요.\n이름을 적거나, 아이템 종류나 옵션, 필터를 하나 이상 고르면 찾을 수 있습니다.");
             NameBox.Focus();
             return;
         }
@@ -996,7 +998,15 @@ public partial class SearchWindow : Window
         EmptyText.Visibility = Visibility.Collapsed;
         if (keepPosition)
         {
-            // 보던 자리가 움직이지 않게 새로 받은 매물만 제자리에 끼워 넣는다.
+            // 보던 자리가 움직이지 않게 팔린 매물만 빼고, 새로 받은 매물만 제자리에 끼워 넣는다.
+            for (var i = listings.Count - 1; i >= 0; i--)
+            {
+                if (!found.Listings.Any(listing => ReferenceEquals(listing, listings[i].Listing)))
+                {
+                    listings.RemoveAt(i);
+                }
+            }
+
             for (var i = 0; i < found.Listings.Count; i++)
             {
                 if (i >= listings.Count || !ReferenceEquals(listings[i].Listing, found.Listings[i]))
@@ -1142,6 +1152,7 @@ public partial class SearchWindow : Window
         MoreButton.Content = "받는 중...";
         var wait = waiting = new RequestWait();
         loadingMore = true;
+        var before = shown.Listings.Count;
         try
         {
             await current.LoadMoreAsync(shown, wait: wait);
@@ -1149,6 +1160,11 @@ public partial class SearchWindow : Window
             if (result == shown)
             {
                 ShowResult(shown, keepPosition: true);
+                if (shown.Listings.Count == before)
+                {
+                    ResultWarning.Text = "남은 매물은 그 사이 모두 팔렸거나 내려갔습니다. 위의 '새로 찾기'를 눌러 주세요.";
+                    ResultWarning.Visibility = Visibility.Visible;
+                }
             }
         }
         catch (Exception ex)
@@ -1177,7 +1193,8 @@ public partial class SearchWindow : Window
         ClosePopups();
         var cancel = picking = new CancellationTokenSource();
         string? problem = null;
-        if (shown.HasMore)
+        var gone = 0;
+        if (shown.HasMore || IsOld(shown))
         {
             MoreButton.IsEnabled = PickButton.IsEnabled = false;
             PickPanel.ShowMessage(PickingText(null));
@@ -1185,6 +1202,8 @@ public partial class SearchWindow : Window
             loadingMore = true;
             try
             {
+                // 받아 둔 지 오래된 매물은 이미 팔렸을 수 있다. 팔린 것을 추천하지 않게 먼저 확인한다.
+                gone = await current.RemoveGoneAsync(shown, cancel.Token, wait);
                 await current.LoadAsync(shown, BuyPicker.MaxListings, cancel.Token, wait);
             }
             catch (OperationCanceledException)
@@ -1201,6 +1220,10 @@ public partial class SearchWindow : Window
             if (result == shown)
             {
                 ShowResult(shown, keepPosition: true);
+                if (shown.Listings.Count == 0)
+                {
+                    EmptyText.Text = "받아 둔 매물이 모두 팔렸거나 내려갔습니다.\n'새로 찾기'를 눌러 주세요.";
+                }
             }
         }
 
@@ -1214,7 +1237,7 @@ public partial class SearchWindow : Window
         {
             var found = BuyPicker.Pick(shown.Listings, shown.Query);
             Log.Write($"[구매 추천] {found.Seen}개 중 {found.Compared}개 비교: {string.Join(", ", found.Picks.Select(pick => $"{pick.Position}번째 {pick.Basis} +{pick.Wins}-{pick.Losses}"))}");
-            PickPanel.ShowPicks(found, problem);
+            PickPanel.ShowPicks(found, problem, gone);
         }
     }
 

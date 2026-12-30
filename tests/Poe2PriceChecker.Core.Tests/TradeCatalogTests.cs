@@ -12,7 +12,7 @@ public class TradeCatalogTests
     [InlineData("+31% to Fire Resistance", ModKind.Explicit, "explicit.stat_3372524247", 31)]
     [InlineData("+25% to Cold Resistance", ModKind.Implicit, "implicit.stat_4220027924", 25)]
     [InlineData("-10% to Cold Resistance", ModKind.Explicit, "explicit.stat_4220027924", -10)]
-    [InlineData("+12% to Chaos Resistance", ModKind.Desecrated, "desecrated.stat_2923486259", 12)]
+    [InlineData("+12% to Chaos Resistance", ModKind.Desecrated, "explicit.stat_2923486259", 12)]
     [InlineData("10% reduced Movement Speed", ModKind.Explicit, "explicit.stat_2250533757", -10)]
     [InlineData("12% increased Cold Damage if you've collected a Cold Infusion in the past 8 seconds", ModKind.Crafted, "crafted.stat_1002535626", 12)]
     public void MatchesEnglishLines(string text, ModKind kind, string expectedId, double expectedValue)

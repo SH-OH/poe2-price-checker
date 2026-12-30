@@ -266,7 +266,7 @@ public sealed class TradeApiClient : IDisposable
         using var response = await SendAsync(
             FetchKey, () => new HttpRequestMessage(HttpMethod.Get, $"fetch/{joined}?query={Uri.EscapeDataString(queryId)}{pseudos}"), wait, cancellationToken);
         var result = await ReadAsync<FetchResponse>(response, cancellationToken);
-        return result.Result.Where(item => item is not null).Select(item => item!).ToList();
+        return result.Result.OfType<FetchResult>().Where(item => !item.Gone).ToList();
     }
 
     public async Task<ExchangeResponse> ExchangeAsync(string league, JsonObject body, CancellationToken cancellationToken = default, RequestWait? wait = null)

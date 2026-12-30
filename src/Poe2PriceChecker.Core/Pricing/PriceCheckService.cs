@@ -69,9 +69,10 @@ public sealed class PriceCheckResult
     public string? SummaryCurrencyName { get; init; }
 
     /// <summary>
-    /// 거래소는 찾은 매물이 아주 많으면 10,000에서 세기를 멈춘다. 그래서 10,000은 "10,000개 이상"이다.
+    /// 거래소는 찾은 매물이 아주 많으면 100,000에서 세기를 멈춘다. 그래서 100,000은 "100,000개 이상"이다.
+    /// 예전에는 10,000이었고, 2026-12-31에 카카오에서 늘어난 것을 확인했다.
     /// </summary>
-    public const int TotalCap = 10_000;
+    public const int TotalCap = 100_000;
 
     public bool TotalIsCapped => Total >= TotalCap;
 }
@@ -150,7 +151,27 @@ public sealed class PriceCheckService(
         return new InstantPrice(
             reference,
             reference is null ? null : catalog.CurrencyName(reference.CurrencyId),
-            TryGetCached(CacheKey(plan)));
+            FindCached(plan));
+    }
+
+    /// <summary>5분 안의 같은 검색 결과. 초당 물리 피해로도 찾았던 무기면 그때 고른 쪽을 돌려주고 plan도 거기에 맞춘다.</summary>
+    private PriceCheckResult? FindCached(PriceCheckPlan plan)
+    {
+        if (TryGetCached(CacheKey(plan)) is not { } first || !PhysicalDps.ShouldTry(plan, first))
+        {
+            return TryGetCached(CacheKey(plan));
+        }
+
+        var undo = PhysicalDps.Switch(plan);
+        PlanFitter.Fit(plan, api.QueryLimit);
+        var second = TryGetCached(CacheKey(plan));
+        if (second is not null && PhysicalDps.IsBetter(second, first))
+        {
+            return second;
+        }
+
+        undo();
+        return second is null ? null : first;
     }
 
     /// <summary>
@@ -161,6 +182,33 @@ public sealed class PriceCheckService(
     /// </param>
     public async Task<PriceCheckResult> RunAsync(
         PriceCheckPlan plan, CancellationToken cancellationToken = default, bool useCache = true, RequestWait? wait = null, Action<PriceCheckResult>? onListings = null)
+    {
+        var first = await RunOnceAsync(plan, cancellationToken, useCache, wait, onListings);
+        if (!PhysicalDps.ShouldTry(plan, first))
+        {
+            return first;
+        }
+
+        var undo = PhysicalDps.Switch(plan);
+        try
+        {
+            // 이미 답이 있으므로, 요청 제한에 닿았으면 기다리지 않고 처음 찾은 것을 쓴다.
+            var second = await RunOnceAsync(plan, cancellationToken, useCache, null, null);
+            if (PhysicalDps.IsBetter(second, first))
+            {
+                return second;
+            }
+        }
+        catch (TradeApiException) when (!cancellationToken.IsCancellationRequested)
+        {
+        }
+
+        undo();
+        return first;
+    }
+
+    private async Task<PriceCheckResult> RunOnceAsync(
+        PriceCheckPlan plan, CancellationToken cancellationToken, bool useCache, RequestWait? wait, Action<PriceCheckResult>? onListings)
     {
         PlanFitter.Fit(plan, api.QueryLimit);
         var key = CacheKey(plan);

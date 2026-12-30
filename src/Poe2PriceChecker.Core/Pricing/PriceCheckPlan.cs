@@ -35,6 +35,22 @@ public sealed class StatFilter
     public ModKind Kind => Match.Line.Kind;
 }
 
+/// <summary>옵션이 아니라 아이템의 수치(초당 물리 피해, 경로석 출현 확률, 젬 홈 등)로 찾는 조건 하나.</summary>
+public sealed class ValueFilter
+{
+    public required TradeFilter Filter { get; init; }
+    public bool Enabled { get; set; }
+    public double? Min { get; set; }
+
+    /// <summary>사용자가 화면에서 직접 켰는지.</summary>
+    public bool Picked { get; set; }
+
+    /// <summary>화면에서 이름 옆에 덧붙이는 설명. 없으면 null.</summary>
+    public string? Note { get; init; }
+
+    public string Text => new TradeFilterValue(Filter) { Min = Min }.Summary;
+}
+
 /// <summary>거래소에 보내지 않고 받은 매물에서 직접 가리는 조건. 거래소가 받는 조건 수를 아낄 때 쓴다.</summary>
 [Flags]
 public enum LocalChecks
@@ -147,6 +163,15 @@ public sealed class PriceCheckPlan
     public string Status { get; set; } = ListingStatus.Securable;
 
     public List<StatFilter> Stats { get; init; } = [];
+
+    /// <summary>아이템의 수치로 찾는 조건. 앞에 있을수록 값에 중요하다.</summary>
+    public List<ValueFilter> Values { get; init; } = [];
+
+    /// <summary>사용자가 검색 조건을 직접 고쳤는지. 그러면 프로그램이 조건을 바꿔 다시 찾지 않는다.</summary>
+    public bool Edited { get; set; }
+
+    /// <summary>옵션으로 찾은 무기가 내 것보다 약해서, 초당 물리 피해로 바꿔 찾았는지.</summary>
+    public bool SwitchedToDps { get; internal set; }
 
     /// <summary>켠 옵션을 검색 묶음으로 바꾼다. 거래소 검색 창으로 옮길 때도 같은 것을 써서 두 창이 같은 매물을 보여 준다.</summary>
     public IReadOnlyList<StatGroup> StatGroups()

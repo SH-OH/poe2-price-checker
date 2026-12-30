@@ -205,7 +205,7 @@ public sealed class ItemSearchResult
 
     public IReadOnlyList<MarketListing> Listings { get; internal set; } = [];
 
-    /// <summary>거래소가 찾은 매물 수. 아이템 거래소는 10,000에서 세기를 멈춘다.</summary>
+    /// <summary>거래소가 찾은 매물 수. 아이템 거래소는 100,000에서 세기를 멈춘다.</summary>
     public int Total { get; internal set; }
 
     public Uri? SearchPage { get; internal set; }
@@ -224,6 +224,9 @@ public sealed class ItemSearchResult
 
     internal string QueryId { get; set; } = string.Empty;
     internal Queue<string> PendingIds { get; } = new();
+
+    /// <summary>매물이 아직 있는 것을 마지막으로 확인한 시각. 없으면 FoundAt이다.</summary>
+    internal Dictionary<string, DateTimeOffset> SeenAt { get; } = new(StringComparer.Ordinal);
 
     /// <summary>다시 쓰려고 기억해 둔 결과의 열쇠. 매물을 더 받으면 저장한 것도 고쳐 쓴다. 기억하지 않는 결과면 null.</summary>
     internal string? Key { get; set; }
@@ -260,6 +263,9 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
 
     /// <summary>방금 받은 것과 똑같은 검색은 새로 찾아 달라고 해도 이 시간 동안은 받은 것을 쓴다.</summary>
     public static readonly TimeSpan MinRefresh = TimeSpan.FromSeconds(10);
+
+    /// <summary>추천하기 전에, 받은 지 이만큼 지난 매물은 아직 있는지 다시 확인한다.</summary>
+    public static readonly TimeSpan RecheckAfter = TimeSpan.FromMinutes(1);
 
     private readonly Action<string> log = log ?? (_ => { });
     private readonly List<(string Key, ItemSearchResult Result)> recent = [];
@@ -773,19 +779,54 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         }
     }
 
-    private async Task<List<MarketListing>> FetchNextAsync(ItemSearchResult result, TradeCatalog catalog, RequestWait wait, CancellationToken cancellationToken)
+    /// <summary>
+    /// 받은 지 1분이 넘은 매물 가운데 앞의 BuyPicker.MaxListings개를 다시 조회해, 그 사이 팔렸거나 내려간 것을 목록에서 뺀다.
+    /// 조회만 하므로 검색 횟수는 쓰지 않는다. 뺀 매물 수를 돌려준다.
+    /// </summary>
+    public async Task<int> RemoveGoneAsync(ItemSearchResult result, CancellationToken cancellationToken = default, RequestWait? wait = null)
     {
-        var ids = result.PendingIds.Take(PageSize).ToList();
-        if (ids.Count == 0)
+        var now = clock.GetUtcNow();
+        var ids = result.Listings.Where(listing => listing.Venue is MarketVenue.Instant or MarketVenue.InPerson).Take(BuyPicker.MaxListings)
+            .Select(listing => listing.Id).OfType<string>().Where(id => now - result.SeenAt.GetValueOrDefault(id, result.FoundAt) >= RecheckAfter).ToList();
+        var removed = 0;
+        foreach (var page in ids.Chunk(PageSize))
         {
-            return [];
+            var alive = (await api.FetchAsync(result.QueryId, page, cancellationToken, wait ?? new RequestWait())).Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var id in alive)
+            {
+                result.SeenAt[id] = now;
+            }
+
+            var gone = page.Where(id => !alive.Contains(id)).ToHashSet(StringComparer.Ordinal);
+            if (gone.Count > 0)
+            {
+                removed += gone.Count;
+                result.Show([.. result.All.Where(listing => listing.Id is not { } id || !gone.Contains(id))]);
+                Save(result);
+            }
         }
 
-        var fetched = await FetchAsync(result, ids, catalog, wait, cancellationToken);
-        // 조회에 성공한 뒤에 뺀다. 실패하면 "더 보기"를 다시 눌러 같은 매물부터 받을 수 있다.
-        foreach (var _ in ids)
+        return removed;
+    }
+
+    /// <summary>한 쪽이 모두 팔린 매물이면 살 수 있는 매물이 나올 때까지 다음 쪽을 이어서 받는다.</summary>
+    private async Task<List<MarketListing>> FetchNextAsync(ItemSearchResult result, TradeCatalog catalog, RequestWait wait, CancellationToken cancellationToken)
+    {
+        var fetched = new List<MarketListing>();
+        while (fetched.Count == 0 && result.HasMore)
         {
-            result.PendingIds.Dequeue();
+            var ids = result.PendingIds.Take(PageSize).ToList();
+            fetched = await FetchAsync(result, ids, catalog, wait, cancellationToken);
+            // 조회에 성공한 뒤에 뺀다. 실패하면 "더 보기"를 다시 눌러 같은 매물부터 받을 수 있다.
+            foreach (var _ in ids)
+            {
+                result.PendingIds.Dequeue();
+            }
+
+            foreach (var id in fetched.Select(listing => listing.Id).OfType<string>())
+            {
+                result.SeenAt[id] = clock.GetUtcNow();
+            }
         }
 
         return fetched;

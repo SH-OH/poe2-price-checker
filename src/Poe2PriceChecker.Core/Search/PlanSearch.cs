@@ -78,6 +78,11 @@ public static class PlanSearch
             yield return new TradeFilterValue(Filter("collapse")) { Option = "true" };
         }
 
-        static TradeFilter Filter(string id) => TradeFilters.All.Single(filter => filter.Id == id);
+        foreach (var value in plan.Values.Where(value => value.Enabled))
+        {
+            yield return new TradeFilterValue(value.Filter) { Min = value.Min };
+        }
+
+        static TradeFilter Filter(string id) => TradeFilters.Get(id);
     }
 }

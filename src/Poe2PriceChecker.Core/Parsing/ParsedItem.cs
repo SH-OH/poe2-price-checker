@@ -57,8 +57,11 @@ public sealed class ParsedItem
     public int? GemLevel { get; init; }
     public int? StackSize { get; init; }
 
-    /// <summary>룬을 박는 홈의 수. 홈 줄이 없으면 null.</summary>
+    /// <summary>장비의 룬을 박는 홈이나, 스킬 젬의 보조 젬을 끼우는 홈의 수. 홈 줄이 없으면 null.</summary>
     public int? Sockets { get; init; }
+
+    /// <summary>"물리 피해: 41-76 (augmented)" 같은 속성 줄. 콜론 앞이 이름이고 뒤가 값이다.</summary>
+    public IReadOnlyDictionary<string, string> Properties { get; init; } = new Dictionary<string, string>();
     public bool Corrupted { get; init; }
     public bool Unidentified { get; init; }
 

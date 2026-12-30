@@ -33,11 +33,12 @@ public partial class BuyPickPanel : UserControl
     }
 
     /// <param name="problem">매물을 다 받지 못했을 때의 안내. 다 받았으면 null.</param>
-    public void ShowPicks(BuyPicks found, string? problem)
+    /// <param name="gone">그 사이 팔렸거나 내려가서 뺀 매물 수.</param>
+    public void ShowPicks(BuyPicks found, string? problem, int gone = 0)
     {
         if (found.Picks.Count == 0)
         {
-            ShowMessage(EmptyText(found) + (problem is null ? string.Empty : $"\n\n{problem}"));
+            ShowMessage(found.Seen == 0 && gone > 0 ? "받아 둔 매물이 모두 팔렸거나 내려갔습니다.\n'새로 찾기'를 눌러 주세요." : EmptyText(found) + (problem is null ? string.Empty : $"\n\n{problem}"));
             return;
         }
 
@@ -46,6 +47,11 @@ public partial class BuyPickPanel : UserControl
         if (problem is not null)
         {
             warnings.Add($"매물을 다 받지 못해 받은 것만 비교했습니다. {problem}");
+        }
+
+        if (gone > 0)
+        {
+            warnings.Add($"그 사이 팔렸거나 내려간 매물 {gone}개는 뺐습니다.");
         }
 
         if (found.Compared < FewListings)

@@ -851,7 +851,8 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         {
             if (plan.Mode == PriceCheckMode.Search)
             {
-                var used = plan.Stats.Where(stat => stat.Enabled).Select(stat => $"{stat.Match.Stat.Id}{(stat.Min is { } min ? $" {min} 이상" : string.Empty)}");
+                var used = plan.Stats.Where(stat => stat.Enabled).Select(stat => $"{stat.Match.Stat.Id}{(stat.Min is { } min ? $" {min} 이상" : string.Empty)}")
+                    .Concat(plan.Values.Where(value => value.Enabled).Select(value => value.Text));
                 Log.Write($"[검색 조건] 베이스 {(plan.UseBaseType ? "같게" : "상관없음")}, 아이템 레벨 {(plan.UseItemLevel ? "이상" : "상관없음")}, 옵션: {string.Join(", ", used)}");
             }
 
@@ -874,6 +875,11 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
                     // 켤 때 인터넷이 끊겨 있었거나 브라우저에 문제가 있었던 것이다. 다음 검색을 위해 다시 확인해 둔다.
                     _ = tradeLogin.CheckAsync(CancellationToken.None);
                 }
+            }
+
+            if (plan.SwitchedToDps)
+            {
+                Log.Write("[검색] 옵션으로 찾은 무기가 더 약해서 초당 물리 피해로 찾은 결과를 씀");
             }
 
             Log.Write($"[검색] 완료 {watch.ElapsedMilliseconds}ms{(result.CachedAt is null ? "" : " (최근 결과 다시 씀)")}");

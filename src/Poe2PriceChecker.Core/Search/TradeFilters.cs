@@ -233,6 +233,8 @@ public static class TradeFilters
 
     public static IEnumerable<TradeFilter> All => Sections.SelectMany(section => section.Filters);
 
+    public static TradeFilter Get(string id) => All.Single(filter => filter.Id == id);
+
     private static TradeFilter Range(string group, string id, string label, string? help, params string[] appliesTo) =>
         new(group, id, label, TradeFilterKind.Range, appliesTo) { Help = help };
 
