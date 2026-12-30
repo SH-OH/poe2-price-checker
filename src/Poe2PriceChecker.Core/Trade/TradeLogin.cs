@@ -35,7 +35,7 @@ public enum TradeLoginState
 
 /// <summary>
 /// 카카오 거래소에 로그인한 브라우저 안에서 돌리는 스크립트와 그 답을 읽는 법.
-/// 요청은 거래소 페이지 안에서 보내므로 로그인 값(쿠키)은 브라우저만 알고, 이 프로그램은 읽지 않는다.
+/// 요청은 거래소 페이지 안에서 보내므로 이 프로그램은 로그인 값(쿠키)을 몰라도 된다.
 /// </summary>
 public static class TradeLoginPages
 {
@@ -46,6 +46,19 @@ public static class TradeLoginPages
 
     /// <summary>요청만 보낼 때 열어 두는 가벼운 페이지. 거래소와 주소가 같아야 로그인한 요청으로 받아 준다.</summary>
     public const string QuietUrl = $"https://{Host}/robots.txt";
+
+    /// <summary>로그인 상태를 담은 쿠키 이름.</summary>
+    public const string CookieName = "POESESSID";
+
+    /// <summary>로그인을 확인한 날부터 이 PC에 로그인을 남겨 두는 기간.</summary>
+    public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// 쿠키에 새로 붙일 기한(UTC). 거래소가 이미 더 길게 정해 두었으면 null.
+    /// 거래소는 기한 없는 쿠키를 줘서(2026-12-30 확인) 그대로 두면 브라우저를 끌 때 로그인이 지워진다.
+    /// </summary>
+    public static DateTime? NewExpiry(bool isSession, DateTime expires, DateTime now) =>
+        isSession || expires < now + KeepFor ? now + KeepFor : null;
 
     /// <summary>거래소 화면까지 왔는지. 로그인하지 않으면 이 화면에 오지 못한다.</summary>
     public static bool IsTradePage(Uri uri) =>
