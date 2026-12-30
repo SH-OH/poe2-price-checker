@@ -83,12 +83,18 @@ public partial class BuildWindow
         AltQuestButton.Visibility = VisibleIf(missed > 0 || quests.Count > 0);
 
         var skills = brief.ChangedSkills.Select(skill => SkillOf(shown, skill)).ToList();
+        // 앞 구간과 똑같이 쓰는 스킬도 아직 끼우지 않은 젬이 있으면 접지 않고, 달라진 스킬 아래에 이어서 보여 준다.
+        var kept = brief.SameSkills.Select(skill => SkillOf(shown, skill)).ToList();
+        skills.AddRange(kept.Where(row => row.Left > 0));
+        var sameSkills = kept.Where(row => row.Left == 0).ToList();
         AltSkillList.ItemsSource = Unfinished(skills, row => row.AllDone, AltSkillHidden);
-        AltSkillNote.Text = brief.IsFirst ? "처음에 쓰는 것이에요" : brief.ChangedSkills.Count == 0 ? "달라진 스킬이 없어요" : "노란색이 새 젬";
-        var sameSkills = brief.SameSkills.Select(skill => SkillOf(shown, skill)).ToList();
+        AltSkillNote.Text = brief.IsFirst ? "처음에 쓰는 것이에요"
+            : brief.ChangedSkills.Count > 0 ? "노란색이 새 젬"
+            : skills.Count > 0 ? "아직 덜 끼운 젬이 있어요"
+            : "달라진 스킬이 없어요";
         AltSameSkillList.ItemsSource = sameSkills;
         AltSameSkillList.Visibility = VisibleIf(showSameSkills);
-        AltSameSkillButton.Content = $"{Arrow(showSameSkills)} 그대로 쓰는 스킬 {sameSkills.Count}개: {string.Join(", ", sameSkills.Select(row => row.Ko))}";
+        AltSameSkillButton.Content = $"{Arrow(showSameSkills)} 그대로 쓰고 다 끼운 스킬 {sameSkills.Count}개: {string.Join(", ", sameSkills.Select(row => row.Ko))}";
         AltSameSkillButton.Visibility = VisibleIf(sameSkills.Count > 0);
         var dropped = DropsOf(brief);
         AltDroppedList.ItemsSource = dropped;
