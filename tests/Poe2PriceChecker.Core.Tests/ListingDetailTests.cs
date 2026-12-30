@@ -130,10 +130,15 @@ public sealed class ListingDetailTests : IDisposable
     }
 
     [Theory]
-    [InlineData("chaos", 7, "exalted", 87.5)]
-    [InlineData("exalted", 500, "divine", 2)]
-    [InlineData("exalted", 100, null, 0)]
-    public async Task ResultCarriesPriceInAnotherCurrency(string currency, double amount, string? converted, double value)
+    [InlineData("chaos", 7, "exalted", 87.5, null, 0)]
+    [InlineData("chaos", 30, "exalted", 375, "divine", 1.5)]
+    [InlineData("exalted", 500, "divine", 2, "divine", 2)]
+    [InlineData("exalted", 250, "divine", 1, "divine", 1)]
+    [InlineData("exalted", 249, null, 0, "chaos", 19.92)]
+    [InlineData("exalted", 100, null, 0, "chaos", 8)]
+    [InlineData("exalted", 12, null, 0, null, 0)]
+    [InlineData("divine", 2, "exalted", 500, null, 0)]
+    public async Task ResultCarriesPriceInAnotherCurrency(string currency, double amount, string? converted, double value, string? shown, double shownValue)
     {
         var handler = new FakeHandler()
             .On(HttpMethod.Get, "data/stats", TestData.StatsJson(true))
@@ -151,12 +156,21 @@ public sealed class ListingDetailTests : IDisposable
         await ninja.EnsureFreshAsync(CancellationToken.None);
         var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot), ninja);
 
-        var result = await service.RunAsync(await service.PlanAsync(TestData.KoreanRareRing, new PriceCheckOptions("Standard")));
+        var plan = await service.PlanAsync(TestData.KoreanRareRing, new PriceCheckOptions("Standard"));
+        var result = await service.RunAsync(plan);
 
-        Assert.Equal(amount, result.Sell!.Amount);
+        Assert.Equal((amount, currency), (result.Sell!.Amount, result.Sell.CurrencyId));
         Assert.Equal(converted, result.Converted?.CurrencyId);
         Assert.Equal(value, result.Converted?.Value ?? 0, 3);
         Assert.Equal(converted is null, result.ConvertedCurrencyName is null);
+
+        // 추천 판매가는 1 디바인부터 디바인으로, 1 카오스부터 카오스로 보여 준다. 저장해 둔 결과를 다시 보여 줄 때도 같다.
+        foreach (var each in new[] { result, await service.RunAsync(plan) })
+        {
+            Assert.Equal(shown, each.Shown?.CurrencyId);
+            Assert.Equal(shownValue, each.Shown?.Value ?? 0, 3);
+            Assert.Equal(shown is null, each.ShownCurrencyName is null);
+        }
     }
 
     public void Dispose()

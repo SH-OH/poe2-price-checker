@@ -305,7 +305,8 @@ public partial class PriceWindow : Window
 
     /// <summary>한 줄로 줄인 결론. 예: "7 카오스".</summary>
     private static string ResultPrice(PriceCheckResult result, PriceCheckPlan plan) =>
-        result is { NeedsLogin: true, Reference: { } reference } ? ReferencePrice(reference, result.ReferenceCurrencyName)
+        ShownText(result) is { } shown ? shown
+        : result is { NeedsLogin: true, Reference: { } reference } ? ReferencePrice(reference, result.ReferenceCurrencyName)
         : result.Summary is not { } summary ? "매물 없음"
         : SellsAtReference(result, plan) ? ReferencePrice(result.Reference!, result.ReferenceCurrencyName)
         : result.Sell is { } sell ? $"{FormatNumber(sell.Amount)} {CurrencyLabel(sell.CurrencyId, result.SellCurrencyName)}"
@@ -478,8 +479,8 @@ public partial class PriceWindow : Window
         {
             SetVerdict(
                 plan?.Item.RawText.Length > 0 ? "추천 판매가 (게임 안 화폐 거래소 평균)" : "게임 안 화폐 거래소 평균",
-                ReferencePrice(known, result.ReferenceCurrencyName),
-                $"{FormatAgo(known.FetchedAt)} 받은 poe.ninja 시세입니다.",
+                ShownText(result) ?? ReferencePrice(known, result.ReferenceCurrencyName),
+                $"{ShownReferenceText(result)}{FormatAgo(known.FetchedAt)} 받은 poe.ninja 시세입니다.",
                 "판매자와 직접 거래하는 매물은 거래소가 로그인 없이는 보여 주지 않아 뺐습니다.",
                 big: true);
             ListingsPanel.Visibility = Visibility.Collapsed;
@@ -769,8 +770,8 @@ public partial class PriceWindow : Window
         {
             SetVerdict(
                 "추천 판매가 (게임 안 화폐 거래소 평균)",
-                ReferencePrice(result.Reference!, result.ReferenceCurrencyName),
-                $"직접 거래 매물 중 가장 싼 것 {cheapest} · {count}",
+                ShownText(result) ?? ReferencePrice(result.Reference!, result.ReferenceCurrencyName),
+                $"{ShownReferenceText(result)}직접 거래 매물 중 가장 싼 것 {cheapest} · {count}",
                 null,
                 big: true);
             ShowReason($"게임 안 화폐 거래소에서 이 비율로 팔면 됩니다. poe.ninja가 {FormatAgo(result.Reference!.FetchedAt)} 모은 평균 시세입니다. 아래 목록은 판매자와 직접 거래하는 매물입니다.");
@@ -781,7 +782,10 @@ public partial class PriceWindow : Window
         }
         else if (result.Sell is { } sell)
         {
-            SetVerdict(SellLabel(plan), $"{FormatNumber(sell.Amount)} {CurrencyLabel(sell.CurrencyId, result.SellCurrencyName)}", detail, null, big: true);
+            // 크게 쓴 값이 어림값이면, 거래소에 그대로 입력할 가격을 아래 줄에 함께 쓴다.
+            var exact = $"{FormatNumber(sell.Amount)} {CurrencyLabel(sell.CurrencyId, result.SellCurrencyName)}";
+            var shown = ShownText(result);
+            SetVerdict(SellLabel(plan), shown ?? exact, shown is null ? detail : $"올릴 가격 {exact} · {count}", null, big: true);
             var (speed, reason) = SellReason(sell);
             ShowSpeed(sell.Speed, speed);
             ShowReason($"{reason}\n가장 싼 매물은 {cheapest}, 싼 매물 {summary.SampleSize}개의 중간 가격은 {typical}입니다.\n"
@@ -801,6 +805,14 @@ public partial class PriceWindow : Window
                 + (summary.Converted ? " 화폐가 섞여 있어 poe.ninja 환율로 한 화폐로 바꿔 계산했습니다." : string.Empty));
         }
     }
+
+    /// <summary>추천 판매가를 카오스나 디바인으로 바꾼 글. 바꾸지 않았으면 null.</summary>
+    internal static string? ShownText(PriceCheckResult result) =>
+        result.Shown is { } shown ? $"약 {FormatNumber(shown.Value)} {CurrencyLabel(shown.CurrencyId, result.ShownCurrencyName)}" : null;
+
+    /// <summary>화폐 거래소 평균을 카오스로 바꿔 크게 썼을 때 아래 줄에 붙이는 원래 값.</summary>
+    private static string ShownReferenceText(PriceCheckResult result) =>
+        result.Shown is null ? string.Empty : $"{ReferencePrice(result.Reference!, result.ReferenceCurrencyName)} · ";
 
     private static string? ConvertedText(PriceCheckResult result) =>
         result.Converted is { } converted ? $"약 {FormatNumber(converted.Value)} {CurrencyLabel(converted.CurrencyId, result.ConvertedCurrencyName)}" : null;

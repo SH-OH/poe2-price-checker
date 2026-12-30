@@ -296,6 +296,35 @@ public sealed class PriceSpeedTests : IDisposable
         await Assert.ThrowsAsync<LoginRequiredException>(() => alone.RunAsync(plan));
     }
 
+    /// <summary>화폐를 복사했을 때도 1 카오스 이상이면 카오스로 보여 준다. 카오스 오브와 디바인 오브 자신은 그대로 엑잘티드다.</summary>
+    [Theory]
+    [InlineData("소멸의 오브", "chaos", 8)]
+    [InlineData("카오스 오브", null, 0)]
+    [InlineData("신성한 오브", null, 0)]
+    public async Task CopiedCurrencyIsShownInChaos(string name, string? shown, double value)
+    {
+        var prices = new FakeHandler().On(HttpMethod.Get, "type=Currency", """
+            {"core":{"items":[],"rates":{"exalted":250,"chaos":20},"primary":"divine","secondary":"chaos"},
+             "lines":[{"id":"exalted","primaryValue":0.004},{"id":"chaos","primaryValue":0.05},{"id":"annul","primaryValue":0.4}],"items":[]}
+            """);
+        using var ninja = new NinjaPriceClient("test", cacheRoot, prices, clock, periodicRefresh: false);
+        ninja.Use("Standard");
+        var trade = new FakeHandler()
+            .On(HttpMethod.Get, "data/stats", TestData.StatsJson(true))
+            .On(HttpMethod.Get, "data/items", TestData.ItemsJson(true))
+            .On(HttpMethod.Get, "data/static", TestData.StaticJson(true).Replace("""{"id":"sep",""", """{"id":"annul","text":"소멸의 오브"},{"id":"sep",""", StringComparison.Ordinal))
+            .On(HttpMethod.Post, "exchange/", """{"error":{"code":8,"message":"Unauthorized"}}""", HttpStatusCode.Unauthorized);
+        using var api = new TradeApiClient(ServerInfo.Kakao, "test", trade, clock: clock);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot, clock), ninja, clock);
+
+        var result = await service.RunAsync(
+            await service.PlanAsync(TestData.KoreanCurrency.Replace("신성한 오브", name, StringComparison.Ordinal), new PriceCheckOptions("Standard")));
+
+        Assert.Equal("exalted", result.Reference!.CurrencyId);
+        Assert.Equal(shown, result.Shown?.CurrencyId);
+        Assert.Equal(value, result.Shown?.Value ?? 0, 3);
+    }
+
     [Fact]
     public async Task ResultExpiresAfterFiveMinutes()
     {
