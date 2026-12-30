@@ -42,6 +42,7 @@ public sealed class TradeApiClient : IDisposable
     private readonly RateLimiter limiter;
     private readonly TimeProvider clock;
     private readonly Action<string> log;
+    private readonly ITradeMember? member;
 
     public TradeApiClient(
         ServerInfo server,
@@ -49,9 +50,11 @@ public sealed class TradeApiClient : IDisposable
         HttpMessageHandler? handler = null,
         RateLimiter? limiter = null,
         TimeProvider? clock = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        ITradeMember? member = null)
     {
         Server = server;
+        this.member = member;
         this.limiter = limiter ?? CreateLimiter();
         this.clock = clock ?? TimeProvider.System;
         this.log = log ?? (_ => { });
@@ -69,8 +72,27 @@ public sealed class TradeApiClient : IDisposable
 
     private (int Limit, DateTimeOffset At)? queryLimit;
 
-    /// <summary>거래소가 받는 검색 조건의 점수(QueryCost). 거절당한 적이 없으면 null.</summary>
-    public int? QueryLimit => queryLimit is { } known && clock.GetUtcNow() - known.At < QueryLimitLife ? known.Limit : null;
+    /// <summary>로그인한 검색에서 거래소가 받은 가장 큰 점수와 거절한 가장 작은 점수. 로그인했을 때의 제한은 공개되어 있지 않다.</summary>
+    private (int Accepted, int Refused, DateTimeOffset At)? memberLimit;
+
+    /// <summary>로그인한 브라우저가 답하지 않으면 이때까지 쓰지 않는다.</summary>
+    private DateTimeOffset memberPausedUntil = DateTimeOffset.MinValue;
+
+    private static readonly TimeSpan MemberPause = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// 거래소가 받는 검색 조건의 점수(QueryCost). 거절당한 적이 없으면 null.
+    /// 로그인한 검색이 거절당했으면 받은 점수와 거절당한 점수의 가운데를 준다. 그래야 몇 번 만에 실제 제한에 가까워진다.
+    /// </summary>
+    public int? QueryLimit => !CanUseMember ? GuestLimit : KnownMemberLimit is { } known ? (known.Accepted + known.Refused) / 2 : null;
+
+    /// <summary>로그인하지 않은 검색에서 받는 점수. 거절당한 적이 없으면 null.</summary>
+    private int? GuestLimit => queryLimit is { } known && clock.GetUtcNow() - known.At < QueryLimitLife ? known.Limit : null;
+
+    private (int Accepted, int Refused, DateTimeOffset At)? KnownMemberLimit =>
+        memberLimit is { } known && clock.GetUtcNow() - known.At < QueryLimitLife ? known : null;
+
+    private bool CanUseMember => member is { IsReady: true } && clock.GetUtcNow() >= memberPausedUntil;
 
     internal void LimitQueries(int limit)
     {
@@ -141,16 +163,12 @@ public sealed class TradeApiClient : IDisposable
         return await response.Content.ReadAsStringAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// 검색한다. 로그인하지 않고도 되는 검색은 늘 로그인 없이 보내고, 조건이 많아 안 되는 것만 로그인한 브라우저로 보낸다.
+    /// </summary>
     public async Task<SearchResponse> SearchAsync(string league, JsonObject body, CancellationToken cancellationToken = default, RequestWait? wait = null)
     {
         var cost = QueryCost.Of(body);
-        if (QueryLimit is { } limit && cost > limit)
-        {
-            // 거절당할 요청으로 검색 횟수를 쓰지 않는다.
-            log($"[거래소] 조건이 많아 보내지 않음 ({cost}점, 거래소가 받는 것은 {limit}점까지)");
-            throw new QueryTooComplexException(limit);
-        }
-
         using var response = await SendSearchAsync();
         var result = await ReadAsync<SearchResponse>(response, cancellationToken);
         log($"[거래소] 검색 결과: 전체 {result.Total}개, 받은 id {result.Result.Count}개, 검색 id {result.Id}");
@@ -158,9 +176,30 @@ public sealed class TradeApiClient : IDisposable
 
         async Task<HttpResponseMessage> SendSearchAsync()
         {
+            if (cost > (GuestLimit ?? QueryCost.GuestLimit) && CanUseMember)
+            {
+                try
+                {
+                    return await SendAsMemberAsync();
+                }
+                catch (MemberUnavailableException)
+                {
+                    // 아래에서 로그인하지 않은 검색으로 보낸다. 조건이 많으면 거절당하고, 부른 쪽이 줄여서 다시 찾는다.
+                    memberPausedUntil = clock.GetUtcNow() + MemberPause;
+                    log("[거래소] 로그인한 검색을 쓸 수 없어 로그인 없이 찾음");
+                }
+            }
+
+            if (GuestLimit is { } limit && cost > limit)
+            {
+                // 거절당할 요청으로 검색 횟수를 쓰지 않는다.
+                log($"[거래소] 조건이 많아 보내지 않음 ({cost}점, 거래소가 받는 것은 {limit}점까지)");
+                throw new QueryTooComplexException(limit);
+            }
+
             try
             {
-                return await SendAsync(SearchKey, () => Post($"search/{Uri.EscapeDataString(league)}", body), wait, cancellationToken);
+                return await SendAsync(SearchKey, CreateRequest, wait, cancellationToken);
             }
             catch (QueryTooComplexException) when (cost > QueryCost.GuestLimit)
             {
@@ -168,7 +207,47 @@ public sealed class TradeApiClient : IDisposable
                 throw new QueryTooComplexException(QueryCost.GuestLimit);
             }
         }
+
+        async Task<HttpResponseMessage> SendAsMemberAsync()
+        {
+            var known = KnownMemberLimit;
+            if (known is { } limit && cost >= limit.Refused)
+            {
+                log($"[거래소] 조건이 많아 보내지 않음 ({cost}점, 로그인한 검색도 {limit.Refused}점은 거절당함)");
+                throw new QueryTooComplexException(member: true);
+            }
+
+            try
+            {
+                var sent = await SendAsync(SearchKey, CreateRequest, wait, cancellationToken, asMember: true);
+                log($"[거래소] 로그인한 검색 {cost}점 받음");
+                if (known is { } before && cost > before.Accepted)
+                {
+                    memberLimit = before with { Accepted = cost };
+                }
+
+                return sent;
+            }
+            catch (TradeApiException ex) when (ex is not RateLimitedException)
+            {
+                // 로그인이 풀려도 같은 말로 거절하므로, 로그인이 살아 있는지부터 본다.
+                if (!await member!.CheckAsync(cancellationToken) || ex is not QueryTooComplexException)
+                {
+                    throw new MemberUnavailableException();
+                }
+
+                log($"[거래소] 로그인한 검색 {cost}점 거절당함");
+                var accepted = Math.Min(known?.Accepted ?? QueryCost.GuestLimit, cost - 1);
+                memberLimit = (accepted, cost, clock.GetUtcNow());
+                throw new QueryTooComplexException(member: true);
+            }
+        }
+
+        HttpRequestMessage CreateRequest() => Post($"search/{Uri.EscapeDataString(league)}", body);
     }
+
+    /// <summary>로그인한 브라우저로 보내지 못했을 때. 밖으로 나가지 않는다.</summary>
+    private sealed class MemberUnavailableException : Exception;
 
     public async Task<IReadOnlyList<FetchResult>> FetchAsync(string queryId, IReadOnlyList<string> ids, CancellationToken cancellationToken = default, RequestWait? wait = null, IReadOnlyList<string>? totals = null)
     {
@@ -200,7 +279,7 @@ public sealed class TradeApiClient : IDisposable
     /// <summary>
     /// 요청을 보낸다. wait를 받았으면 그래도 막혔을 때(브라우저에서 함께 쓴 경우 등) 풀리기를 기다려 한 번 더 보낸다.
     /// </summary>
-    private async Task<HttpResponseMessage> SendAsync(string key, Func<HttpRequestMessage> create, RequestWait? wait, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAsync(string key, Func<HttpRequestMessage> create, RequestWait? wait, CancellationToken cancellationToken, bool asMember = false)
     {
         try
         {
@@ -215,7 +294,7 @@ public sealed class TradeApiClient : IDisposable
         {
             var sentAt = await ReserveAsync(key, wait, cancellationToken);
             using var request = create();
-            return await SendOnceAsync(key, sentAt, request, cancellationToken);
+            return await SendOnceAsync(key, sentAt, request, asMember, cancellationToken);
         }
     }
 
@@ -259,10 +338,9 @@ public sealed class TradeApiClient : IDisposable
         }
     }
 
-    private async Task<HttpResponseMessage> SendOnceAsync(string key, DateTimeOffset sentAt, HttpRequestMessage request, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendOnceAsync(string key, DateTimeOffset sentAt, HttpRequestMessage request, bool asMember, CancellationToken cancellationToken)
     {
-
-        var label = $"{request.Method} {request.RequestUri}";
+        var label = $"{request.Method} {request.RequestUri}{(asMember ? " (로그인)" : string.Empty)}";
         var requestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         log($"[거래소] 요청 {label}{(requestBody is null ? "" : $" 본문 {Shorten(requestBody, 1500)}")}");
 
@@ -270,7 +348,9 @@ public sealed class TradeApiClient : IDisposable
         HttpResponseMessage response;
         try
         {
-            response = await http.SendAsync(request, cancellationToken);
+            response = asMember
+                ? await member!.SendAsync(request, cancellationToken) ?? throw new MemberUnavailableException()
+                : await http.SendAsync(request, cancellationToken);
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {

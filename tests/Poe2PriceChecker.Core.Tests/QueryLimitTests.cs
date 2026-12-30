@@ -198,6 +198,99 @@ public sealed class QueryLimitTests : IDisposable
         await Assert.ThrowsAsync<QueryTooComplexException>(() => service.RunAsync(plan, useCache: false));
     }
 
+    /// <summary>옵션이 많은 검색만 로그인해서 보내고, 매물 조회와 옵션이 적은 검색은 로그인 없이 보낸다.</summary>
+    [Fact]
+    public async Task SendsOnlyBigSearchesAsMember()
+    {
+        var site = new Site { Limit = QueryCost.GuestLimit };
+        var member = new Member { Limit = 100 };
+        using var api = Client(site, TimeProvider.System, member);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot));
+
+        var plan = await service.PlanAsync(Boots, new PriceCheckOptions("Standard"));
+        var result = await service.RunAsync(plan);
+        Assert.Equal((6, 0, LocalChecks.None), (On(plan).Count, plan.LeftOut.Count, plan.CheckedHere));
+        Assert.Equal((12, 10), (result.Total, result.Listings.Count));
+        Assert.Empty(site.Searches);
+        Assert.Single(member.Searches);
+        Assert.Equal(1, member.Requests);
+
+        plan.Stats.ForEach(stat => stat.Enabled = false);
+        plan.Stats[0].Enabled = true;
+        PlanFitter.Fit(plan, QueryCost.GuestLimit);
+        await api.SearchAsync("Standard", TradeQueryBuilder.BuildSearch(plan));
+        Assert.Single(site.Searches);
+        Assert.Equal(1, member.Requests);
+    }
+
+    /// <summary>로그인한 검색의 제한은 알려져 있지 않으므로, 거절당하면 범위를 반씩 좁혀 찾고 곧 더 거절당하지 않는다.</summary>
+    [Theory]
+    [InlineData(7)]
+    [InlineData(6)]
+    [InlineData(5)]
+    public async Task FindsTheMemberLimit(int limit)
+    {
+        var site = new Site { Limit = QueryCost.GuestLimit };
+        var member = new Member { Limit = limit };
+        using var api = Client(site, TimeProvider.System, member);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot));
+
+        var plan = await service.PlanAsync(Boots, new PriceCheckOptions("Standard"));
+        await service.RunAsync(plan);
+        Assert.InRange(member.Searches.Count + site.Searches.Count, 2, 5);
+        Assert.True(QueryCost.Of(TradeQueryBuilder.BuildSearch(plan)) <= limit);
+        Assert.True(On(plan).Count >= 4);
+
+        await service.RunAsync(await service.PlanAsync(Boots.Replace("+60", "+70"), new PriceCheckOptions("Standard")));
+        var before = member.Refused;
+        Assert.InRange(before, 1, 3);
+        await service.RunAsync(await service.PlanAsync(Boots.Replace("+60", "+80"), new PriceCheckOptions("Standard")));
+        Assert.Equal(before, member.Refused);
+
+        // 거래소 검색 창에는 로그인한 검색에도 제한이 있다고 알린다.
+        var market = new ItemSearchService(api, new TradeDataStore(api, cacheRoot));
+        var many = new ItemSearchQuery(new SearchTarget(SearchTargetKind.ItemKind, "장화", "종류 전체", "armour.boots"))
+        {
+            StatGroups = [new StatGroup(StatGroupKind.And, [.. Enumerable.Range(1, 30).Select(id => new StatCondition($"explicit.stat_{id}", 1))])],
+        };
+        var error = await Assert.ThrowsAsync<QueryTooComplexException>(() => market.SearchAsync(many, "Standard"));
+        Assert.True(error.Member);
+        Assert.Equal(before, member.Refused);
+    }
+
+    /// <summary>로그인이 풀렸거나 브라우저가 답하지 않으면 로그인하지 않은 때처럼 줄여 찾는다.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FallsBackToGuestSearch(bool loggedOut)
+    {
+        var site = new Site { Limit = QueryCost.GuestLimit };
+        var member = new Member { Limit = loggedOut ? QueryCost.GuestLimit : 100, LoggedOut = loggedOut, Silent = !loggedOut };
+        using var api = Client(site, TimeProvider.System, member);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot));
+
+        var plan = await service.PlanAsync(Boots, new PriceCheckOptions("Standard"));
+        var result = await service.RunAsync(plan);
+        Assert.Equal((4, 2, 6), (On(plan).Count, site.Searches.Count, result.Listings.Count));
+        Assert.Equal(1, member.Requests);
+
+        await service.RunAsync(await service.PlanAsync(Boots.Replace("+60", "+70"), new PriceCheckOptions("Standard")));
+        Assert.Equal(1, member.Requests);
+    }
+
+    /// <summary>필터만으로 제한을 넘으면 더 뺄 것이 없으므로 되풀이하지 않고 알린다.</summary>
+    [Fact]
+    public async Task StopsWhenNothingIsLeftToDrop()
+    {
+        var site = new Site { Limit = 0 };
+        var member = new Member { Limit = 0 };
+        using var api = Client(site, TimeProvider.System, member);
+        var service = new PriceCheckService(api, new TradeDataStore(api, cacheRoot));
+        var plan = await service.PlanAsync(Boots, new PriceCheckOptions("Standard"));
+        await Assert.ThrowsAsync<QueryTooComplexException>(() => service.RunAsync(plan));
+        Assert.InRange(member.Searches.Count + site.Searches.Count, 1, 9);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(cacheRoot))
@@ -206,8 +299,46 @@ public sealed class QueryLimitTests : IDisposable
         }
     }
 
-    private static TradeApiClient Client(Site site, TimeProvider clock) => new(ServerInfo.Kakao, "test", site,
-        new RateLimiter(new Dictionary<string, IReadOnlyList<RateLimitRule>> { ["data"] = [], ["search"] = [], ["fetch"] = [], ["exchange"] = [] }), clock);
+    private static TradeApiClient Client(Site site, TimeProvider clock, ITradeMember? member = null) => new(ServerInfo.Kakao, "test", site,
+        new RateLimiter(new Dictionary<string, IReadOnlyList<RateLimitRule>> { ["data"] = [], ["search"] = [], ["fetch"] = [], ["exchange"] = [] }), clock, member: member);
+
+    /// <summary>로그인한 브라우저 흉내. 점수가 Limit을 넘으면 거절한다.</summary>
+    private sealed class Member : ITradeMember
+    {
+        private readonly HttpMessageInvoker site;
+        private readonly Site inner = new();
+        private bool ready = true;
+
+        public Member() => site = new HttpMessageInvoker(inner);
+
+        public int Limit { get => inner.Limit; set => inner.Limit = value; }
+
+        public bool LoggedOut { get; init; }
+
+        public bool Silent { get; init; }
+
+        public int Requests { get; private set; }
+
+        public List<int> Searches => inner.Searches;
+
+        public int Refused => Searches.Count(cost => cost > Limit);
+
+        public bool IsReady => ready;
+
+        public async Task<HttpResponseMessage?> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            if (Silent)
+            {
+                return null;
+            }
+
+            var sent = new HttpRequestMessage(request.Method, new Uri(ServerInfo.Kakao.ApiBase, request.RequestUri!)) { Content = request.Content };
+            return await site.SendAsync(sent, cancellationToken);
+        }
+
+        public Task<bool> CheckAsync(CancellationToken cancellationToken) => Task.FromResult(ready = !LoggedOut);
+    }
 
     /// <summary>점수가 Limit을 넘는 검색을 실제 거래소와 같은 글로 거절한다.</summary>
     private sealed class Site : HttpMessageHandler

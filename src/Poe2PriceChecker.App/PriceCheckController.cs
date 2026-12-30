@@ -17,7 +17,8 @@ namespace Poe2PriceChecker.App;
 
 /// <summary>단축키 → 아이템 복사 → 검색 → 시세 창 표시를 잇는다.</summary>
 /// <param name="updateSettings">설정 하나를 바꿔 저장한다 (시세표 정렬, 창 자리 등).</param>
-internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action<Action<AppSettings>> updateSettings) : IDisposable
+/// <param name="tradeLogin">카카오 거래소에 로그인한 브라우저. 설정에서 켰을 때만 쓴다.</param>
+internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action<Action<AppSettings>> updateSettings, TradeLogin tradeLogin) : IDisposable
 {
     /// <summary>비싼 아이템의 "시세 새로 받기"를 다시 누를 수 있기까지의 시간. 거래소 요청 제한을 아끼려는 것.</summary>
     private static readonly TimeSpan ValuingCooldown = TimeSpan.FromMinutes(5);
@@ -78,7 +79,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             limiters[settings.Server] = limiter = TradeApiClient.CreateLimiter();
         }
 
-        api = new TradeApiClient(server, userAgent, limiter: limiter, log: Log.Write);
+        api = new TradeApiClient(server, userAgent, limiter: limiter, log: Log.Write, member: settings is { UseTradeLogin: true, Server: GameServer.Kakao } ? tradeLogin : null);
 
         // 화폐와 고유 아이템은 두 서버 모두 거래소에 묻기 전에 시세표 값을 먼저 보여 준다. 거래소 검색 횟수를 아끼려는 것이다.
         ninja = new NinjaPriceClient(userAgent, AppPaths.CacheDirectory, log: Log.Write);
@@ -109,6 +110,13 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         _ = valuables.RefreshAsync();
         _ = WarmUpAsync(store);
     }
+
+    /// <summary>조건이 많아 일부를 빼고 찾았을 때 덧붙일 말. 로그인해도 달라지지 않으면 null.</summary>
+    private string? LoginHint() =>
+        settings.Server != GameServer.Kakao || tradeLogin.IsReady ? null
+        : !settings.UseTradeLogin ? "설정에서 거래소 로그인을 켜면 옵션을 더 넣을 수 있습니다."
+        : tradeLogin.State == TradeLoginState.LoggedOut ? "거래소 로그인이 풀려 있습니다. 설정에서 다시 로그인하면 옵션을 더 넣을 수 있습니다."
+        : null;
 
     /// <summary>
     /// 요청 방식(User-Agent, HTTP 버전)별로 거래소 응답 시간을 잰다. 마지막으로 본 아이템의 검색 조건을 쓰고,
@@ -231,7 +239,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         if (searchWindow is null)
         {
             // 닫아도 숨기기만 하므로 프로그램을 끌 때까지 이 창 하나를 계속 쓴다.
-            searchWindow = new SearchWindow();
+            searchWindow = new SearchWindow { LoginHint = LoginHint };
             searchWindow.Searched += OnSearched;
             searchWindow.Closed += (_, _) => searchWindow = null;
             WindowMemory.Attach(searchWindow, "Search", settings, updateSettings);
@@ -697,7 +705,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
     /// <summary>목록의 아이템 시세를 차례로 받는다. 창을 닫아도 계속 받는다.</summary>
     private async Task CollectValuablesAsync()
     {
-        if (valuing is not null || service is not { } current || valuables is not { } client || valuableBook is not { } book || ninja is not { } table)
+        if (valuing is not null || store is not { } dataSource || valuables is not { } client || valuableBook is not { } book || ninja is not { } table)
         {
             return;
         }
@@ -742,8 +750,12 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
 
             lastValuing = now;
             var items = client.Current.Items.OrderByDescending(item => item.Exalted).ToList();
+
+            // 한꺼번에 여러 번 찾는 일이라 내 계정으로는 보내지 않는다. 로그인 없이 안 되는 것은 건너뛴다.
+            using var guest = new TradeApiClient(ServerInfo.For(settings.Server), App.UserAgent(settings.Contact), limiter: limiters[settings.Server], log: Log.Write);
+            var guestService = new PriceCheckService(guest, dataSource, table);
             var saved = await ValuablePriceCollector.CollectAsync(
-                current, items, settings.ToOptions(), book, table.ExaltedPerUnit, progress, Log.Write, cancellationToken: mine.Token);
+                guestService, items, settings.ToOptions(), book, table.ExaltedPerUnit, progress, Log.Write, cancellationToken: mine.Token);
             valueMessage = $"다 받았습니다. {items.Count}개 가운데 {saved}개의 시세를 저장했어요.";
         }
         catch (RateLimitedException ex)
@@ -855,6 +867,11 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             if (plan.LeftOut.Count > 0 || plan.LeftOutConditions.Count > 0)
             {
                 Log.Write($"[검색] 거래소가 다 받지 않아 뺀 조건: {string.Join(", ", plan.LeftOutConditions.Concat(plan.LeftOut.Select(stat => stat.Match.Stat.Id)))}");
+                if (settings.UseTradeLogin && tradeLogin is { Enabled: true, State: TradeLoginState.Unknown })
+                {
+                    // 켤 때 인터넷이 끊겨 있었거나 브라우저에 문제가 있었던 것이다. 다음 검색을 위해 다시 확인해 둔다.
+                    _ = tradeLogin.CheckAsync(CancellationToken.None);
+                }
             }
 
             Log.Write($"[검색] 완료 {watch.ElapsedMilliseconds}ms{(result.CachedAt is null ? "" : " (최근 결과 다시 씀)")}");
@@ -911,6 +928,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             window = new PriceWindow
             {
                 Allowance = plan => api?.GetAllowance(plan.Mode == PriceCheckMode.Exchange),
+                LoginHint = LoginHint,
                 ValuablePriceText = ValuablePriceText,
                 ListingPage = (listing, league) => search?.ListingPage(listing, league),
             };

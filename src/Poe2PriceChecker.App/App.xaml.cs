@@ -25,6 +25,7 @@ public partial class App : Application
     private HotkeyManager? hotkeys;
     private PriceCheckController? controller;
     private GameLauncher? launcher;
+    private TradeLogin? tradeLogin;
     private BuildCatalogClient? builds;
     private BuildSeenStore? seenBuilds;
     private BuildWindow? buildWindow;
@@ -59,7 +60,8 @@ public partial class App : Application
         AppUpdater.CleanUpPreviousUpdate();
         settings = SettingsStore.Load();
         hotkeys = new HotkeyManager();
-        controller = new PriceCheckController(hotkeys, UpdateSettings);
+        tradeLogin = new TradeLogin(GameLauncher.KakaoLoginFolder, message => tray?.ShowBalloonTip(5000, "POE2 시세 확인", message, Forms.ToolTipIcon.Info));
+        controller = new PriceCheckController(hotkeys, UpdateSettings, tradeLogin);
         controller.Apply(settings);
         CreateTray();
 
@@ -75,6 +77,7 @@ public partial class App : Application
 
         tray!.ShowBalloonTip(4000, "POE2 시세 확인", $"아이템에 마우스를 올리고 {settings.Hotkey}: 시세 확인\n{settings.TableHotkey}: 화폐 시세표, {settings.BuildHotkey}: 빌드 찾기, {settings.SearchHotkey}: 거래소 검색, {settings.ValuableHotkey}: 비싼 아이템, {settings.RewardHotkey}: 보상 고르기", Forms.ToolTipIcon.Info);
 
+        ApplyTradeLogin();
         updater = new AppUpdater(UserAgent(settings.Contact));
         if (settings.CheckForUpdates)
         {
@@ -82,6 +85,32 @@ public partial class App : Application
         }
 
         Dispatcher.BeginInvoke(PreloadPriceWindow, DispatcherPriority.ApplicationIdle);
+    }
+
+    /// <summary>거래소 로그인을 설정에 맞춘다. 카카오 거래소에서만 쓴다.</summary>
+    private async void ApplyTradeLogin()
+    {
+        try
+        {
+            await (tradeLogin?.ApplyAsync(settings is { UseTradeLogin: true, Server: Core.GameServer.Kakao }) ?? Task.CompletedTask);
+        }
+        catch (Exception ex)
+        {
+            // 로그인하지 못해도 로그인 없는 검색은 된다.
+            Log.Write($"[거래소 로그인] 준비 실패: {ex}");
+        }
+    }
+
+    /// <summary>"게임 실행"과 설정이 함께 쓴다. 카카오 로그인을 지울 때는 같은 폴더를 쓰는 거래소 로그인도 끈다.</summary>
+    private GameLauncher Launcher()
+    {
+        if (launcher is null)
+        {
+            launcher = new GameLauncher(message => tray?.ShowBalloonTip(3000, "POE2 시세 확인", message, Forms.ToolTipIcon.Info));
+            launcher.ClearingLogin += () => tradeLogin?.Stop();
+        }
+
+        return launcher;
     }
 
     private static void PreloadPriceWindow()
@@ -268,10 +297,9 @@ public partial class App : Application
 
     private void LaunchGame()
     {
-        launcher ??= new GameLauncher(message => tray?.ShowBalloonTip(3000, "POE2 시세 확인", message, Forms.ToolTipIcon.Info));
         try
         {
-            launcher.Launch(settings.Server);
+            Launcher().Launch(settings.Server);
         }
         catch (Exception ex)
         {
@@ -403,18 +431,20 @@ public partial class App : Application
 
     private void OpenSettings()
     {
-        launcher ??= new GameLauncher(message => tray?.ShowBalloonTip(3000, "POE2 시세 확인", message, Forms.ToolTipIcon.Info));
         // 설정 창에서 단축키를 새로 누를 때 지금 단축키가 가로채지 않게 잠시 풀어 둔다. 창을 닫으면 다시 건다.
         UnregisterHotkeys();
 
-        var window = new SettingsWindow(settings, launcher);
+        var window = new SettingsWindow(settings, Launcher(), tradeLogin!);
         if (window.ShowDialog() == true && window.Result is { } updated)
         {
             settings = updated;
             SettingsStore.Save(settings);
             controller?.Apply(settings);
-            Log.Write($"설정 저장: 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}, {settings.TableHotkey}, {settings.BuildHotkey}, {settings.SearchHotkey}, {settings.ValuableHotkey}, {settings.RewardHotkey}");
+            Log.Write($"설정 저장: 거래소 로그인 {(settings.UseTradeLogin ? "씀" : "안 씀")}, 서버 {settings.Server}, 리그 {settings.League}, 단축키 {settings.Hotkey}, {settings.TableHotkey}, {settings.BuildHotkey}, {settings.SearchHotkey}, {settings.ValuableHotkey}, {settings.RewardHotkey}");
         }
+
+        // 저장하지 않고 닫았어도, 로그인해 보려고 띄운 브라우저는 설정에 맞춰 끈다.
+        ApplyTradeLogin();
 
         if (!string.IsNullOrEmpty(settings.League))
         {
@@ -485,6 +515,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         controller?.Dispose();
+        tradeLogin?.Dispose();
         builds?.Dispose();
         hotkeys?.Dispose();
         updater?.Dispose();

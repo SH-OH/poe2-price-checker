@@ -162,19 +162,24 @@ public class TradeApiException(string message, Exception? inner = null) : Except
 
 /// <summary>
 /// 거래소가 로그인하지 않은 요청을 받지 않을 때. 2026-12-29에 카카오 화폐 거래소(묶음 매물)가 이렇게 답했다.
-/// 이 프로그램은 거래소에 로그인하지 않으므로, 시세표에 있는 것은 poe.ninja 시세로 대신 보여 준다.
+/// 거래소 로그인을 켜도 옵션이 많은 아이템 검색에만 쓰므로, 시세표에 있는 것은 poe.ninja 시세로 대신 보여 준다.
 /// </summary>
 public sealed class LoginRequiredException() : TradeApiException("거래소가 로그인 없이는 이 매물을 보여 주지 않습니다.");
 
 /// <summary>
 /// 거래소가 조건이 너무 많다고 거절할 때. 2026-12-30에 거래소가 로그인하지 않은 검색이 쓸 수 있는 조건 수를 크게 줄였다.
-/// limit은 받는 점수(QueryCost)이고, 모르면 null이다.
+/// limit은 받는 점수(QueryCost)이고, 모르면 null이다. member는 로그인한 검색이 거절당했는지다.
 /// </summary>
-public sealed class QueryTooComplexException(int? limit = null) : TradeApiException(
+public sealed class QueryTooComplexException(int? limit = null, bool member = false) : TradeApiException(
     "조건이 많아 거래소가 받지 않았습니다. "
-    + (limit is > 3
-        ? $"로그인하지 않은 검색은 아이템 종류를 고르면 옵션 {limit - 2}개까지, 희귀도까지 고르면 {limit - 3}개까지만 받습니다. 옵션이나 필터를 줄여 주세요."
-        : "옵션이나 필터를 줄여 주세요."));
+    + (member
+        ? "로그인한 검색에도 조건 수 제한이 있습니다. 옵션이나 필터를 줄여 주세요."
+        : limit is > 3
+            ? $"로그인하지 않은 검색은 아이템 종류를 고르면 옵션 {limit - 2}개까지, 희귀도까지 고르면 {limit - 3}개까지만 받습니다. 옵션이나 필터를 줄여 주세요."
+            : "옵션이나 필터를 줄여 주세요."))
+{
+    public bool Member { get; } = member;
+}
 
 /// <summary>요청 제한에 걸렸을 때. 몇 초 뒤에 다시 하면 되는지 알려 준다.</summary>
 public sealed class RateLimitedException(TimeSpan retryAfter)

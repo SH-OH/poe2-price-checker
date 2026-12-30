@@ -19,6 +19,9 @@ internal sealed class GameLauncher(Action<string> notify)
 
     private KakaoLaunchWindow? kakaoWindow;
 
+    /// <summary>로그인 폴더를 지우기 전. 이 폴더를 쓰는 다른 브라우저를 먼저 꺼야 지워진다.</summary>
+    public event Action? ClearingLogin;
+
     public void Launch(GameServer server)
     {
         if (IsGameRunning())
@@ -50,6 +53,7 @@ internal sealed class GameLauncher(Action<string> notify)
     public bool ClearKakaoLogin()
     {
         kakaoWindow?.Close();
+        ClearingLogin?.Invoke();
         for (var attempt = 0; attempt < 5; attempt++)
         {
             try
