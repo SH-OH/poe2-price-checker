@@ -19,7 +19,8 @@ public sealed class SavedResults(string folder, Action<string>? log = null)
     /// <summary>매물에 담는 내용의 뜻이 바뀌면 올린다. 예전 판의 파일은 읽지 않고 새로 찾는다.</summary>
     private const int Version = 1;
 
-    private static readonly JsonSerializerOptions Options = new()
+    /// <summary>매물을 파일에 적는 방법. 즐겨찾기도 같이 쓴다.</summary>
+    internal static readonly JsonSerializerOptions Options = new()
     {
         // 계산해서 얻는 값(예: MarketListing.UnitPrice)은 저장하지 않는다.
         IgnoreReadOnlyProperties = true,
