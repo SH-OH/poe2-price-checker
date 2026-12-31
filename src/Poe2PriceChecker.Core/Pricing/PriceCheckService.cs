@@ -59,6 +59,15 @@ public sealed class PriceCheckResult
     /// <summary>Converted의 화폐 이름.</summary>
     public string? ConvertedCurrencyName { get; init; }
 
+    /// <summary>
+    /// 추천 판매가를 읽기 쉬운 큰 화폐로 바꾼 값. 1 디바인 이상이면 디바인, 1 카오스 이상이면 카오스다.
+    /// 이미 그 화폐이거나, 1 카오스가 안 되거나, 환율을 모르면 null이고 원래 화폐 그대로 보여 준다.
+    /// </summary>
+    public NinjaReference? Shown { get; init; }
+
+    /// <summary>Shown의 화폐 이름.</summary>
+    public string? ShownCurrencyName { get; init; }
+
     /// <summary>매물은 받았지만 추천 판매가를 정하려고 매물을 더 받는 중인 중간 결과. 곧 완성된 결과가 이어서 온다.</summary>
     public bool SellPending { get; init; }
 
@@ -328,8 +337,13 @@ public sealed class PriceCheckService(
             }
         }
 
+        // 복사한 화폐류는 화폐 거래소 평균이 추천 판매가다.
+        NinjaReference? ShownReference(NinjaReference known) =>
+            plan.Item.RawText.Length > 0 ? InBigCurrency(known.Value, known.CurrencyId, plan.ExchangeWant?.Id) : null;
+
         PriceCheckResult ReferenceOnly(NinjaReference known)
         {
+            var shown = ShownReference(known);
             var only = new PriceCheckResult
             {
                 Mode = plan.Mode,
@@ -337,6 +351,8 @@ public sealed class PriceCheckService(
                 Listings = [],
                 Reference = known,
                 ReferenceCurrencyName = catalog.CurrencyName(known.CurrencyId),
+                Shown = shown,
+                ShownCurrencyName = shown is null ? null : catalog.CurrencyName(shown.CurrencyId),
                 Status = ListingStatus.Online,
                 NeedsLogin = true,
             };
@@ -355,6 +371,10 @@ public sealed class PriceCheckService(
                 : sell is not null ? Convert(sell.Amount, sell.CurrencyId)
                 : summary is not null ? Convert(summary.TypicalAmount, summary.TypicalCurrencyId)
                 : null;
+            var shown = sellPending ? null
+                : sell is not null ? InBigCurrency(sell.Amount, sell.CurrencyId)
+                : plan.Mode == PriceCheckMode.Exchange && reference is not null && summary is not null ? ShownReference(reference)
+                : null;
             return new PriceCheckResult
             {
                 Mode = plan.Mode,
@@ -371,6 +391,8 @@ public sealed class PriceCheckService(
                 SellCurrencyName = sell is null ? null : catalog.CurrencyName(sell.CurrencyId),
                 Converted = converted,
                 ConvertedCurrencyName = converted is null ? null : catalog.CurrencyName(converted.CurrencyId),
+                Shown = shown,
+                ShownCurrencyName = shown is null ? null : catalog.CurrencyName(shown.CurrencyId),
             };
         }
     }
@@ -447,6 +469,28 @@ public sealed class PriceCheckService(
         return ninja.ExaltedPerUnit("divine") is { } divine && divine > 0 && amount >= divine
             ? new NinjaReference(amount / divine, "divine", at)
             : null;
+    }
+
+    /// <summary>
+    /// 1 디바인 이상이면 디바인으로, 1 카오스 이상이면 카오스로 바꾼다. 이미 그 화폐이거나 바꿀 수 없으면 null.
+    /// itemId는 파는 것이 화폐일 때 그 화폐로, 카오스 오브의 값을 "1 카오스"라고 하지 않으려고 받는다.
+    /// </summary>
+    private NinjaReference? InBigCurrency(double amount, string currencyId, string? itemId = null)
+    {
+        if (ninja?.FetchedAt is not { } at || ninja.ExaltedPerUnit(currencyId) is not { } rate || rate <= 0)
+        {
+            return null;
+        }
+
+        foreach (var big in (string[])["divine", "chaos"])
+        {
+            if (ninja.ExaltedPerUnit(big) is { } bigRate && bigRate > 0 && amount * rate >= bigRate)
+            {
+                return big == currencyId || big == itemId ? null : new NinjaReference(amount * rate / bigRate, big, at);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>매물의 옵션이 수치와 상관없이 내 아이템에도 있는지 가리는 방법. 게임에서 복사한 아이템이 아니면 언제나 false다.</summary>
@@ -581,6 +625,8 @@ public sealed class PriceCheckService(
                 SellCurrencyName = entry.Result.SellCurrencyName,
                 Converted = entry.Result.Converted,
                 ConvertedCurrencyName = entry.Result.ConvertedCurrencyName,
+                Shown = entry.Result.Shown,
+                ShownCurrencyName = entry.Result.ShownCurrencyName,
             };
         }
     }
