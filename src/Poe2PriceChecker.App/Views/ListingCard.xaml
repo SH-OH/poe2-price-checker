@@ -199,6 +199,19 @@
         <Button Content="웹 거래소에서 사기" Click="OnBuyOnWebClick" HorizontalAlignment="Right" Margin="0,5,0,0" Padding="9,3" FontSize="12"
                 ToolTip="브라우저의 거래소에서 이 매물만 바로 엽니다. 로그인한 뒤 '은신처로 이동'을 누르면 판매자 은신처로 갑니다."
                 Visibility="{Binding CanBuyOnWeb, Converter={StaticResource Visible}}" />
+        <Button Content="{Binding FavoriteLabel}" Click="OnFavoriteClick" HorizontalAlignment="Right" Margin="0,5,0,0" Padding="9,3" FontSize="12"
+                ToolTip="{Binding FavoriteHelp}" Visibility="{Binding CanFavorite, Converter={StaticResource Visible}}">
+          <Button.Style>
+            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsFavorite}" Value="True">
+                  <Setter Property="Foreground" Value="{StaticResource Gold}" />
+                  <Setter Property="BorderBrush" Value="{StaticResource Bronze}" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Button.Style>
+        </Button>
       </StackPanel>
     </Grid>
   </Border>

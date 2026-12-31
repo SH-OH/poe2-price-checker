@@ -270,6 +270,8 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
     private readonly Action<string> log = log ?? (_ => { });
     private readonly List<(string Key, ItemSearchResult Result)> recent = [];
 
+    public GameServer Server => api.Server.Server;
+
     /// <summary>찾을 대상에 맞는 거래소에서 몇 번 더 찾을 수 있는지. 아직 모르면 null.</summary>
     public RequestAllowance? GetAllowance(SearchTarget? target) => api.GetAllowance(exchange: target?.Kind == SearchTargetKind.Exchange);
 
@@ -807,6 +809,22 @@ public sealed partial class ItemSearchService(TradeApiClient api, TradeDataStore
         }
 
         return removed;
+    }
+
+    /// <summary>
+    /// 매물이 거래소에 아직 있는지 확인하고 지금 가격을 받는다. 조회만 하므로 검색 횟수는 쓰지 않는다.
+    /// </summary>
+    /// <param name="onChecked">10개씩 받을 때마다 부른다. 매물 번호와 지금 매물이고, 팔렸거나 내려갔으면 null이다.</param>
+    public async Task CheckAsync(IReadOnlyList<MarketListing> listings, Action<IReadOnlyDictionary<string, MarketListing?>> onChecked, CancellationToken cancellationToken = default, RequestWait? wait = null)
+    {
+        var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
+        foreach (var page in listings.Where(listing => listing.Id is not null).Chunk(PageSize))
+        {
+            var found = await api.FetchAsync(string.Empty, [.. page.Select(listing => listing.Id!)], cancellationToken, wait ?? new RequestWait());
+            cancellationToken.ThrowIfCancellationRequested();
+            onChecked(page.ToDictionary(listing => listing.Id!, listing =>
+                found.FirstOrDefault(item => item.Id == listing.Id) is { } item ? ReadListing(item, catalog, listing.Name, includesOffline: true, ExaltedPerUnit) : null));
+        }
     }
 
     /// <summary>한 쪽이 모두 팔린 매물이면 살 수 있는 매물이 나올 때까지 다음 쪽을 이어서 받는다.</summary>

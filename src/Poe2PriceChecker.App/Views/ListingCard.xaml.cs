@@ -30,9 +30,14 @@ public partial class ListingCard : UserControl
     /// <summary>"웹 거래소에서 사기"를 눌렀을 때. sender는 이 칸이다.</summary>
     public event RoutedEventHandler? BuyOnWebClick;
 
+    /// <summary>"즐겨찾기"를 눌렀을 때. sender는 이 칸이다.</summary>
+    public event RoutedEventHandler? FavoriteClick;
+
     private void OnModClick(object sender, RoutedEventArgs e) => ModClick?.Invoke(sender, e);
 
     private void OnBuyOnWebClick(object sender, RoutedEventArgs e) => BuyOnWebClick?.Invoke(this, e);
+
+    private void OnFavoriteClick(object sender, RoutedEventArgs e) => FavoriteClick?.Invoke(this, e);
 
     private void OnSkillDetailClick(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as SearchWindow.SkillRow)?.Toggle();
 
