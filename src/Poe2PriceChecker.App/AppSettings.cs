@@ -46,6 +46,9 @@ public sealed class AppSettings
     /// <summary>찾을 옵션 수치. 내 아이템 수치의 몇 % 이상인 매물을 찾을지.</summary>
     public int StatMinPercent { get; set; } = 100;
 
+    /// <summary>시세 창의 "검색 조건"에서 마지막에 고른 체크.</summary>
+    public FilterMemory PriceChecks { get; set; } = new();
+
     /// <summary>
     /// 찾을 옵션 수치를 마지막으로 고친 판. 1: 기본값이 90에서 100으로 바뀐 뒤(v1.40.1).
     /// 예전 설정 파일에는 이 값이 없어서 0으로 읽히고, 처음 읽을 때 한 번 고친다.
