@@ -27,6 +27,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
     private SearchWindow? searchWindow;
     private ItemSearchService? search;
     private readonly SearchHistory searchHistory = new(AppPaths.SearchHistoryFile, Log.Write);
+    private readonly FavoriteListings favorites = new(AppPaths.FavoritesFile, Log.Write);
     private ValuableWindow? valuableWindow;
     private ValuableCatalogClient? valuables;
     private ValuablePriceBook? valuableBook;
@@ -239,7 +240,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
         if (searchWindow is null)
         {
             // 닫아도 숨기기만 하므로 프로그램을 끌 때까지 이 창 하나를 계속 쓴다.
-            searchWindow = new SearchWindow { LoginHint = LoginHint };
+            searchWindow = new SearchWindow { LoginHint = LoginHint, Favorites = favorites };
             searchWindow.Searched += OnSearched;
             searchWindow.Closed += (_, _) => searchWindow = null;
             WindowMemory.Attach(searchWindow, "Search", settings, updateSettings);

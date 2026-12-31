@@ -67,6 +67,12 @@ public partial class SearchWindow : Window
     /// <summary>조건이 많아 거절당했을 때 거래소 로그인을 권하는 말. 권할 것이 없으면 null을 준다.</summary>
     public Func<string?>? LoginHint { get; init; }
 
+    /// <summary>즐겨찾기한 매물. 없으면 즐겨찾기 버튼을 보이지 않는다.</summary>
+    public FavoriteListings? Favorites { get; init; }
+
+    /// <summary>즐겨찾기한 매물이 아직 있는지 확인하는 중이면 그것을 멈추는 손잡이.</summary>
+    private CancellationTokenSource? checking;
+
     public SearchWindow()
     {
         InitializeComponent();
@@ -94,6 +100,11 @@ public partial class SearchWindow : Window
         PickPanel.CloseRequested += ClosePicks;
         PickPanel.BuyOnWeb += OpenListing;
         PickPanel.ShowInList += ShowInList;
+        FavoriteList.CloseRequested += CloseFavorites;
+        FavoriteList.BuyOnWeb += OpenListing;
+        FavoriteList.CheckRequested += () => _ = CheckFavoritesAsync();
+        FavoriteList.RemoveGoneRequested += RemoveGoneFavorites;
+        FavoriteList.Toggled += OnFavoriteToggled;
         UpdateFilterHeader();
         EmptyText.Text = StartHint;
         FooterText.Text = "Esc로 닫기 · Grinding Gear Games, 카카오게임즈와 관련 없는 비공식 도구입니다.";
@@ -132,6 +143,7 @@ public partial class SearchWindow : Window
             allowanceTimer.Stop();
             running?.Cancel();
             picking?.Cancel();
+            checking?.Cancel();
         };
         waitTimer.Tick += (_, _) => EmptyText.Text = SearchingText();
         conditionTimer.Tick += (_, _) => _ = SearchAsync(reuse: true);
@@ -155,6 +167,7 @@ public partial class SearchWindow : Window
         {
             allowanceTimer.Stop();
             ClosePopups();
+            CloseFavorites();
             return;
         }
 
@@ -187,6 +200,7 @@ public partial class SearchWindow : Window
 
         running?.Cancel();
         ClosePicks();
+        CloseFavorites();
         waitTimer.Stop();
         conditionTimer.Stop();
         service = newService;
@@ -196,6 +210,7 @@ public partial class SearchWindow : Window
         target = null;
         result = null;
         ServerText.Text = $"{marketText} · {leagueName}";
+        ShowFavoriteCount();
         SearchButton.IsEnabled = false;
         SearchButton.Content = "검색";
         ShowMessage("거래소의 아이템 목록을 받는 중입니다...");
@@ -394,6 +409,12 @@ public partial class SearchWindow : Window
             return;
         }
 
+        if (FavoriteList.IsOpen)
+        {
+            CloseFavorites();
+            return;
+        }
+
         if (StatPopup.IsOpen)
         {
             FinishStats();
@@ -411,8 +432,8 @@ public partial class SearchWindow : Window
     /// <summary>Enter를 눌렀을 때. 시세 창이 Enter를 전역 단축키로 잡고 있으면 그쪽에서 부른다.</summary>
     public void HandleEnter()
     {
-        // 추천에 가려진 검색 칸에서 새로 찾지 않는다.
-        if (PickPanel.IsOpen)
+        // 추천이나 즐겨찾기에 가려진 검색 칸에서 새로 찾지 않는다.
+        if (PickPanel.IsOpen || FavoriteList.IsOpen)
         {
             return;
         }
@@ -549,6 +570,7 @@ public partial class SearchWindow : Window
     private void StopSearch()
     {
         ClosePicks();
+        CloseFavorites();
         running?.Cancel();
         running = null;
         waitTimer.Stop();
@@ -1011,7 +1033,7 @@ public partial class SearchWindow : Window
             {
                 if (i >= listings.Count || !ReferenceEquals(listings[i].Listing, found.Listings[i]))
                 {
-                    listings.Insert(i, new ListingRow(found.Listings[i], ConditionOf));
+                    listings.Insert(i, NewRow(found.Listings[i]));
                 }
             }
         }
@@ -1020,7 +1042,7 @@ public partial class SearchWindow : Window
             listings.Clear();
             foreach (var listing in found.Listings)
             {
-                listings.Add(new ListingRow(listing, ConditionOf));
+                listings.Add(NewRow(listing));
             }
 
             ListingList.ScrollIntoView(listings[0]);
@@ -1260,6 +1282,151 @@ public partial class SearchWindow : Window
         }
     }
 
+    // ---- 즐겨찾기 ----
+
+    private ListingRow NewRow(MarketListing listing) => new(listing, ConditionOf)
+    {
+        CanFavorite = Favorites is not null && FavoriteListings.CanAdd(listing),
+        IsFavorite = service is { } current && Favorites?.Has(current.Server, league, listing.Id) == true,
+    };
+
+    private void OnFavoriteClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ListingRow { Listing.Id: { } id } row || Favorites is not { } favorites || service is not { } current)
+        {
+            return;
+        }
+
+        if (row.IsFavorite)
+        {
+            favorites.Remove(current.Server, league, id);
+        }
+        else if (!favorites.Add(current.Server, league, row.Listing))
+        {
+            row.FavoriteLabel = $"{FavoriteListings.Max}개가 꽉 찼어요";
+            return;
+        }
+
+        MarkFavorites();
+    }
+
+    /// <summary>즐겨찾기 화면에서 뺐거나, 뺐던 것을 다시 담았다.</summary>
+    private void OnFavoriteToggled(FavoriteListing favorite, bool keep)
+    {
+        if (keep)
+        {
+            Favorites?.Add(favorite);
+        }
+        else
+        {
+            Favorites?.Remove(favorite.Server, favorite.League, favorite.Id);
+        }
+
+        MarkFavorites();
+    }
+
+    /// <summary>즐겨찾기한 매물을 검색 결과에도 표시하고 몇 개인지 고친다.</summary>
+    private void MarkFavorites()
+    {
+        foreach (var row in listings)
+        {
+            row.IsFavorite = service is { } current && Favorites?.Has(current.Server, league, row.Listing.Id) == true;
+        }
+
+        ShowFavoriteCount();
+    }
+
+    private IReadOnlyList<FavoriteListing> CurrentFavorites() =>
+        Favorites is { } favorites && service is { } current ? favorites.For(current.Server, league) : [];
+
+    private void ShowFavoriteCount()
+    {
+        var count = CurrentFavorites().Count;
+        FavoritesButton.Content = count > 0 ? $"★ 즐겨찾기 {count}" : "★ 즐겨찾기";
+        FavoritesButton.Visibility = Favorites is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnFavoritesClick(object sender, RoutedEventArgs e)
+    {
+        if (service is null)
+        {
+            return;
+        }
+
+        ClosePopups();
+        ClosePicks();
+        var saved = CurrentFavorites();
+        FavoriteList.Open(saved);
+        // 방금 확인했으면 다시 묻지 않는다. 이미 사라진 매물만 남았을 때도 마찬가지다.
+        if (saved.Any(favorite => !favorite.IsGone && (favorite.CheckedAt is not { } at || DateTimeOffset.UtcNow - at >= ItemSearchService.RecheckAfter)))
+        {
+            _ = CheckFavoritesAsync();
+        }
+    }
+
+    /// <summary>즐겨찾기한 매물이 거래소에 아직 있는지 확인하고 지금 가격으로 고친다.</summary>
+    private async Task CheckFavoritesAsync()
+    {
+        if (Favorites is not { } favorites || service is not { } current || CurrentFavorites() is not { Count: > 0 } saved)
+        {
+            return;
+        }
+
+        checking?.Cancel();
+        var cancel = checking = new CancellationTokenSource();
+        var where = league;
+        var wait = new RequestWait();
+        FavoriteList.ShowChecking(wait);
+        string? problem = null;
+        try
+        {
+            await current.CheckAsync([.. saved.Select(favorite => favorite.Listing)], found =>
+            {
+                favorites.Update(current.Server, where, found);
+                FavoriteList.Refresh(CurrentFavorites());
+            }, cancel.Token, wait);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"[즐겨찾기] 확인 실패: {ex.Message}");
+            problem = ex is TradeApiException ? ex.Message : "인터넷 연결을 확인하고 다시 눌러 주세요.";
+        }
+
+        if (checking == cancel)
+        {
+            checking = null;
+            FavoriteList.ShowChecked(problem);
+            var checkedNow = CurrentFavorites();
+            Log.Write($"[즐겨찾기] {checkedNow.Count}개 확인: 사라진 매물 {checkedNow.Count(favorite => favorite.IsGone)}개, 가격이 바뀐 매물 {checkedNow.Count(favorite => favorite.PriceChanged)}개");
+        }
+    }
+
+    private void RemoveGoneFavorites()
+    {
+        foreach (var favorite in CurrentFavorites().Where(favorite => favorite.IsGone))
+        {
+            Favorites?.Remove(favorite.Server, favorite.League, favorite.Id);
+        }
+
+        MarkFavorites();
+        FavoriteList.Open(CurrentFavorites());
+    }
+
+    private void CloseFavorites()
+    {
+        checking?.Cancel();
+        checking = null;
+        if (FavoriteList.IsOpen)
+        {
+            FavoriteList.Visibility = Visibility.Collapsed;
+            NameBox.Focus();
+        }
+    }
+
     private void OnOpenSearchPageClick(object sender, RoutedEventArgs e) => Open(result?.SearchPage);
 
     private void OnBuyOnWebClick(object sender, RoutedEventArgs e)
@@ -1469,6 +1636,8 @@ public partial class SearchWindow : Window
         private static readonly Brush LineBrush = Brush("#FF44403C");
 
         private string whisperLabel = "귓속말 복사";
+        private bool isFavorite;
+        private string? favoriteLabel;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -1529,7 +1698,8 @@ public partial class SearchWindow : Window
 
         public bool HasPriceDetail => PriceDetail.Length > 0;
 
-        public string Method { get; } = listing.Venue switch
+        /// <summary>사는 방법. 거래소에서 사라진 매물은 살 수 없으므로 위의 가격이 언제 것인지 적는다.</summary>
+        public string Method => IsGone ? "내려가기 전 가격" : listing.Venue switch
         {
             MarketVenue.Instant => listing.GoldFee is { } fee ? $"즉시 구입 · 골드 수수료 {fee:N0}" : "즉시 구입",
             MarketVenue.InPerson => listing.IsOffline ? "직접 거래 · 접속 안 함" : listing.IsAfk ? "직접 거래 · 자리 비움" : "직접 거래 · 접속 중",
@@ -1537,7 +1707,7 @@ public partial class SearchWindow : Window
             _ => "게임 안 화폐 거래소",
         };
 
-        public Brush MethodBrush { get; } = listing.Venue switch
+        public Brush MethodBrush => IsGone ? OfflineBrush : listing.Venue switch
         {
             MarketVenue.Instant => InstantBrush,
             MarketVenue.InGameExchange => AverageBrush,
@@ -1557,10 +1727,43 @@ public partial class SearchWindow : Window
             }.Where(part => part is not null));
 
         public string? Whisper => listing.Whisper;
-        public bool HasWhisper => Whisper is not null;
+        public bool HasWhisper => Whisper is not null && !IsGone;
 
         /// <summary>즉시 구입 매물은 귓속말이 아니라 웹 거래소에서 산다.</summary>
-        public bool CanBuyOnWeb { get; } = ListingSearch.For(listing) is not null;
+        public bool CanBuyOnWeb => !IsGone && ListingSearch.For(listing) is not null;
+
+        /// <summary>거래소에서 사라진 매물. 살 수 없으므로 사는 버튼을 감춘다.</summary>
+        public bool IsGone { get; init; }
+
+        /// <summary>즐겨찾기 버튼을 보일지. 거래소 검색 창에서만 쓴다.</summary>
+        public bool CanFavorite { get; init; }
+
+        public bool IsFavorite
+        {
+            get => isFavorite;
+            set
+            {
+                isFavorite = value;
+                favoriteLabel = null;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsFavorite)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteLabel)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteHelp)));
+            }
+        }
+
+        public string FavoriteLabel
+        {
+            get => favoriteLabel ?? (IsFavorite ? "★ 즐겨찾기됨" : "☆ 즐겨찾기");
+            set
+            {
+                favoriteLabel = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteLabel)));
+            }
+        }
+
+        public string FavoriteHelp => IsFavorite
+            ? "누르면 즐겨찾기에서 뺍니다."
+            : "이 매물을 즐겨찾기합니다. 창 위쪽의 '★ 즐겨찾기'에서 언제든 다시 볼 수 있습니다.";
 
         public string WhisperLabel
         {
