@@ -25,6 +25,9 @@ public sealed class StatFilter
     public bool Enabled { get; set; }
     public double? Min { get; set; }
 
+    /// <summary>프로그램이 처음에 정한 최솟값.</summary>
+    internal double? StartMin { get; set; }
+
     /// <summary>사용자가 화면에서 직접 켰는지. 거래소가 조건을 다 받지 않을 때 먼저 남긴다.</summary>
     public bool Picked { get; set; }
 
@@ -41,6 +44,9 @@ public sealed class ValueFilter
     public required TradeFilter Filter { get; init; }
     public bool Enabled { get; set; }
     public double? Min { get; set; }
+
+    /// <summary>프로그램이 처음에 정한 최솟값.</summary>
+    internal double? StartMin { get; set; }
 
     /// <summary>사용자가 화면에서 직접 켰는지.</summary>
     public bool Picked { get; set; }
@@ -149,6 +155,9 @@ public sealed class PriceCheckPlan
     /// <summary>AllowOneMissing을 쓸 수 있는 가장 적은 옵션 수. 이보다 적으면 하나만 빼도 다른 아이템이 된다.</summary>
     public const int MinStatsForMissing = 3;
 
+    /// <summary>"옵션 하나는 빠져도 찾기"를 고를 수 있는 아이템인지.</summary>
+    public bool OffersOneMissing => Item is { Rarity: ItemRarity.Rare, RawText.Length: > 0 } && Stats.Count(stat => stat.Others.Count == 0) >= MinStatsForMissing;
+
     /// <summary>모두 맞춘 매물이 이보다 적으면 하나를 빼고 다시 찾아 보라고 권한다.</summary>
     public const int FewListings = 5;
 
@@ -169,6 +178,99 @@ public sealed class PriceCheckPlan
 
     /// <summary>사용자가 검색 조건을 직접 고쳤는지. 그러면 프로그램이 조건을 바꿔 다시 찾지 않는다.</summary>
     public bool Edited { get; set; }
+
+    /// <summary>고를 수 있는 체크와 그 처음 값. 게임에서 복사한 아이템에만 있다.</summary>
+    public IReadOnlyDictionary<SearchCheck, bool> StartChecks { get; private set; } = new Dictionary<SearchCheck, bool>();
+
+    /// <summary>막 세운 계획의 처음 값을 적어 둔다. 마지막 선택을 넣거나 조건을 줄이기 전에 부른다.</summary>
+    internal void NoteStart()
+    {
+        Stats.ForEach(stat => stat.StartMin = stat.Min);
+        Values.ForEach(value => value.StartMin = value.Min);
+        if (Mode != PriceCheckMode.Search || Item.RawText.Length == 0)
+        {
+            return;
+        }
+
+        var start = new Dictionary<SearchCheck, bool>();
+        if (OffersOneMissing)
+        {
+            start[SearchCheck.OneMissing] = AllowOneMissing;
+        }
+
+        // 종류를 모르는 아이템은 베이스까지 끄면 아무 아이템이나 나온다.
+        if (BaseType is not null && Name is null && Category is not null)
+        {
+            start[SearchCheck.SameBase] = UseBaseType;
+        }
+
+        if (MinItemLevel is not null)
+        {
+            start[SearchCheck.ItemLevel] = UseItemLevel;
+        }
+
+        if (MinSockets is not null)
+        {
+            start[SearchCheck.Sockets] = UseSockets;
+        }
+
+        if (ExcludeCorrupted)
+        {
+            start[SearchCheck.NoCorrupted] = true;
+        }
+
+        StartChecks = start;
+    }
+
+    internal void Set(SearchCheck check, bool on)
+    {
+        switch (check)
+        {
+            case SearchCheck.OneMissing:
+                AllowOneMissing = on;
+                break;
+            case SearchCheck.SameBase:
+                UseBaseType = on;
+                break;
+            case SearchCheck.ItemLevel:
+                UseItemLevel = on;
+                break;
+            case SearchCheck.Sockets:
+                UseSockets = on;
+                break;
+            case SearchCheck.NoCorrupted:
+                ExcludeCorrupted = on;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 같은 아이템을 다시 볼 때, 아까 사용자가 고친 옵션 체크와 최솟값을 이어 쓴다. 고치지 않았으면 그대로 둔다.
+    /// 프로그램이 거래소 조건 수에 맞추느라 끈 것은 사용자가 끈 것이 아니므로 켠 채로 두고 다시 맞춘다.
+    /// </summary>
+    internal void ReuseOptions(PriceCheckPlan earlier)
+    {
+        if (!earlier.Edited || !Stats.Select(stat => stat.Match.Stat.Id).SequenceEqual(earlier.Stats.Select(stat => stat.Match.Stat.Id))
+            || !Values.Select(value => value.Filter.Id).SequenceEqual(earlier.Values.Select(value => value.Filter.Id)))
+        {
+            return;
+        }
+
+        Edited = true;
+        foreach (var (mine, old) in Stats.Zip(earlier.Stats))
+        {
+            mine.Enabled = old.Enabled || earlier.LeftOut.Contains(old);
+            mine.Picked = old.Picked;
+            mine.Min = old.Min == old.StartMin ? mine.Min : old.Min;
+        }
+
+        foreach (var (mine, old) in Values.Zip(earlier.Values))
+        {
+            mine.Enabled = old.Enabled || earlier.LeftOutConditions.Contains(old.Text);
+            mine.Picked = old.Picked;
+            mine.Min = old.Min == old.StartMin ? mine.Min : old.Min;
+        }
+    }
 
     /// <summary>옵션으로 찾은 무기가 내 것보다 약해서, 초당 물리 피해로 바꿔 찾았는지.</summary>
     public bool SwitchedToDps { get; internal set; }

@@ -131,7 +131,7 @@ public static partial class PriceCheckPlanner
         };
     }
 
-    private const string Waystone = "map.waystone";
+    internal const string Waystone = "map.waystone";
 
     /// <summary>때려서 피해를 주는 무기. 나머지 무기는 주문이나 소환수 옵션이 값을 정한다.</summary>
     private static readonly HashSet<string> AttackWeapons = [.. ItemClasses.All.Select(entry => entry.TradeCategory)

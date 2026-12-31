@@ -112,7 +112,10 @@ public sealed class PriceCheckService(
 
     public ServerInfo Server => api.Server;
 
-    public async Task<PriceCheckPlan> PlanAsync(string clipboardText, PriceCheckOptions options, CancellationToken cancellationToken = default)
+    /// <param name="memory">마지막에 고른 체크. 없으면 처음 값으로 찾는다.</param>
+    /// <param name="seen">방금 본 아이템들의 계획. 같은 아이템이면 그때 고친 옵션 체크를 이어 쓴다.</param>
+    public async Task<PriceCheckPlan> PlanAsync(
+        string clipboardText, PriceCheckOptions options, CancellationToken cancellationToken = default, FilterMemory? memory = null, IEnumerable<PriceCheckPlan>? seen = null)
     {
         var item = ItemParser.Parse(clipboardText);
         if (item.Language != api.Server.Language)
@@ -124,7 +127,15 @@ public sealed class PriceCheckService(
 
         var catalog = await store.GetCatalogAsync(cancellationToken: cancellationToken);
         var strings = item.Language == GameLanguage.Korean ? ClientStrings.Korean : ClientStrings.English;
-        return Fitted(PriceCheckPlanner.Create(item, catalog, strings, options, valuables?.Invoke()))!;
+        var plan = PriceCheckPlanner.Create(item, catalog, strings, options, valuables?.Invoke());
+        plan.NoteStart();
+        memory?.Apply(plan);
+        if (seen?.FirstOrDefault(earlier => earlier.Item.RawText == item.RawText) is { } same)
+        {
+            plan.ReuseOptions(same);
+        }
+
+        return Fitted(plan)!;
     }
 
     /// <summary>비싼 아이템 목록에서 고른 것의 검색 계획. 거래소 데이터에 그 이름이 없으면 null.</summary>

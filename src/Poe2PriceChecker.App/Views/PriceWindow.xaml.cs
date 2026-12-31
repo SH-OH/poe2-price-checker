@@ -235,6 +235,9 @@ public partial class PriceWindow : Window
     /// <summary>"방금 본 아이템"에서 하나를 눌렀을 때.</summary>
     public event Action<RecentCheck>? RecentRequested;
 
+    /// <summary>"검색 조건" 맨 위의 체크를 직접 눌렀을 때. 다음 아이템에도 쓰도록 기억하게 한다.</summary>
+    public event Action<PriceCheckPlan, SearchCheck, bool>? CheckChosen;
+
     /// <summary>"거래소 검색 창에서 보기"를 눌렀을 때. 화면에서 고친 조건이 계획에 반영된 뒤 불린다.</summary>
     public event Action<PriceCheckPlan>? OpenSearchRequested;
 
@@ -796,7 +799,7 @@ public partial class PriceWindow : Window
             // 값진 옵션이 빠진 싼 매물이 앞에 오므로 추천 판매가라고 하지 않는다.
             SetVerdict("적어도 이 가격 (옵션 하나가 빠진 매물 기준)", $"{typical} 이상", detail, null, big: true);
             ShowReason($"옵션 하나가 없거나 낮은 매물 중에서 싼 {summary.SampleSize}개의 중간 가격입니다. 내 아이템은 옵션이 모두 있으니 이보다 비싸게 올려 보세요. "
-                + "매물에 마우스를 올리면 어떤 옵션이 있는지 보입니다.");
+                + "매물에 마우스를 올리면 어떤 옵션이 있는지 보입니다. 옵션이 모두 맞는 매물만 보려면 '검색 조건'에서 '옵션 하나는 빠져도 찾기'를 끄세요.");
         }
         else
         {
@@ -993,11 +996,14 @@ public partial class PriceWindow : Window
         FilterHelpText.Text = item.Rarity == ItemRarity.Unique
             ? "고유 아이템은 이름으로 찾습니다. 옵션 수치까지 비슷한 매물만 보려면 옵션을 체크하세요. 오른쪽 칸은 최솟값으로, 이 값 이상인 매물만 찾습니다."
             : "체크한 옵션이 붙은 매물만 찾습니다. 오른쪽 칸은 최솟값으로, 이 값 이상인 매물만 찾습니다(비우면 수치와 상관없이). 바꾼 뒤 '다시 검색'을 누르세요.";
+        if (newPlan.StartChecks.Count > 0)
+        {
+            FilterHelpText.Text += " 바로 아래 체크는 마지막에 고른 대로 다음 아이템에도 쓰고, 옵션 체크는 아이템마다 새로 정합니다.";
+        }
 
         AllowOneMissingCheck.IsChecked = newPlan.AllowOneMissing;
         AllowOneMissingCheck.IsEnabled = !newPlan.MissingBlocked;
-        AllowOneMissingCheck.Visibility = newPlan.Stats.Count(stat => stat.Others.Count == 0) >= PriceCheckPlan.MinStatsForMissing
-            && item.RawText.Length > 0 && item.Rarity == ItemRarity.Rare ? Visibility.Visible : Visibility.Collapsed;
+        AllowOneMissingCheck.Visibility = newPlan.OffersOneMissing ? Visibility.Visible : Visibility.Collapsed;
         UseBaseTypeCheck.IsChecked = newPlan.UseBaseType;
         UseBaseTypeCheck.IsEnabled = newPlan.BaseType is not null && newPlan.Name is null;
         UseBaseTypeCheck.Content = newPlan.BaseType is { } baseType ? $"같은 베이스만 ({baseType})" : "같은 베이스만";
@@ -1007,7 +1013,7 @@ public partial class PriceWindow : Window
         UseSocketsCheck.Content = $"홈 {newPlan.MinSockets}개 이상";
         UseSocketsCheck.Visibility = newPlan.MinSockets is null ? Visibility.Collapsed : Visibility.Visible;
         ExcludeCorruptedCheck.IsChecked = newPlan.ExcludeCorrupted;
-        ExcludeCorruptedCheck.Visibility = newPlan.ExcludeCorrupted ? Visibility.Visible : Visibility.Collapsed;
+        ExcludeCorruptedCheck.Visibility = newPlan.ExcludeCorrupted || newPlan.StartChecks.ContainsKey(SearchCheck.NoCorrupted) ? Visibility.Visible : Visibility.Collapsed;
         UseItemLevelCheck.Content = newPlan.MinItemLevel is { } level ? $"아이템 레벨 {level} 이상" : "아이템 레벨 이상";
 
         // 빌드 찾기에서 옵션만으로 찾을 때는 견줄 아이템이 없어서, 쓸 수 없는 칸을 감춘다.
@@ -1095,8 +1101,49 @@ public partial class PriceWindow : Window
         FilterHeaderText.Text = checks.Count == 0
             ? "검색 조건"
             : $"검색 조건 (옵션 {checks.Count}개 중 {checks.Count(check => check.IsChecked == true)}개 사용)";
-        FilterSummaryText.Text = string.Join(", ", valueControls.Where(control => control.Check.IsChecked == true).Select(control => control.Filter.Text)
-            .Concat(statControls.Where(control => control.Check.IsChecked == true).Select(control => control.Filter.Text)));
+        FilterSummaryText.Text = string.Join(", ", ChangedChecks().Concat(valueControls.Where(control => control.Check.IsChecked == true).Select(control => control.Filter.Text)
+            .Concat(statControls.Where(control => control.Check.IsChecked == true).Select(control => control.Filter.Text))));
+    }
+
+    /// <summary>처음 값과 다른 체크. 지난번에 고른 것이 남아 값이 달라질 수 있으므로, 조건을 펼치지 않아도 보이게 맨 앞에 쓴다.</summary>
+    private IEnumerable<string> ChangedChecks()
+    {
+        foreach (var (check, start) in plan?.StartChecks ?? new Dictionary<SearchCheck, bool>())
+        {
+            var (box, off) = CheckBoxOf(check);
+            var on = box.IsChecked == true;
+            if (on != start)
+            {
+                yield return on ? (string)box.Content : off;
+            }
+        }
+    }
+
+    /// <summary>체크 상자와, 꺼졌을 때 제목 옆에 쓸 말.</summary>
+    private (CheckBox Box, string Off) CheckBoxOf(SearchCheck check) => check switch
+    {
+        SearchCheck.OneMissing => (AllowOneMissingCheck, "옵션 모두 맞게"),
+        SearchCheck.SameBase => (UseBaseTypeCheck, "다른 베이스도"),
+        SearchCheck.ItemLevel => (UseItemLevelCheck, "아이템 레벨 상관없이"),
+        SearchCheck.Sockets => (UseSocketsCheck, "홈 수 상관없이"),
+        _ => (ExcludeCorruptedCheck, "타락한 것도"),
+    };
+
+    /// <summary>
+    /// 맨 위의 체크를 직접 눌렀을 때. "옵션 하나 빼고 다시 찾기" 버튼은 그 아이템에만 쓰는 것이라 여기로 오지 않고, 기억하지도 않는다.
+    /// </summary>
+    private void OnCheckClick(object sender, RoutedEventArgs e)
+    {
+        OnFilterChanged(sender, e);
+        if (plan is null)
+        {
+            return;
+        }
+
+        foreach (var check in plan.StartChecks.Keys.Where(check => CheckBoxOf(check).Box == sender))
+        {
+            CheckChosen?.Invoke(plan, check, CheckBoxOf(check).Box.IsChecked == true);
+        }
     }
 
     /// <summary>검색 조건을 바꾸면 바로 표시하고, 버튼을 "바뀐 조건으로 다시 검색"으로 바꾼다.</summary>

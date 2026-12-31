@@ -231,15 +231,15 @@
         <StackPanel Margin="4,4,0,0">
           <TextBlock x:Name="FilterHelpText" FontSize="11.5" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6" />
           <WrapPanel Margin="0,0,0,4">
-            <CheckBox x:Name="AllowOneMissingCheck" Content="옵션 하나는 빠져도 찾기" Margin="0,0,14,4" Click="OnFilterChanged"
+            <CheckBox x:Name="AllowOneMissingCheck" Content="옵션 하나는 빠져도 찾기" Margin="0,0,14,4" Click="OnCheckClick"
                       ToolTip="체크한 옵션 가운데 하나가 없거나 최솟값보다 낮은 매물도 찾습니다. 모두 맞는 매물이 너무 적을 때 쓰세요. 값은 내 아이템보다 낮게 나옵니다." />
-            <CheckBox x:Name="UseBaseTypeCheck" Content="같은 베이스만" Margin="0,0,14,4" Click="OnFilterChanged"
+            <CheckBox x:Name="UseBaseTypeCheck" Content="같은 베이스만" Margin="0,0,14,4" Click="OnCheckClick"
                       ToolTip="켜면 베이스 아이템(예: 철 흉갑)이 같은 매물만 찾습니다. 끄면 같은 종류(예: 갑옷) 전체에서 찾습니다." />
-            <CheckBox x:Name="UseItemLevelCheck" Content="아이템 레벨 이상" Margin="0,0,14,4" Click="OnFilterChanged"
+            <CheckBox x:Name="UseItemLevelCheck" Content="아이템 레벨 이상" Margin="0,0,14,4" Click="OnCheckClick"
                       ToolTip="켜면 아이템 레벨이 이 값 이상인 매물만 찾습니다. 흰 장비와 플라스크는 가장 높은 옵션 단계가 붙기 시작하는 레벨(82, 플라스크 83)까지만 따집니다." />
-            <CheckBox x:Name="UseSocketsCheck" Margin="0,0,14,4" Click="OnFilterChanged"
+            <CheckBox x:Name="UseSocketsCheck" Margin="0,0,14,4" Click="OnCheckClick"
                       ToolTip="원래보다 홈이 많은 특출난 장비입니다. 켜면 홈이 이만큼 있는 매물만 찾습니다." />
-            <CheckBox x:Name="ExcludeCorruptedCheck" Content="타락한 것 빼기" Margin="0,0,14,4" Click="OnFilterChanged"
+            <CheckBox x:Name="ExcludeCorruptedCheck" Content="타락한 것 빼기" Margin="0,0,14,4" Click="OnCheckClick"
                       ToolTip="타락하면 더 고칠 수 없어서, 재료로 쓰는 장비는 값이 크게 다릅니다." />
             <CheckBox x:Name="UseWearLevelCheck" Margin="0,0,14,4" Click="OnFilterChanged"
                       ToolTip="켜면 이 레벨에 찰 수 있는 매물만 찾습니다. 나중에 쓸 장비를 미리 보려면 끄세요." />

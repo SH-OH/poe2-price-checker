@@ -439,7 +439,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             try
             {
                 var planWatch = System.Diagnostics.Stopwatch.StartNew();
-                plan = await service.PlanAsync(text, settings.ToOptions(), token);
+                plan = await service.PlanAsync(text, settings.ToOptions(), token, settings.PriceChecks, recent.Select(check => check.Plan));
                 Log.Write($"[계획] {plan.Mode}, 걸린 시간 {planWatch.ElapsedMilliseconds}ms, 켠 옵션 {plan.Stats.Count(s => s.Enabled)}개, 못 찾은 옵션 {plan.UnmatchedMods.Count}개");
             }
             catch (ItemParseException ex)
@@ -944,6 +944,12 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
             window.OpenSearchRequested += plan => _ = OpenSearchAsync(plan);
             window.CurrencyTableRequested += () => _ = OpenCurrencyTableAsync();
             window.RecentRequested += ShowRecentCheck;
+            window.CheckChosen += (plan, check, on) =>
+            {
+                // 설정을 복사해도 PriceChecks는 하나를 함께 쓰므로 다음 검색에 바로 쓰인다.
+                updateSettings(saved => saved.PriceChecks.Keep(plan, check, on));
+                Log.Write($"[검색 조건] 마지막 선택 기억: {string.Join(", ", settings.PriceChecks.Changed)}");
+            };
             window.SearchRequested += async (plan, useCache) =>
             {
                 if (window is not { } current)
