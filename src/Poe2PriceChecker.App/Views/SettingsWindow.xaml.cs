@@ -39,7 +39,7 @@ public partial class SettingsWindow : Window
         StatPercentBox.Text = settings.StatMinPercent.ToString(CultureInfo.InvariantCulture);
         ContactBox.Text = settings.Contact ?? string.Empty;
         OnlyGameCheck.IsChecked = settings.OnlyWhenGameFocused;
-        AdvancedCopyCheck.IsChecked = settings.AdvancedCopy;
+        CopyWithAltCheck.IsChecked = settings.CopyWithAlt;
         CheckUpdatesCheck.IsChecked = settings.CheckForUpdates;
         TradeLoginCheck.IsChecked = settings.UseTradeLogin;
         ShowTradeLogin();
@@ -232,7 +232,7 @@ public partial class SettingsWindow : Window
         settings.StatMinPercent = percent;
         settings.Contact = string.IsNullOrWhiteSpace(ContactBox.Text) ? null : ContactBox.Text.Trim();
         settings.OnlyWhenGameFocused = OnlyGameCheck.IsChecked == true;
-        settings.AdvancedCopy = AdvancedCopyCheck.IsChecked == true;
+        settings.CopyWithAlt = CopyWithAltCheck.IsChecked == true;
         settings.CheckForUpdates = CheckUpdatesCheck.IsChecked == true;
         settings.UseTradeLogin = TradeLoginCheck.IsChecked == true;
         settings.PopupPosition = Enum.TryParse<PopupPosition>((PositionCombo.SelectedItem as ComboBoxItem)?.Tag as string, out var position)
