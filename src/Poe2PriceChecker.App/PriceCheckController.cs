@@ -404,7 +404,7 @@ internal sealed partial class PriceCheckController(HotkeyManager hotkeys, Action
                 }
 
                 gameWindow = NativeMethods.GetForegroundWindow();
-                copy = await ItemCopier.CopyHoveredItemAsync(settings.AdvancedCopy);
+                copy = await ItemCopier.CopyHoveredItemAsync(settings.CopyWithAlt);
             }
             finally
             {
