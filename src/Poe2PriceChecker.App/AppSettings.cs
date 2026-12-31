@@ -59,10 +59,11 @@ public sealed class AppSettings
     public bool OnlyWhenGameFocused { get; set; } = true;
 
     /// <summary>
-    /// 고급 복사(Ctrl+Alt+C)로 읽을지. 켜면 옵션마다 나올 수 있는 최소~최대 수치를 보여 준다.
-    /// 끄면 예전처럼 Ctrl+C로 복사한다.
+    /// 복사할 때 Alt도 누를지(Ctrl+Alt+C). 1.0부터 게임은 Alt를 누르면 아이템 정보를 화면에 고정하고(조사),
+    /// 그러면 복사가 안 될 때가 있어서 기본은 끈다. Ctrl+C만으로 수치 범위가 안 나올 때를 위해 남겨 둔다.
+    /// 예전 설정 AdvancedCopy(기본 켬)는 일부러 읽지 않는다. 읽으면 쓰던 사람에게 문제가 그대로 남는다.
     /// </summary>
-    public bool AdvancedCopy { get; set; } = true;
+    public bool CopyWithAlt { get; set; }
 
     /// <summary>
     /// 카카오 거래소에 로그인해서, 로그인 없이는 거절당하는 옵션이 많은 검색을 내 계정으로 보낼지. 계정과 엮이는 기능이라 기본은 꺼 둔다.
