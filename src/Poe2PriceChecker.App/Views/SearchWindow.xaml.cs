@@ -64,6 +64,9 @@ public partial class SearchWindow : Window
     /// <summary>코드가 이름 칸을 채우는 동안에는 자동 완성을 띄우지 않는다.</summary>
     private bool settingText;
 
+    /// <summary>두 타락 칸을 같은 값으로 맞추는 중인지.</summary>
+    private bool pairing;
+
     /// <summary>조건이 많아 거절당했을 때 거래소 로그인을 권하는 말. 권할 것이 없으면 null을 준다.</summary>
     public Func<string?>? LoginHint { get; init; }
 
@@ -326,12 +329,13 @@ public partial class SearchWindow : Window
         SearchFields.Select(SortScopeCombo, query.StatSorts.Count > 0 && !query.SortsFrontOnly ? "all" : "front");
         SearchFields.Select(CategoryCombo, query.Category);
         SearchFields.Select(RarityCombo, query.Rarity);
-        SearchFields.Select(CorruptedCombo, query.Corrupted is { } corrupted ? (corrupted ? "true" : "false") : null);
         SearchFields.Write(LevelBox, query.MinLevel);
         SearchFields.Write(MaxLevelBox, query.MaxLevel);
         SearchFields.Write(QuantityBox, query.Quantity > 1 ? query.Quantity : null);
         StatGroups.Fill(query.StatGroups, find);
         FilterPanel.Fill(query.Filters);
+        // 필터를 채우면 타락 칸도 비워지므로 그 뒤에 고른다.
+        SearchFields.Select(CorruptedCombo, query.Corrupted is { } corrupted ? (corrupted ? "true" : "false") : string.Empty);
         // 조건에 없는 옵션의 정렬은 건너뛴다.
         sorts.Fill(query.StatSorts.Select(sort => (Key: sort.Filter ?? StatGroups.SortKey(sort.Id), Sort: sort)).Where(entry => entry.Key is not null).Select(entry => (entry.Key!, entry.Sort)));
         UpdateConditions();
@@ -732,6 +736,14 @@ public partial class SearchWindow : Window
 
     private void OnFiltersEdited()
     {
+        // 필터 안에서 고른 타락 조건을 위쪽 칸에도 옮긴다. 다른 필터처럼 바로 찾지는 않는다.
+        if (!pairing)
+        {
+            pairing = true;
+            SearchFields.Select(CorruptedCombo, FilterPanel.Option(TradeFilters.Corrupted) ?? string.Empty);
+            pairing = false;
+        }
+
         FilterSorts.Show(FilterPanel.Sortable);
         ShowSortScope();
         MarkPickedMods();
@@ -789,6 +801,20 @@ public partial class SearchWindow : Window
 
     /// <summary>고르는 조건(사는 방법, 정렬 등)은 바꾸면 바로 다시 찾는다. 여러 개를 고를 수 있으니 잠깐 기다렸다가 한 번만 찾는다.</summary>
     private void OnConditionChanged(object sender, SelectionChangedEventArgs e) => SearchSoon();
+
+    /// <summary>위쪽의 타락 칸을 바꾸면 필터 안의 타락 칸도 같은 값으로 맞춘다.</summary>
+    private void OnCorruptedChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsInitialized || pairing)
+        {
+            return;
+        }
+
+        pairing = true;
+        FilterPanel.SetOption(TradeFilters.Corrupted, SearchFields.Tag(CorruptedCombo) is { Length: > 0 } option ? option : null);
+        pairing = false;
+        SearchSoon();
+    }
 
     private void OnSortChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -853,7 +879,7 @@ public partial class SearchWindow : Window
         if (target is null && query is { Category: null, StatGroups.Count: 0, Filters.Count: 0 })
         {
             // 희귀도, 레벨, 타락 여부만으로는 거래소 전체나 다름없다.
-            ShowMessage("무엇을 찾을지 적어 주세요.\n이름을 적거나, 아이템 종류나 옵션, 필터를 하나 이상 고르면 찾을 수 있습니다.");
+            ShowMessage("무엇을 찾을지 적어 주세요.\n이름을 적거나, 아이템 종류나 옵션, 필터를 하나 이상 고르면 찾을 수 있습니다.\n희귀도, 타락, 아이템 레벨만으로는 매물이 너무 많아 찾지 않습니다.");
             NameBox.Focus();
             return;
         }
@@ -930,7 +956,8 @@ public partial class SearchWindow : Window
                 Category = wanted.CanNarrowCategory ? SearchFields.Tag(CategoryCombo) : null,
                 Quantity = QuantityPanel.Visibility == Visibility.Visible && SearchFields.Read(QuantityBox) is { } count ? Math.Max(1, (int)Math.Ceiling(count)) : 1,
                 StatGroups = wanted.HasMods ? StatGroups.Read() : [],
-                Filters = wanted.HasFilters ? FilterPanel.Read() : [],
+                // 타락은 Corrupted에 넣었다.
+                Filters = wanted.HasFilters ? [.. FilterPanel.Read().Where(value => value.Filter != TradeFilters.Corrupted)] : [],
             };
         }
         catch (BadNumberException ex)

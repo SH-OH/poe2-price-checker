@@ -219,6 +219,23 @@ public sealed class ItemSearchTests : IDisposable
         Assert.Equal("가격 1~5 (신성한 오브)", Filter("price", 1, 5, "divine").Summary);
         Assert.Equal("올린 때 1일 안", Filter("indexed", option: "1day").Summary);
         Assert.Equal("초당 물리 피해 300 이상", Filter("pdps", min: 300).Summary);
+        Assert.Equal("빈 소켓(교체 가능 포함) 2 이상", Filter("rune_sockets", min: 2).Summary);
+    }
+
+    /// <summary>필터 안의 타락 칸은 위쪽 칸과 같은 값을 쓰므로, 고르는 값도 그 칸과 같아야 한다.</summary>
+    [Fact]
+    public void CorruptedFilterMatchesTheOneAboveTheFilters()
+    {
+        Assert.Equal([null, "false", "true"], TradeFilters.Corrupted.Options.Select(option => option.Id));
+        Assert.Equal("타락만", Filter("corrupted", option: "true").Summary);
+        Assert.Equal("타락 안 됨", Filter("corrupted", option: "false").Summary);
+        Assert.Equal("두 번 타락 예", Filter("twice_corrupted", option: "true").Summary);
+        foreach (var category in new[] { "accessory.ring", "weapon.bow", "jewel", "flask", "map.waystone", "gem.activegem", null })
+        {
+            Assert.True(TradeFilters.Corrupted.Applies(category));
+        }
+
+        Assert.False(TradeFilters.Corrupted.Applies("currency"));
     }
 
     [Fact]
