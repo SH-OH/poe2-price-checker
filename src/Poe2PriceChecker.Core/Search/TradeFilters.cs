@@ -130,8 +130,6 @@ public static class TradeFilters
 
     private const string DefenceHelp = "최대 퀄리티일 때의 값으로 찾습니다.";
 
-    // 2027-01-02 카카오 거래소에서 2 이상으로 찾으면 룬 두 개가 박힌 갑옷도 나왔다.
-    private const string SocketHelp = "웹 거래소의 '증강 가능한 홈'입니다. 빈 소켓과, 룬이 박혀 있어도 바꿔 끼울 수 있는 소켓을 함께 셉니다.\n거래소에는 빈 소켓만 세는 필터가 없습니다.";
 
     public static TradeFilter Price { get; } = new(Trade, "price", "가격", TradeFilterKind.Range)
     {
@@ -205,8 +203,8 @@ public static class TradeFilters
             Number(Equipment, "block", "막기 확률", null, "armour.shield", "armour.towershield", "armour.crestshield", "armour.targe", "armour.buckler"),
             Number(Equipment, "spirit", "정신력", DefenceHelp, "armour", "weapon"),
             // 바꿔 끼울 수 없는 증강물이 어느 것인지 매물에 적혀 있지 않아서 이 수치로는 정렬하지 못한다.
-            Range(Equipment, "rune_sockets", "빈 소켓(교체 가능 포함)", SocketHelp, "armour", "weapon"),
-            Number(Equipment, "total_augment_sockets", "소켓(홈) 총 개수", "바꿔 끼울 수 없는 증강물이 든 소켓까지 셉니다.", "armour", "weapon"),
+            Range(Equipment, "rune_sockets", "증강 가능한 홈", "비어 있거나 바꿔 끼울 수 있는 홈의 수입니다.", "armour", "weapon"),
+            Number(Equipment, "total_augment_sockets", "홈 총 개수", "이미 귀속된 증강물이 든 홈까지 셉니다.", "armour", "weapon"),
             Number(Misc, "gem_sockets", "젬 홈", null, "gem"),
             Number(Type, "quality", "퀄리티", null, "armour", "weapon", "flask", "gem", "accessory", "jewel", "map"),
         ]),
