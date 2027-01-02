@@ -221,6 +221,22 @@ public sealed class ItemSearchTests : IDisposable
         Assert.Equal("초당 물리 피해 300 이상", Filter("pdps", min: 300).Summary);
     }
 
+    /// <summary>필터 안의 타락 칸은 위쪽 칸과 같은 값을 쓰므로, 고르는 값도 그 칸과 같아야 한다.</summary>
+    [Fact]
+    public void CorruptedFilterMatchesTheOneAboveTheFilters()
+    {
+        Assert.Equal([null, "false", "true"], TradeFilters.Corrupted.Options.Select(option => option.Id));
+        Assert.Equal("타락만", Filter("corrupted", option: "true").Summary);
+        Assert.Equal("타락 안 됨", Filter("corrupted", option: "false").Summary);
+        Assert.Equal("두 번 타락 예", Filter("twice_corrupted", option: "true").Summary);
+        foreach (var category in new[] { "accessory.ring", "weapon.bow", "jewel", "flask", "map.waystone", "gem.activegem", null })
+        {
+            Assert.True(TradeFilters.Corrupted.Applies(category));
+        }
+
+        Assert.False(TradeFilters.Corrupted.Applies("currency"));
+    }
+
     [Fact]
     public async Task ReadsOfflineUnpricedAndHintListings()
     {

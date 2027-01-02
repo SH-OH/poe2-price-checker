@@ -61,6 +61,12 @@ public sealed record TradeFilterValue(TradeFilter Filter)
         get
         {
             var option = Option is null ? null : Filter.Options.FirstOrDefault(entry => entry.Id == Option)?.Label ?? Option;
+            if (option is not null && option.StartsWith(Filter.Label, StringComparison.Ordinal))
+            {
+                // "타락 타락만"처럼 이름이 겹치지 않게 한다.
+                return option;
+            }
+
             var range = RangeText(Min, Max);
             return string.Join(" ", new[] { Filter.Label, Text?.Trim(), range, option is null || range is null ? option : $"({option})" }.Where(part => !string.IsNullOrEmpty(part)));
         }
@@ -105,7 +111,7 @@ public sealed record TradeFilterValue(TradeFilter Filter)
 }
 
 /// <summary>
-/// 웹 거래소의 검색 필터(data/filters, 2026-12-26 확인). 희귀도, 타락, 아이템 레벨, 젬 레벨은 창 위쪽에 따로 있어서 여기에는 없다.
+/// 웹 거래소의 검색 필터(data/filters, 2026-12-26 확인). 희귀도, 아이템 레벨, 젬 레벨은 창 위쪽에 따로 있어서 여기에는 없다.
 /// </summary>
 public static class TradeFilters
 {
@@ -123,6 +129,7 @@ public static class TradeFilters
     private static readonly TradeFilterOption[] YesNo = [new(null, "모두"), new("true", "예"), new("false", "아니요")];
 
     private const string DefenceHelp = "최대 퀄리티일 때의 값으로 찾습니다.";
+
 
     public static TradeFilter Price { get; } = new(Trade, "price", "가격", TradeFilterKind.Range)
     {
@@ -142,6 +149,16 @@ public static class TradeFilters
             new("mirror", "칼란드라의 거울"),
         ],
         Help = "'엑잘티드로 환산'은 어떤 화폐로 올린 매물이든 엑잘티드 값으로 바꿔 비교합니다. 화폐를 고르면 그 화폐로 올린 매물만 찾습니다.",
+    };
+
+    /// <summary>
+    /// 창 위쪽의 "타락"과 같은 조건. 필터를 펴고 찾는 사람도 볼 수 있게 두 곳에 두고, 창이 둘을 늘 같은 값으로 맞춘다.
+    /// 검색에는 <see cref="ItemSearchQuery.Corrupted"/>로 넣고 <see cref="ItemSearchQuery.Filters"/>에는 넣지 않는다.
+    /// </summary>
+    public static TradeFilter Corrupted { get; } = new(Misc, "corrupted", "타락", TradeFilterKind.Option, [.. Gear, "gem"])
+    {
+        Options = [new(null, "모두"), new("false", "타락 안 됨"), new("true", "타락만")],
+        Help = "위쪽의 '타락'과 같은 조건입니다. 어느 쪽에서 골라도 됩니다.",
     };
 
     public static IReadOnlyList<TradeFilterSection> Sections { get; } =
@@ -216,6 +233,8 @@ public static class TradeFilters
         ]),
         new("아이템 상태",
         [
+            Corrupted,
+            Toggle("twice_corrupted", "두 번 타락"),
             Toggle("identified", "식별됨"),
             Range(Misc, "unidentified_tier", "미확인 등급", null, "accessory", "armour", "weapon"),
             Toggle("fractured_item", "분열됨"),
@@ -223,7 +242,6 @@ public static class TradeFilters
             Toggle("veiled", "드러나지 않은 옵션"),
             Toggle("crafted", "제작됨"),
             Toggle("sanctified", "축성됨"),
-            Toggle("twice_corrupted", "두 번 타락"),
             Toggle("mutated", "함양된 바알 고유"),
             Toggle("foreseeing", "예견"),
             Toggle("mirrored", "복제됨"),

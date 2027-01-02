@@ -189,7 +189,7 @@
         </StackPanel>
         <StackPanel x:Name="CorruptedPanel" Margin="0,0,8,0">
           <TextBlock Text="타락" Style="{StaticResource FieldLabel}" />
-          <ComboBox x:Name="CorruptedCombo" Width="92" SelectionChanged="OnConditionChanged" AutomationProperties.Name="타락">
+          <ComboBox x:Name="CorruptedCombo" Width="92" SelectionChanged="OnCorruptedChanged" AutomationProperties.Name="타락">
             <ComboBoxItem Content="모두" Tag="" IsSelected="True" />
             <ComboBoxItem Content="타락 안 됨" Tag="false" />
             <ComboBoxItem Content="타락만" Tag="true" />

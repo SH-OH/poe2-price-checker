@@ -79,6 +79,14 @@ public sealed class SearchFilterPanel : StackPanel
         return lines;
     }
 
+    /// <summary>고르는 필터의 지금 값. 숨긴 칸이어도 읽는다.</summary>
+    public string? Option(TradeFilter filter) => Find(filter).Read().Option;
+
+    /// <summary>고르는 필터 하나의 값을 바꾼다.</summary>
+    public void SetOption(TradeFilter filter, string? option) => Find(filter).Fill(new TradeFilterValue(filter) { Option = option });
+
+    private Field Find(TradeFilter filter) => sections.SelectMany(section => section.Fields).Single(field => field.Filter == filter);
+
     public void Clear() => Fill([]);
 
     /// <summary>적힌 것을 모두 지우고 이 값들로 채운다.</summary>
