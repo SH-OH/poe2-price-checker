@@ -34,12 +34,16 @@ public sealed class StageBriefTests
     {
         var dropped = new StageBrief(Titan, Titan.StageIndexFor(67)).DroppedSkills;
 
-        var sunder = dropped.Single(drop => drop.Skill.Ko == "산산조각");
-        Assert.Equal("지면 분쇄", sunder.Reason!.Instead);
-        Assert.Null(sunder.AgainFrom);
-        Assert.Equal(75, dropped.Single(drop => drop.Skill.Ko == "긴요한 시기").AgainFrom);
-        // 마지막으로 빼는 구간에서는 다시 쓴다고 하지 않는다.
-        Assert.Null(Assert.Single(new StageBrief(Titan, Titan.StageIndexFor(91)).DroppedSkills).AgainFrom);
+        // 산산조각은 주력에서 물러나지만 젬은 계속 끼워 둔다.
+        Assert.DoesNotContain(dropped, drop => drop.Skill.Ko == "산산조각");
+        var presence = dropped.Single(drop => drop.Skill.Ko == "압도적인 존재감");
+        Assert.Equal("마그마 장벽", presence.Reason!.Instead);
+        // 다시 쓰지 않는 스킬은 다시 쓴다고 하지 않는다.
+        Assert.Null(presence.AgainFrom);
+
+        var mage = Catalog.Builds.First(build => build.Id == "doedre-blood-mage");
+        var again = new StageBrief(mage, mage.StageIndexFor(40)).DroppedSkills.Single(drop => drop.Skill.Ko == "고사시키는 존재");
+        Assert.Equal(51, again.AgainFrom);
     }
 
     [Fact]
