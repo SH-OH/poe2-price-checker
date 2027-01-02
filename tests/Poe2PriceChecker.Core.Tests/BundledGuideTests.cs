@@ -148,7 +148,7 @@ public sealed class BundledGuideTests
         Assert.All(catalog.Builds, build => Assert.True((build.CheckedOn ?? catalog.CheckedOn) >= catalog.CheckedOn));
 
         var titan = catalog.Builds.Single(build => build.Id == "slam-titan");
-        Assert.Equal(("1.0.1", new DateOnly(2026, 12, 28)), (titan.Patch, titan.CheckedOn));
+        Assert.Equal(("1.0.1", new DateOnly(2027, 1, 2)), (titan.Patch, titan.CheckedOn));
         Assert.Null(catalog.Builds.Single(build => build.Id == "ice-shot-deadeye").Patch);
     }
 

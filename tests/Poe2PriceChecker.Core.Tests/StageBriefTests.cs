@@ -34,12 +34,14 @@ public sealed class StageBriefTests
     {
         var dropped = new StageBrief(Titan, Titan.StageIndexFor(67)).DroppedSkills;
 
-        var sunder = dropped.Single(drop => drop.Skill.Ko == "산산조각");
-        Assert.Equal("지면 분쇄", sunder.Reason!.Instead);
-        Assert.Null(sunder.AgainFrom);
+        // 산산조각은 지도에서 계속 쓴다. 지면 분쇄는 보스용으로 더하는 것이라 빼지 않는다.
+        Assert.DoesNotContain(dropped, drop => drop.Skill.Ko == "산산조각");
+        var hammer = dropped.Single(drop => drop.Skill.Ko == "대장간 망치");
+        Assert.Equal("지면 분쇄", hammer.Reason!.Instead);
+        Assert.Null(hammer.AgainFrom);
         Assert.Equal(75, dropped.Single(drop => drop.Skill.Ko == "긴요한 시기").AgainFrom);
         // 마지막으로 빼는 구간에서는 다시 쓴다고 하지 않는다.
-        Assert.Null(Assert.Single(new StageBrief(Titan, Titan.StageIndexFor(91)).DroppedSkills).AgainFrom);
+        Assert.Null(Assert.Single(new StageBrief(Titan, Titan.StageIndexFor(85)).DroppedSkills).AgainFrom);
     }
 
     [Fact]
